@@ -1,0 +1,98 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "DreamSkillBackend.h"
+#include "DreamSkillEligibility.h"
+#include "DreamSkillComponent.generated.h"
+
+struct DREAMSKILLRUNTIME_API FDreamSkillSnapshot
+{
+	FName Slot;
+	FDreamSkillActionHandle Handle;
+	int32 LocalMs = 0;
+	TArray<FName> OpenWindows;
+	FGuid PendingId;
+	bool bRecovering = false;
+};
+
+/** Authority-side execution host. The caller selects transitions. Only a committed result takes ownership. */
+UCLASS(ClassGroup=(DreamSkill), meta=(BlueprintSpawnableComponent))
+class DREAMSKILLRUNTIME_API UDreamSkillComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UDreamSkillComponent();
+	bool Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error);
+	void Unequip();
+	FName Query(FName Slot, const FDreamSkillContext& Context = {}) const;
+	FDreamSkillReply Request(FName Slot, const FDreamSkillContext& Context = {});
+	FDreamSkillReply Trigger(FName Slot, const FDreamSkillContext& Context, double Roll);
+	FDreamSkillReply EnterAction(const FDreamSkillActionHandle& Expected, FName Action);
+	bool Stop(const FDreamSkillActionHandle& Expected, bool bCancelled = true);
+	bool Recover();
+	bool AdvanceTo(const FDreamSkillActionHandle& Expected, int32 LocalMs);
+	void AdvancePending(int32 DeltaMs);
+
+	bool IsActiveSkill() const { return Active.IsValid(); }
+	bool IsRecovering() const { return bRecovering; }
+	bool HasPending() const { return Pending.IsSet(); }
+	FName ActiveSlot() const { return Foreground; }
+	FDreamSkillActionHandle Current() const { return Active ? Active->GetHandle() : FDreamSkillActionHandle{}; }
+	FDreamSkillSnapshot Snapshot() const;
+	int32 TimeoutMs = 1000;
+	/** Turn off when driving the clock manually. AdvanceTo samples only, Tick completes at duration. */
+	bool bAutoAdvance = true;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FLifecycle, FDreamSkillActionHandle);
+	FLifecycle OnStarted, OnActionEntered, OnFinished, OnElapsed;
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FDecision, FGuid, FDreamSkillActionHandle, FDreamSkillReply);
+	FDecision OnDecision;
+	/** Execute handlers must be bound by a project. Return false to report a post-commit execution fault. */
+	TFunction<bool(const FDreamSkillRequest&, const TArray<FString>&)> Execute;
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
+
+private:
+	struct FAttempt
+	{
+		FDreamSkillRequest Data;
+		TUniquePtr<FDreamSkillExecution> Candidate;
+		FDreamSkillActionHandle Previous;
+	};
+	struct FScope
+	{
+		UDreamSkillComponent& Host;
+		explicit FScope(UDreamSkillComponent& In) : Host(In) { Host.bBusy = true; }
+		~FScope();
+	};
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillBackend> Backend;
+	TMap<FName, TSharedPtr<FDreamSkillPublication>> Equipped;
+	TUniquePtr<FDreamSkillExecution> Active;
+	TOptional<FAttempt> Pending;
+	FDreamSkillEligibility Eligibility;
+	FName Foreground;
+	FGuid OwnerId;
+	int32 RemainingMs = 0;
+	double FractionMs = 0;
+	bool bBusy = false, bRecovering = false, bResetRequested = false;
+	TOptional<bool> DeferredEnd;
+
+	FName Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive) const;
+	FName Check(const FDreamSkillRequest& Data) const;
+	FDreamSkillReply Submit(FAttempt&& Attempt);
+	FDreamSkillReply Resolve(FAttempt&& Attempt, FDreamSkillReply Reply);
+	FDreamSkillReply Reject(FName Reason) const;
+	void Receive(FGuid Id, FDreamSkillActionHandle Handle, FDreamSkillReply Reply);
+	void Ended(FDreamSkillActionHandle Handle, bool bCancelled);
+	void Close(bool bCancelled, bool bNotifyBackend);
+	void AbortPending();
+	void ResetHost();
+};

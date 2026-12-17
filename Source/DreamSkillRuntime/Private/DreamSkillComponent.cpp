@@ -1,0 +1,174 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamSkillComponent.h"
+
+UDreamSkillComponent::UDreamSkillComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+UDreamSkillComponent::FScope::~FScope()
+{
+	// An ASC delegate can fire inside a commit or a project callback. Drain it only after
+	// that transaction has published (or discarded) its candidate.
+	if (Host.DeferredEnd.IsSet())
+	{
+		const bool bCancelled = Host.DeferredEnd.GetValue();
+		Host.DeferredEnd.Reset();
+		Host.Close(bCancelled, false);
+	}
+	if (Host.bResetRequested) { Host.ResetHost(); }
+	Host.bBusy = false;
+	Host.SetComponentTickEnabled(Host.HasPending() || Host.IsActiveSkill());
+}
+
+bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error)
+{
+	Error.Reset();
+	if (bBusy || Backend || !GetOwner() || !IsValid(Adapter) || !IsValid(Set)
+		|| Adapter->OnEnded.IsBound() || Adapter->OnResolved.IsBound()
+		|| (!Set->Backend.IsNone() && Set->Backend != Adapter->Kind()))
+	{
+		Error = TEXT("Expected an unequipped host, a valid set and a free matching backend.");
+		return false;
+	}
+	if (!Set->Validate(Error)) { return false; }
+	FScope Guard(*this);
+	TMap<FName, TSharedPtr<FDreamSkillPublication>> Loaded;
+	for (const auto& Pair : Set->Skills)
+	{
+		auto Publication = MakeShared<FDreamSkillPublication>();
+		if (!Publication->Publish(Pair.Value->Definition, Error)) { return false; }
+		Loaded.Add(Pair.Key, Publication);
+	}
+	if (!Adapter->Equip(GetOwner(), *Set, Error))
+	{
+		Adapter->Reset();
+		return false;
+	}
+	Backend = Adapter;
+	Backend->OnEnded.BindUObject(this, &UDreamSkillComponent::Ended);
+	Backend->OnResolved.BindUObject(this, &UDreamSkillComponent::Receive);
+	OwnerId = FGuid::NewGuid();
+	Equipped = MoveTemp(Loaded);
+	return !bResetRequested;
+}
+
+void UDreamSkillComponent::ResetHost()
+{
+	if (Backend)
+	{
+		Backend->OnEnded.Unbind();
+		Backend->OnResolved.Unbind();
+		AbortPending();
+		Close(true, true);
+		Backend->Reset();
+		Backend = nullptr;
+	}
+	Eligibility = {};
+	Equipped.Reset();
+	OwnerId.Invalidate();
+	bRecovering = bResetRequested = false;
+}
+
+void UDreamSkillComponent::Unequip()
+{
+	if (bBusy) { bResetRequested = true; return; }
+	FScope Guard(*this);
+	ResetHost();
+}
+
+void UDreamSkillComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Unequip();
+	Super::EndPlay(Reason);
+}
+
+void UDreamSkillComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
+{
+	Unequip();
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
+}
+
+void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
+{
+	if (!Active) { return; }
+	const auto Handle = Current();
+	Active->Finish(Handle);
+	Active.Reset();
+	Foreground = NAME_None;
+	DeferredEnd.Reset();
+	bRecovering = bCancelled;
+	AbortPending();
+	if (bNotifyBackend) { Backend->Stop(Handle, bCancelled); }
+	OnFinished.Broadcast(Handle);
+}
+
+void UDreamSkillComponent::Ended(FDreamSkillActionHandle Handle, bool bCancelled)
+{
+	if (!Active || !Active->IsCurrent(Handle)) { return; }
+	if (bBusy) { DeferredEnd = bCancelled; return; }
+	FScope Guard(*this);
+	Close(bCancelled, false);
+}
+
+bool UDreamSkillComponent::Stop(const FDreamSkillActionHandle& Expected, bool bCancelled)
+{
+	if (bBusy || !Active || !Active->IsCurrent(Expected)) { return false; }
+	FScope Guard(*this);
+	Close(bCancelled, true);
+	return true;
+}
+
+bool UDreamSkillComponent::Recover()
+{
+	if (bBusy || !bRecovering || Active || HasPending()) { return false; }
+	bRecovering = false;
+	return true;
+}
+
+FDreamSkillSnapshot UDreamSkillComponent::Snapshot() const
+{
+	FDreamSkillSnapshot State;
+	State.Slot = Foreground;
+	State.Handle = Current();
+	State.bRecovering = bRecovering;
+	if (Pending) { State.PendingId = Pending->Data.RequestId; }
+	if (Active)
+	{
+		State.LocalMs = Active->GetLocalTimeMs();
+		for (const auto& Window : Active->GetDefinition()->FindAction(State.Handle.ActionId)->Windows)
+		{
+			if (Window.Contains(State.LocalMs)) { State.OpenWindows.Add(Window.Id); }
+		}
+	}
+	return State;
+}
+
+bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, int32 LocalMs)
+{
+	return !bBusy && Active && Active->AdvanceTo(Expected, LocalMs);
+}
+
+void UDreamSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, TickFunction);
+	if (bBusy || !FMath::IsFinite(DeltaTime) || DeltaTime <= 0) { return; }
+	const double Time = FMath::Min(double(MAX_int32), FractionMs + double(DeltaTime) * 1000.0);
+	const int32 DeltaMs = int32(Time);
+	FractionMs = Time - DeltaMs;
+	const auto Handle = Current();
+	AdvancePending(DeltaMs);
+	if (!bAutoAdvance || !Active || !Active->IsCurrent(Handle)) { return; }
+	const int32 Duration = Active->GetDefinition()->FindAction(Handle.ActionId)->DurationMs;
+	const int32 Now = Active->GetLocalTimeMs();
+	const int32 Next = Now + FMath::Min(DeltaMs, Duration - Now);
+	AdvanceTo(Handle, Next);
+	if (Next == Duration)
+	{
+		// The routing layer may synchronously take ownership here. Never stop a newer generation.
+		OnElapsed.Broadcast(Handle);
+		Stop(Handle, false);
+	}
+}
