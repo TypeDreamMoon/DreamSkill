@@ -7,7 +7,7 @@ FDreamSkillReply UDreamSkillComponent::Reject(FName Reason) const
 	return {Active && Backend->IsLive(Current()) ? EDreamSkillResult::RejectedAlive : EDreamSkillResult::RejectedStopped, Reason};
 }
 
-FName UDreamSkillComponent::Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive) const
+FName UDreamSkillComponent::Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive, FName InitialAction) const
 {
 	if (!Backend || bResetRequested) { return TEXT("Unequipped"); }
 	if (bRecovering) { return TEXT("Recovering"); }
@@ -19,7 +19,7 @@ FName UDreamSkillComponent::Prepare(FAttempt& Attempt, FName Slot, const FDreamS
 
 	Attempt.Previous = Current();
 	Attempt.Candidate = MakeUnique<FDreamSkillExecution>();
-	if (!Attempt.Candidate->Begin(OwnerId, **Publication)) { return TEXT("InvalidEntry"); }
+	if (!Attempt.Candidate->Begin(OwnerId, **Publication, InitialAction)) { return TEXT("InvalidEntry"); }
 	auto& Data = Attempt.Data;
 	Data.Handle = Attempt.Candidate->GetHandle();
 	Data.Slot = Slot;
@@ -54,10 +54,15 @@ FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context)
 
 FDreamSkillReply UDreamSkillComponent::Request(FName Slot, const FDreamSkillContext& Context)
 {
+	return RequestAt(Slot, NAME_None, Context);
+}
+
+FDreamSkillReply UDreamSkillComponent::RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context)
+{
 	if (bBusy) { return Reject(TEXT("Busy")); }
 	FScope Guard(*this);
 	FAttempt Attempt;
-	const FName Reason = Prepare(Attempt, Slot, Context, false);
+	const FName Reason = Prepare(Attempt, Slot, Context, false, Action);
 	if (!Reason.IsNone()) { return Reject(Reason); }
 	return Submit(MoveTemp(Attempt));
 }

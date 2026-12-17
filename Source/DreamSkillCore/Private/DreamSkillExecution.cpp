@@ -25,14 +25,14 @@ bool FDreamSkillPublication::Publish(const FDreamSkillDefinition& Candidate, FSt
 	return true;
 }
 
-bool FDreamSkillExecution::Begin(FGuid Owner, const FDreamSkillPublication& Publication)
+bool FDreamSkillExecution::Begin(FGuid Owner, const FDreamSkillPublication& Publication, FName InitialAction)
 {
 	if (IsActive() || !Owner.IsValid())
 	{
 		return false;
 	}
 	TSharedPtr<const FDreamSkillDefinition> Definition = Publication.Acquire();
-	const FDreamSkillAction* Entry = Definition ? Definition->FindAction(Definition->Entry) : nullptr;
+	const FDreamSkillAction* Entry = Definition ? Definition->FindAction(InitialAction.IsNone() ? Definition->Entry : InitialAction) : nullptr;
 	if (!Entry)
 	{
 		return false;

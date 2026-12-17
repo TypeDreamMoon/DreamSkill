@@ -59,6 +59,12 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 private:
+	friend class UDreamSkillRouter;
+	// A running router is the sole clock source, including pending deadlines.
+	TWeakObjectPtr<UActorComponent> ClockOwner;
+	FString EquippedFingerprint;
+	FDreamSkillReply RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context);
+
 	struct FAttempt
 	{
 		FDreamSkillRequest Data;
@@ -86,7 +92,7 @@ private:
 	bool bBusy = false, bRecovering = false, bResetRequested = false;
 	TOptional<bool> DeferredEnd;
 
-	FName Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive) const;
+	FName Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive, FName InitialAction = NAME_None) const;
 	FName Check(const FDreamSkillRequest& Data) const;
 	FDreamSkillReply Submit(FAttempt&& Attempt);
 	FDreamSkillReply Resolve(FAttempt&& Attempt, FDreamSkillReply Reply);

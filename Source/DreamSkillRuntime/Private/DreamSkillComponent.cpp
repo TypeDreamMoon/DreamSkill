@@ -20,7 +20,7 @@ UDreamSkillComponent::FScope::~FScope()
 	}
 	if (Host.bResetRequested) { Host.ResetHost(); }
 	Host.bBusy = false;
-	Host.SetComponentTickEnabled(Host.HasPending() || Host.IsActiveSkill());
+	Host.SetComponentTickEnabled(!Host.ClockOwner.IsValid() && (Host.HasPending() || Host.IsActiveSkill()));
 }
 
 bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error)
@@ -52,6 +52,7 @@ bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapte
 	Backend->OnResolved.BindUObject(this, &UDreamSkillComponent::Receive);
 	OwnerId = FGuid::NewGuid();
 	Equipped = MoveTemp(Loaded);
+	EquippedFingerprint = Set->Fingerprint;
 	return !bResetRequested;
 }
 
@@ -68,6 +69,8 @@ void UDreamSkillComponent::ResetHost()
 	}
 	Eligibility = {};
 	Equipped.Reset();
+	EquippedFingerprint.Reset();
+	ClockOwner.Reset();
 	OwnerId.Invalidate();
 	bRecovering = bResetRequested = false;
 }
@@ -154,7 +157,7 @@ bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, in
 void UDreamSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
-	if (bBusy || !FMath::IsFinite(DeltaTime) || DeltaTime <= 0) { return; }
+	if (bBusy || ClockOwner.IsValid() || !FMath::IsFinite(DeltaTime) || DeltaTime <= 0) { return; }
 	const double Time = FMath::Min(double(MAX_int32), FractionMs + double(DeltaTime) * 1000.0);
 	const int32 DeltaMs = int32(Time);
 	FractionMs = Time - DeltaMs;

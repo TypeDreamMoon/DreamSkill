@@ -47,7 +47,7 @@ public:
 	FDreamSkillExecution(const FDreamSkillExecution&) = delete;
 	FDreamSkillExecution& operator=(const FDreamSkillExecution&) = delete;
 
-	bool Begin(FGuid Owner, const FDreamSkillPublication& Publication);
+	bool Begin(FGuid Owner, const FDreamSkillPublication& Publication, FName InitialAction = NAME_None);
 	bool EnterAction(const FDreamSkillActionHandle& Expected, FName ActionId);
 	/** Absolute local milliseconds. Reject duplicate, backwards and out-of-range samples. */
 	bool AdvanceTo(const FDreamSkillActionHandle& Expected, int32 TimeMs);
