@@ -58,6 +58,13 @@ namespace UE::DreamSkill::Compiler::Assembly
 		{
 			const auto& Clip = Action.Clips[I];
 			const auto* Site = Events.IsValidIndex(I) ? Events[I] : Source;
+			auto& Mapping = Set.ClipSources.Add(Clip.StableId);
+			Mapping.File = Input.Relative(Site->OriginFile.IsEmpty() ? Doc.FilePath : Site->OriginFile);
+			Mapping.Site = Site->OriginFile.IsEmpty() ? Site->Span : Site->OriginSpan;
+			Mapping.DefinitionFile = Input.Relative(Site->DefinitionFile);
+			Mapping.Definition = Site->DefinitionSpan;
+			Mapping.Start = Doc.Slice(Site->StartTime);
+			Mapping.End = Doc.Slice(Site->EndTime);
 			if (Clip.Track == TEXT("anim"))
 			{
 				const FName* Target = Set.Channels.Find(Clip.Channel);

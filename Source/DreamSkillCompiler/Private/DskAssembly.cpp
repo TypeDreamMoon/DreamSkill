@@ -119,24 +119,22 @@ namespace UE::DreamSkill::Compiler::Assembly
 		return FGuid::NewDeterministicGuid(Key.ToLower());
 	}
 
+	void FInput::IndexAction(FName Slot, FDreamSkillAction& Action, FCompiledSet& Out) const
+	{
+		const FString Prefix = Out.SetId.ToString() / Slot.ToString() / Out.Slots.FindChecked(Slot).SkillId.ToString() / Action.Id.ToString();
+		Action.StableId = Stable(Prefix);
+		TMap<FString, int32> Occurrences;
+		for (auto& Clip : Action.Clips)
+		{
+			// Anonymous clips are ordinal only among same-track, same-verb clips.
+			const FString Key = Clip.Track.ToString() / Clip.Verb.ToString();
+			Clip.StableId = Stable(Prefix / Key / FString::FromInt(Occurrences.FindOrAdd(Key)++));
+		}
+		for (auto& Edge : Action.Transitions) { Edge.SourceFile = Relative(Edge.SourceFile); }
+	}
+
 	void FInput::Finish(FCompiledSet& Out) const
 	{
-		for (auto& Pair : Out.Slots)
-		{
-			for (auto& Action : Pair.Value.Actions)
-			{
-				const FString Prefix = Out.SetId.ToString() / Pair.Key.ToString() / Pair.Value.SkillId.ToString() / Action.Id.ToString();
-				Action.StableId = Stable(Prefix);
-				TMap<FString, int32> Occurrences;
-				for (auto& Clip : Action.Clips)
-				{
-					// Anonymous clips are ordinal only among same-track, same-verb clips.
-					const FString Key = Clip.Track.ToString() / Clip.Verb.ToString();
-					Clip.StableId = Stable(Prefix / Key / FString::FromInt(Occurrences.FindOrAdd(Key)++));
-				}
-				for (auto& Edge : Action.Transitions) { Edge.SourceFile = Relative(Edge.SourceFile); }
-			}
-		}
 		for (auto& Route : Out.Routes)
 		{
 			Route.StableId = Stable(Out.SetId.ToString() / Route.From.ToString() / Route.Edge.Id.ToString());
@@ -234,6 +232,7 @@ namespace UE::DreamSkill::Compiler
 					return Fail(Issues, Expanded, Expanded.Nodes[Expanded.Root], TEXT("DSK1101"), TEXT("Action path is too long."));
 				}
 				for (const auto& Motion : Action.Motions) { Defer(Motion.Curve); }
+				Input.IndexAction(Slot, Action, Candidate);
 				if (!Assembly::BindAction(Input, Expanded, Slot, Action, Candidate, Issues)) { return false; }
 			}
 		}

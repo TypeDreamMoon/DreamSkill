@@ -16,6 +16,13 @@ namespace UE::DreamSkill::Compiler
 		Lang::FDiagnostic Diagnostic;
 	};
 
+	/** Editor-side mapping, never serialized into a gameplay object. Times precede clock resolution. */
+	struct FClipSource
+	{
+		FString File, DefinitionFile, Start, End;
+		Lang::FSpan Site, Definition;
+	};
+
 	struct FCompiledSet
 	{
 		FName SetId, Character, Backend, Tree;
@@ -26,6 +33,7 @@ namespace UE::DreamSkill::Compiler
 		TMap<FName, FString> ChannelSettings, InputGroups;
 		TMap<FName, FDreamSkillDefinition> Slots;
 		TArray<FDreamSkillRoute> Routes;
+		TMap<FGuid, FClipSource> ClipSources;
 		FString Fingerprint, SourceFile;
 		TArray<FString> Dependencies, DeferredBindings;
 		TMap<FName, TSharedPtr<FDnaStageData>> Stages;

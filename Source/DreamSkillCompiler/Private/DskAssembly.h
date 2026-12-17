@@ -20,6 +20,7 @@ namespace UE::DreamSkill::Compiler::Assembly
 		bool Load(const FString& Path, TArray<FIssue>& Issues, int32 Depth = 0);
 		bool ReadSet(const Lang::FDocument& Set, FCompiledSet& Out, TArray<FIssue>& Issues);
 		FString Relative(const FString& Path) const;
+		void IndexAction(FName Slot, FDreamSkillAction& Action, FCompiledSet& Out) const;
 		void Finish(FCompiledSet& Out) const;
 	};
 
