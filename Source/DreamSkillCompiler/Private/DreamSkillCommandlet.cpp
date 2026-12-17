@@ -1,0 +1,98 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamSkillCommandlet.h"
+
+#include "DreamSkillFormat.h"
+#include "DreamSkillRoutes.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, DreamSkillCompiler)
+DEFINE_LOG_CATEGORY_STATIC(LogDreamSkillCheck, Log, All);
+
+int32 UDreamSkillCommandlet::Main(const FString& Params)
+{
+	using namespace UE::DreamSkill::Lang;
+	FString Root, File;
+	FParse::Value(*Params, TEXT("Root="), Root);
+	FParse::Value(*Params, TEXT("File="), File);
+	const bool bIncludeRoutes = FParse::Param(*Params, TEXT("Routes"));
+	if (!FParse::Param(*Params, TEXT("Check")) || (Root.IsEmpty() == File.IsEmpty()))
+	{
+		UE_LOG(LogDreamSkillCheck, Error, TEXT("Expected -Check with either -File=<source> or -Root=<directory> [-Routes]."));
+		return 2;
+	}
+
+	TArray<FString> Files;
+	if (!File.IsEmpty())
+	{
+		Files.Add(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), File));
+	}
+	else
+	{
+		Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Root);
+		for (const TCHAR* Pattern : { TEXT("*.dsk"), TEXT("*.dsks"), TEXT("*.dskl"), TEXT("*.dtr") })
+		{
+			if (bIncludeRoutes || FCString::Strcmp(Pattern, TEXT("*.dtr")) != 0)
+			{
+				IFileManager::Get().FindFilesRecursive(Files, *Root, Pattern, true, false, false);
+			}
+		}
+		Files.Sort();
+	}
+	if (Files.IsEmpty())
+	{
+		UE_LOG(LogDreamSkillCheck, Error, TEXT("No skill sources under %s"), *Root);
+		return 2;
+	}
+	int32 Failed = 0;
+	for (const FString& Path : Files)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *Path))
+		{
+			UE_LOG(LogDreamSkillCheck, Error, TEXT("Cannot read %s"), *Path);
+			++Failed;
+			continue;
+		}
+		TArray<FDiagnostic> Diagnostics;
+		const FString Extension = FPaths::GetExtension(Path).ToLower();
+		if (Extension == TEXT("dtr"))
+		{
+			FRouteDocument Routes;
+			if (ParseRoutes(Text, Routes, Diagnostics))
+			{
+				UE_LOG(LogDreamSkillCheck, Display, TEXT("%s: %d routes"), *Path, Routes.Routes.Num());
+				continue;
+			}
+		}
+		else if (Extension == TEXT("dsk") || Extension == TEXT("dsks") || Extension == TEXT("dskl"))
+		{
+			FDocument Doc;
+			if (Parse(Text, Doc, Diagnostics, Path))
+			{
+				int32 Actions = 0, Edges = 0;
+				for (const FNode& Node : Doc.Nodes)
+				{
+					Actions += Node.Kind == ENodeKind::Action;
+					Edges += Node.Kind == ENodeKind::Transition;
+				}
+				UE_LOG(LogDreamSkillCheck, Display, TEXT("%s: %d nodes, %d actions, %d transitions"), *Path, Doc.Nodes.Num(), Actions, Edges);
+				continue;
+			}
+		}
+		else
+		{
+			UE_LOG(LogDreamSkillCheck, Error, TEXT("Expected a .dsk, .dsks, .dskl or SkillRoutes .dtr file: %s"), *Path);
+		}
+		++Failed;
+		for (const FDiagnostic& Issue : Diagnostics)
+		{
+			UE_LOG(LogDreamSkillCheck, Error, TEXT("%s(%d,%d): %s %s"), *Path, Issue.Span.Line, Issue.Span.Column, *Issue.Code, *Issue.Message);
+		}
+	}
+	UE_LOG(LogDreamSkillCheck, Display, TEXT("Syntax check: %d file(s), %d failed."), Files.Num(), Failed);
+	return Failed == 0 ? 0 : 1;
+}

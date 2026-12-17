@@ -12,6 +12,7 @@
 	"Modules": [
 		{ "Name": "DreamSkillCore", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillLang", "Type": "UncookedOnly", "LoadingPhase": "Default" },
+		{ "Name": "DreamSkillCompiler", "Type": "UncookedOnly", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillTests", "Type": "UncookedOnly", "LoadingPhase": "Default" }
 	]
 }
