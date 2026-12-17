@@ -269,7 +269,7 @@ namespace UE::DreamSkill::Tests::Routing
 		const auto Death = S.Router->Trace().Last();
 		TestTrue(TEXT("Death supersedes the pending branch and the forced hit"), Death.Edge == TEXT("Death")
 			&& Death.CommandId != Heavy && Death.Candidates == 2 && S.Backend->Aborts.Contains(Ticket.RequestId)
-			&& !S.Host->HasPending() && !S.Host->IsActiveSkill());
+			&& !S.Host->HasPending() && !S.Host->IsActiveSkill() && S.Router->ConsumedInputs() == 1);
 		S.Backend->Resolve(Ticket, EResult::CommittedRunning);
 		TestTrue(TEXT("Dead rejects inputs"), S.Router->Push(TEXT("IA_Light"), 440) == 0);
 		if (!S.Step(440, TEXT("Dead"))) return false;
@@ -341,6 +341,27 @@ namespace UE::DreamSkill::Tests::Routing
 			&& Other->Observed() == TEXT("Sword.A1") && Other->Leaf() == TEXT("Observe_Sword_A1")
 			&& Other->Consumed() == 1 && S.Backend->RequestCount == 1 && S.Router->Push(TEXT("IA_Light"), 10) == 0);
 		Other->Shutdown();
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRouterStagger, "DreamSkill.Runtime.Router.Stagger",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskRouterStagger::RunTest(const FString& Parameters)
+	{
+		FSession S(*this);
+		if (!S.Begin()) return false;
+		S.Router->Push(TEXT("Combat.Stagger"), 540);
+		S.Router->Push(TEXT("IA_Heavy"), 540);
+		if (!S.Step(540, TEXT("Hit"))) return false;
+		TestTrue(TEXT("Stagger wins without consuming the heavy input"), S.Router->Trace().Last().Edge == TEXT("Stagger")
+			&& S.Router->Trace().Last().Candidates == 2 && S.Router->ConsumedInputs() == 1 && S.Backend->RequestCount == 1);
+		if (!S.Step(541, TEXT("Hit"))) return false;
+		const uint64 Completed = S.Router->Push(TEXT("Completed"), 600);
+		if (!S.Step(600, TEXT("Idle"))) return false;
+		TestTrue(TEXT("Explicit hit completion returns to idle without counting a physical press"), Completed
+			&& S.Router->Trace().Last().CommandId == Completed && S.Router->Trace().Last().Edge == TEXT("Rejoin")
+			&& !S.Host->IsRecovering() && !S.Host->IsActiveSkill() && S.Router->ConsumedInputs() == 1 && S.Router->Consumed() == 3);
 		return !HasAnyErrors();
 	}
 }
