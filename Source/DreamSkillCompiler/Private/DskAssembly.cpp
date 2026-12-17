@@ -77,9 +77,12 @@ namespace UE::DreamSkill::Compiler::Assembly
 			return false;
 		}
 		const FNode& Header = Doc.Nodes[Doc.Root];
-		if (Header.Name != FPaths::GetBaseFilename(Path))
+		const FString ExtName = FPaths::GetExtension(Path).ToLower();
+		const ENodeKind Expected = ExtName == TEXT("dsks") ? ENodeKind::SkillSet :
+			ExtName == TEXT("dskl") ? ENodeKind::Library : ENodeKind::Skill;
+		if (Header.Kind != Expected || Header.Name.Len() >= NAME_SIZE || Header.Name != FPaths::GetBaseFilename(Path))
 		{
-			return Fail(Issues, Doc, Header, TEXT("DSK1101"), TEXT("The declaration ID must match the source filename."));
+			return Fail(Issues, Doc, Header, TEXT("DSK1101"), TEXT("Declaration kind and ID must match the source filename."));
 		}
 		const FName Id(*Header.Name);
 		if (Id.IsNone() || Paths.Contains(Id))
@@ -178,7 +181,18 @@ namespace UE::DreamSkill::Compiler
 		if (!Input.Read(FPaths::GetCleanFilename(SetFile), TEXT("dsks"), Path, Issues) || !Input.Load(Path, Issues)) { return false; }
 
 		FCompiledSet Candidate;
-		Candidate.SourceFile = Input.Relative(Path);
+		// Source ownership must disambiguate two folders that both contain Rin.dsks.
+		// Content identity below stays independent of the physical source root.
+		const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+		if (FPaths::IsUnderDirectory(Path, Project))
+		{
+			Candidate.SourceFile = Path;
+			FPaths::MakePathRelativeTo(Candidate.SourceFile, *(Project + TEXT("/")));
+		}
+		else
+		{
+			Candidate.SourceFile = TEXT("External") / FGuid::NewDeterministicGuid(Input.Root).ToString() / Input.Relative(Path);
+		}
 		Lang::FDocument Set;
 		if (!Expand(Input.Sources, Path, Set, Issues) || !Input.ReadSet(Set, Candidate, Issues)) { return false; }
 		TArray<FName> Keys;
@@ -192,8 +206,34 @@ namespace UE::DreamSkill::Compiler
 			if (!Expand(Input.Sources, File, Expanded, Issues)) { return false; }
 			FDreamSkillDefinition& Def = Candidate.Slots.Add(Slot);
 			if (!LowerSkill(Expanded, Candidate.FrameRate, Def, Issues)) { return false; }
+			auto Defer = [&](FName Name)
+			{
+				if (!Name.IsNone()) { Candidate.DeferredBindings.AddUnique(Name.ToString()); }
+			};
+			Defer(Def.Ability);
+			for (const auto& Hit : Def.Hits)
+			{
+				Defer(Hit.Effect);
+				Defer(Hit.Socket);
+				Defer(Hit.From);
+				Defer(Hit.To);
+			}
+			for (const auto& Projectile : Def.Projectiles) { Defer(Projectile.Actor); Defer(Projectile.Effect); }
+			for (const auto& Token : Expanded.Tokens)
+			{
+				if (!Token.Is(Lang::ETokenKind::Identifier)) { continue; }
+				for (const TCHAR* Prefix : {TEXT("NS_"), TEXT("CS_"), TEXT("S_"), TEXT("GE_"), TEXT("BP_"), TEXT("DT_")})
+				{
+					if (Token.Text.StartsWith(Prefix)) { Candidate.DeferredBindings.AddUnique(Token.Text); break; }
+				}
+			}
 			for (auto& Action : Def.Actions)
 			{
+				if (Slot.ToString().Len() + 1 + Action.Id.ToString().Len() >= NAME_SIZE)
+				{
+					return Fail(Issues, Expanded, Expanded.Nodes[Expanded.Root], TEXT("DSK1101"), TEXT("Action path is too long."));
+				}
+				for (const auto& Motion : Action.Motions) { Defer(Motion.Curve); }
 				if (!Assembly::BindAction(Input, Expanded, Slot, Action, Candidate, Issues)) { return false; }
 			}
 		}
@@ -208,10 +248,26 @@ namespace UE::DreamSkill::Compiler
 				for (auto& D : Diagnostics) { Issues.Add(FIssue{ Routes, MoveTemp(D) }); }
 				return false;
 			}
+			if (External.Name.Len() >= NAME_SIZE)
+			{
+				return Assembly::Problem(Issues, Routes, TEXT("DSK1101"), TEXT("Tree name is too long."));
+			}
 			Candidate.Tree = FName(*External.Name);
 		}
 		if (!LinkRoutes(Set, Routes, External, Candidate.Slots, Candidate.Routes, Issues)) { return false; }
 		if (!Issues.IsEmpty()) { return false; }
+		for (const auto& Route : Candidate.Routes)
+		{
+			FString Trigger = Route.Edge.Trigger.ToString();
+			if (!Trigger.StartsWith(TEXT("Input."))) { continue; }
+			Trigger.RemoveFromEnd(TEXT(".Released"));
+			if (!Candidate.Inputs.FindKey(FName(*Trigger)))
+			{
+				Issues.Add(FIssue{Route.Edge.SourceFile, {TEXT("DSK2101"), TEXT("Unmapped input: ") + Trigger,
+					{0, 0, FMath::Max(Route.Edge.SourceLine, 1), 1}}});
+				return false;
+			}
+		}
 		Input.Finish(Candidate);
 		Out = MoveTemp(Candidate);
 		return true;

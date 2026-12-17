@@ -110,7 +110,7 @@ namespace UE::DreamSkill::Tests::Assembly
 		if (!TestTrue(TEXT("Write isolated set"), Files.Open()) || !Files.Build(*this, Original)) { return false; }
 		TestTrue(TEXT("Resolved set and channels"), Original.SetId == TEXT("Rin") && Original.FrameRate == 60 && Original.InputBufferMs == 180
 			&& Original.Channels.FindRef(TEXT("Body")) == TEXT("FullBody") && Original.Inputs.FindRef(TEXT("IA_Light")) == TEXT("Input.Light"));
-		TestTrue(TEXT("One dependency per file despite shared skill"), Original.SourceFile == TEXT("Rin.dsks")
+		TestTrue(TEXT("One dependency per file despite shared skill"), Original.SourceFile.EndsWith(TEXT("/Rin.dsks")) && FPaths::IsRelative(Original.SourceFile)
 			&& Original.Dependencies.Num() == 2 && Original.Dependencies.Contains(TEXT("Rin.dsks")) && Original.Dependencies.Contains(TEXT("Slash.dsk")));
 		TestTrue(TEXT("Character and input symbols await binding"), Original.DeferredBindings.Contains(TEXT("BP_Rin"))
 			&& Original.DeferredBindings.Contains(TEXT("IA_Light")));
@@ -131,6 +131,7 @@ namespace UE::DreamSkill::Tests::Assembly
 		TestTrue(TEXT("Fingerprint independent of source root and unused drafts"), !Original.Fingerprint.IsEmpty()
 			&& Original.Fingerprint == Duplicate.Fingerprint && Original.Dependencies == Duplicate.Dependencies);
 
+		TestNotEqual(TEXT("Separate sources have distinct publication owners"), Original.SourceFile, Duplicate.SourceFile);
 		FCompiledSet Retimed;
 		if (!TestTrue(TEXT("Retime the same window"), FFixture::Write(Files.SkillFile, SkillText.Replace(TEXT("24f"), TEXT("27f"))))
 			|| !Files.Build(*this, Retimed)) { return false; }
@@ -168,6 +169,8 @@ namespace UE::DreamSkill::Tests::Assembly
 		};
 		if (!TestTrue(TEXT("Break channel"), FFixture::Write(Files.SkillFile, SkillText.Replace(TEXT("on Body"), TEXT("on Missing"))))) { return false; }
 		Reject(TEXT("DSK3102"));
+		if (!TestTrue(TEXT("Unmapped input"), FFixture::Write(Files.SkillFile, SkillText.Replace(TEXT("on Completed"), TEXT("on Input.Unknown"))))) { return false; }
+		Reject(TEXT("DSK2101"));
 		if (!TestTrue(TEXT("Reference missing source"), FFixture::Write(Files.SkillFile, SkillText)
 			&& FFixture::Write(Files.SetFile, SetText.Replace(TEXT("Sword = Slash"), TEXT("Sword = Missing"))))) { return false; }
 		Reject(TEXT("DSK1103"));
