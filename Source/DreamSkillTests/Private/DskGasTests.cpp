@@ -37,7 +37,7 @@ namespace UE::DreamSkill::Tests::Gas
 	void FDskGasHostTests::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 	{
 		for (const TCHAR* Case : { TEXT("Takeover"), TEXT("Exclusive"), TEXT("CommitRace"), TEXT("ExternalCancel"),
-			TEXT("StopAndUnequip"), TEXT("Instant") })
+			TEXT("StopAndUnequip"), TEXT("Instant"), TEXT("TagRace"), TEXT("Elapsed") })
 		{
 			Names.Add(Case);
 			Commands.Add(Case);
@@ -48,6 +48,7 @@ namespace UE::DreamSkill::Tests::Gas
 	{
 		FDskGasFixture Fixture;
 		if (!Fixture.Open(*this)) { return false; }
+		if (Case == TEXT("Elapsed") && !Fixture.BeginPlay()) { return false; }
 		auto& ASC = *Fixture.ASC;
 		auto& Resources = *Fixture.Attributes;
 		Resources.SetStamina(20.f);
@@ -65,6 +66,8 @@ namespace UE::DreamSkill::Tests::Gas
 		Frost.Cost.Add(TEXT("Stamina"), 20.f);
 		Frost.Cost.Add(TEXT("Energy"), 10.f);
 		Frost.CooldownMs = 6000;
+		const auto Blocker = FGameplayTag::RequestGameplayTag(TEXT("DreamSkill.Ability.Exclusive"));
+		if (Case == TEXT("TagRace")) { Frost.BlockedTagNames.Add(Blocker.GetTagName()); }
 		AddSkill(*Set, TEXT("Pulse"), TEXT("Pulse"), TEXT("Burst"), true).Cost.Add(TEXT("Energy"), 3.f);
 
 		auto* Backend = Fixture.MakeBackend();
@@ -93,6 +96,10 @@ namespace UE::DreamSkill::Tests::Gas
 		const FDelegateHandle Activated = ASC.AbilityActivatedCallbacks.AddLambda([&](UGameplayAbility* Ability)
 		{
 			// GAS issues the activation callback from PreActivate, before CommitAbility checks the cost again.
+			if (Case == TEXT("TagRace") && Ability->GetCurrentAbilitySpecHandle() == FrostSpec)
+			{
+				ASC.AddLooseGameplayTag(Blocker);
+			}
 			if (Case == TEXT("CommitRace") && !bDrained && Ability->GetCurrentAbilitySpecHandle() == FrostSpec)
 			{
 				bDrained = true;
@@ -166,6 +173,30 @@ namespace UE::DreamSkill::Tests::Gas
 			Resources.SetStamina(20.f);
 			TestEqual(TEXT("Six-second effect on the ASC"), Backend->Costs.Remaining(ASC, TEXT("FrostSlash")), 6.f, 0.01f);
 			TestFalse(TEXT("Real commit starts cooldown"), Host->Query(TEXT("Frost")).IsNone());
+		}
+		else if (Case == TEXT("TagRace"))
+		{
+			TestTrue(TEXT("Query before control effect"), Host->Query(TEXT("Frost")).IsNone());
+			const auto Reply = Host->Request(TEXT("Frost"));
+			TestTrue(TEXT("Tag arriving before payment keeps prior cast"), Reply.Result == EDreamSkillResult::RejectedAlive
+				&& Reply.Reason == TEXT("Blocked") && Host->Current() == First && Commits == 1 && Resources.GetStamina() == 20.f
+				&& Resources.GetEnergy() == 100.f && Backend->Costs.Remaining(ASC, TEXT("FrostSlash")) == 0.f);
+			ASC.RemoveLooseGameplayTag(Blocker);
+		}
+		else if (Case == TEXT("Elapsed"))
+		{
+			int32 Elapsed = 0;
+			Host->OnElapsed.AddLambda([&](FDreamSkillActionHandle H)
+			{
+				if (++Elapsed == 1) { TestTrue(TEXT("Transition at natural end"), Host->EnterAction(H, TEXT("A2")).Committed()); }
+			});
+			for (int32 Frame = 0; Frame < 9; ++Frame) { Fixture.Tick(0.1f); }
+			TestTrue(TEXT("Old expiry cannot cancel A2"), Elapsed == 1 && Host->Current().Generation == 2
+				&& Host->ActiveSlot() == TEXT("Sword") && Commits == 1 && Resources.GetAmmo() == 9.f);
+			for (int32 Frame = 0; Frame < 12; ++Frame) { Fixture.Tick(0.1f); }
+			TestTrue(TEXT("Second action ends naturally once"), Elapsed == 2 && !Host->IsActiveSkill() && !Host->IsRecovering()
+				&& Starts == 1 && Finishes == 1 && !bSwordCancelled && SwordEnds == 1 && !IsActive(ASC, SwordSpec));
+			Host->OnElapsed.Clear();
 		}
 		else if (Case == TEXT("Exclusive"))
 		{

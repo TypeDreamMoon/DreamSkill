@@ -211,6 +211,17 @@ bool UDreamSkillGASBackend::Commit(FGameplayAbilitySpecHandle Spec)
 	const auto* Current = ASC->FindAbilitySpecFromHandle(Spec);
 	if (!Current || !Current->IsActive() || Current->PendingRemove || Current->SourceObject.Get() != this) { return false; }
 	Attempt->bTriedCommit = true;
+	// A tag can be granted from an ASC activation callback after Query, before payment.
+	const auto& Def = *Attempt->Data.Definition;
+	for (const FName Tag : Def.BlockedTagNames)
+	{
+		if (HasTag(Tag)) { Attempt->Reason = TEXT("Blocked"); return false; }
+	}
+	if (ASC->HasAnyMatchingGameplayTags(Def.BlockedTags))
+	{
+		Attempt->Reason = TEXT("Blocked");
+		return false;
+	}
 	Attempt->Reason = Costs.Commit(*ASC.Get(), Attempt->Data);
 	Attempt->bCommitted = Attempt->Reason.IsNone();
 	return Attempt->bCommitted;
