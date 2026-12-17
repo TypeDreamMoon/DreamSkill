@@ -41,7 +41,10 @@ public:
 	FName State() const { return Logical; }
 	FName Observed() const;
 	FName Leaf() const;
+	/** All accepted commands, including explicit host signals. Automatic completion has no command. */
 	int32 Consumed() const { return ConsumptionCount; }
+	/** Only physical input edges, for comparison with the original skill replay. */
+	int32 ConsumedInputs() const { return InputCount; }
 	const TArray<FDreamSkillRouteTrace>& Trace() const { return History; }
 	const FString& LastError() const { return Failure; }
 
@@ -60,7 +63,7 @@ private:
 	FDreamSkillInput Input;
 	FName Logical;
 	int64 Started = 0, NowMs = 0;
-	int32 ConsumptionCount = 0;
+	int32 ConsumptionCount = 0, InputCount = 0;
 	FDreamSkillActionHandle Active;
 	TSet<FName> Grants;
 	TArray<FDreamSkillRouteTrace> History;

@@ -31,7 +31,7 @@ bool UDreamSkillRouter::Start(UDreamSkillComponent* Host, UDreamSkillSet* Set, U
 	Input.Reset(Set->InputBufferMs);
 	Failure.Reset();
 	NowMs = Started = 0;
-	ConsumptionCount = 0;
+	ConsumptionCount = InputCount = 0;
 	Logical = TEXT("Idle");
 	History.Reset();
 	return true;
@@ -40,6 +40,8 @@ bool UDreamSkillRouter::Start(UDreamSkillComponent* Host, UDreamSkillSet* Set, U
 void UDreamSkillRouter::Shutdown()
 {
 	if (bInStep) { bDeferredShutdown = true; return; }
+	// Abort can invoke project listeners, which may request another shutdown.
+	TGuardValue<bool> Guard(bInStep, true);
 	if (Skills)
 	{
 		Skills->OnDecision.Remove(Listener);
@@ -104,7 +106,7 @@ uint64 UDreamSkillRouter::Push(FName Trigger, int64 At)
 
 bool UDreamSkillRouter::Grant(const FDreamSkillActionHandle& Expected, FName Name)
 {
-	if (!Skills || !Skills->IsActiveSkill() || Expected != Skills->Current() || Expected != Active ||
+	if (!Skills || Skills->ClockOwner.Get() != this || !Skills->IsActiveSkill() || Expected != Skills->Current() || Expected != Active ||
 		Name.IsNone() || Grants.Contains(Name)) { return false; }
 	Grants.Add(Name);
 	return true;
@@ -187,7 +189,11 @@ void UDreamSkillRouter::FinishAttempt(int32 Index, FDreamSkillRouteTrace& Row, F
 	else if (Reply.Committed())
 	{
 		Row.bConsumed = Row.CommandId != 0 && Input.Consume(Row.CommandId);
-		if (Row.bConsumed) { ++ConsumptionCount; }
+		if (Row.bConsumed)
+		{
+			++ConsumptionCount;
+			if (Row.Trigger.ToString().StartsWith(TEXT("Input."))) { ++InputCount; }
+		}
 	}
 	else
 	{
