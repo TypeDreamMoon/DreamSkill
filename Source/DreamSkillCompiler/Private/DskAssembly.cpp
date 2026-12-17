@@ -152,7 +152,7 @@ namespace UE::DreamSkill::Compiler::Assembly
 			Hash.Update(reinterpret_cast<const uint8*>(&Length), sizeof(Length));
 			Hash.Update(reinterpret_cast<const uint8*>(Bytes.Get()), Length);
 		};
-		Feed(TEXT("DreamSkill/IR/1"));
+		Feed(TEXT("DreamSkill/IR/2"));
 		for (const FString& File : Files)
 		{
 			const FString Name = Relative(File);

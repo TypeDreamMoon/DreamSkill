@@ -239,6 +239,7 @@ namespace UE::DreamSkill::Compiler
 		}
 		Out.DurationMs = Result.DurationMs;
 		Out.bInstant = Result.bInstant;
+		Out.Markers = MoveTemp(Result.Markers);
 		Out.Windows = MoveTemp(Result.Windows);
 		Out.HitEvents = MoveTemp(Result.HitEvents);
 		Out.Motions = MoveTemp(Result.Motions);

@@ -317,6 +317,10 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillWindow> Windows;
 
+	/** Authored anchors after frame, percent and offset resolution. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, int32> Markers;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillTransition> Transitions;
 

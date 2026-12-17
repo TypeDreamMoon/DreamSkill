@@ -44,12 +44,13 @@ namespace UE::DreamSkill::Compiler::TimeTests
 		TestTrue(TEXT("Action frame rate overrides set"), !Action.bInstant && Action.DurationMs == 1000);
 		TestTrue(TEXT("Resolve forward references and round once"), Action.HitEvents[0].StartMs == 33
 			&& Action.HitEvents[0].EndMs == 800 && Action.HitEvents[0].EveryMs == 50);
+		TestTrue(TEXT("Retain the original resolved anchors"), Action.Markers.FindRef(TEXT("Impact")) == 33 && Action.Markers.FindRef(TEXT("Lead")) == 17);
 		TestTrue(TEXT("Point at three frames"), Action.HitEvents[1].StartMs == 50 && Action.HitEvents[1].EndMs == INDEX_NONE);
 		TestTrue(TEXT("Left-closed, right-open windows"), Action.Windows[0].Contains(420) && !Action.Windows[0].Contains(620)
 			&& Action.Windows[1].Kind == TEXT("cancel") && Action.Windows[1].StartMs == 650 && Action.Windows[1].EndMs == 1000);
 		if (!Lower(*this, TEXT("Instant = true"), 0, Action)) { return false; }
 		TestTrue(TEXT("Instant clears timed data and retains unrelated fields"), Action.bInstant && Action.DurationMs == 0
-			&& Action.Clips.IsEmpty() && Action.Windows.IsEmpty() && Action.HitEvents.IsEmpty()
+			&& Action.Markers.IsEmpty() && Action.Clips.IsEmpty() && Action.Windows.IsEmpty() && Action.HitEvents.IsEmpty()
 			&& Action.Id == TEXT("Cast") && Action.Transitions.Num() == 1 && Action.Transitions[0].Id == TEXT("Next"));
 		return !HasAnyErrors();
 	}
@@ -106,7 +107,7 @@ namespace UE::DreamSkill::Compiler::TimeTests
 		Lower(*this, TEXT("Duration = 1s\nMarkers {\nA = @B\nB = @A\n}"), 60, Action, TEXT("DSK3101"));
 		Lower(*this, TEXT("Duration = 1s\nMarkers { Start = 1ms }"), 60, Action, TEXT("DSK3101"));
 		Lower(*this, TEXT("Duration = 1s\nInstant = true"), 60, Action, TEXT("DSK3105"));
-		TestTrue(TEXT("No partial update on failure"), Action.DurationMs == 777 && Action.Clips.IsEmpty() && Action.Windows.IsEmpty());
+		TestTrue(TEXT("No partial update on failure"), Action.DurationMs == 777 && Action.Markers.IsEmpty() && Action.Clips.IsEmpty() && Action.Windows.IsEmpty());
 		return !HasAnyErrors();
 	}
 }

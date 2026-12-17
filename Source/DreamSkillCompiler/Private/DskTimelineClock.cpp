@@ -159,10 +159,16 @@ namespace UE::DreamSkill::Compiler::Timeline
 				const FNode& Node = Doc.Nodes[Index];
 				FMarker& Marker = Markers.FindChecked(Node.Name);
 				if (!Resolve(Marker)) { return false; }
+				if (Node.Name.Len() >= NAME_SIZE || Node.Name.Equals(TEXT("None"), ESearchCase::IgnoreCase)
+					|| Result.Markers.Contains(FName(*Node.Name)))
+				{
+					return Fail(Issues, Doc, Node, TEXT("DSK3101"), TEXT("Invalid or repeated marker name: ") + Node.Name);
+				}
 				if (Marker.Ms < -UE_DOUBLE_SMALL_NUMBER || Marker.Ms > Duration + UE_DOUBLE_SMALL_NUMBER)
 				{
 					return Fail(Issues, Doc, Node, TEXT("DSK3101"), TEXT("Marker outside action duration: ") + Node.Name);
 				}
+				Result.Markers.Add(FName(*Node.Name), int32(FMath::RoundToInt64(Marker.Ms)));
 			}
 		}
 		return true;
