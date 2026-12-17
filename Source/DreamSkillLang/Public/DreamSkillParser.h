@@ -24,6 +24,9 @@ namespace UE::DreamSkill::Lang
 		FSpan Span, HeaderSpan, NameSpan, ValueSpan;
 		FString Keyword, Name;
 		bool bOverride = false;
+		/** Original use site and optional template definition, filled by the expansion pass. */
+		FString OriginFile, DefinitionFile;
+		FSpan OriginSpan, DefinitionSpan;
 
 		/** Base definition for inheritance. Type is used for templates, constants and parameters. */
 		FString Base, Type;

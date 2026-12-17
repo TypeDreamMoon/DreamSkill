@@ -7,6 +7,7 @@ public class DreamSkillTests : ModuleRules
 	public DreamSkillTests(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillLang" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillLang", "DreamSkillCompiler", "GameplayTags", "AssetRegistry" });
+		if (Target.bBuildEditor) { PrivateDependencyModuleNames.Add("UnrealEd"); }
 	}
 }
