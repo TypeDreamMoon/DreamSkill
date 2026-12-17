@@ -231,6 +231,9 @@ struct DREAMSKILLCORE_API FDreamSkillClip
 	FName Track;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Channel;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	FName Verb;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")

@@ -119,7 +119,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 			const auto BadArgs = [&]() { return Error(TEXT("DSK3104"), TEXT("Invalid arguments for ") + Node.Name + TEXT(": ") + Clip.Arguments); };
 			if (Clip.Track == TEXT("anim"))
 			{
-				FName Channel;
+				FName& Channel = Clip.Channel;
 				bool bMaster = false;
 				if (!ReadLayer(W, Channel, bMaster)) { return BadArgs(); }
 				if (bMaster && bHasMaster) { return Error(TEXT("DSK3102"), TEXT("Only one master animation is allowed.")); }
