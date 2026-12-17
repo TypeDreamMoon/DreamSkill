@@ -9,6 +9,10 @@ public class DreamSkillTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillLang", "DreamSkillCompiler", "GameplayTags", "AssetRegistry", "DreamSkillRuntime", "DreamSkillGAS", "GameplayAbilities", "GameplayTasks", "StateTreeModule" });
+		PrivateDependencyModuleNames.Add("DreamSkillAnimation");
+		bool bAnim = File.Exists(Path.Combine(PluginDirectory, "..", "DreamAnim", "DreamAnim.uplugin"));
+		PrivateDefinitions.Add("DSK_WITH_DANIM=" + (bAnim ? "1" : "0"));
+		if (bAnim) { PrivateDependencyModuleNames.Add("DreamAnim"); }
 		bool bTree = File.Exists(Path.Combine(PluginDirectory, "..", "DreamStateTree", "DreamStateTree.uplugin"));
 		PrivateDefinitions.Add("DSK_WITH_TREE=" + (bTree ? "1" : "0"));
 		if (Target.bBuildEditor) { PrivateDependencyModuleNames.Add("UnrealEd"); }

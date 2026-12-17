@@ -13,6 +13,7 @@
 		{ "Name": "GameplayAbilities", "Enabled": true },
 		{ "Name": "StateTree", "Enabled": true },
 		{ "Name": "GameplayStateTree", "Enabled": true },
+		{ "Name": "DreamAnim", "Enabled": true, "Optional": true },
 		{ "Name": "DreamStateTree", "Enabled": true, "Optional": true },
 		{ "Name": "DreamStage", "Enabled": true, "Optional": true }
 	],
@@ -21,6 +22,7 @@
 		{ "Name": "DreamSkillRuntime", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillGAS", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillLang", "Type": "UncookedOnly", "LoadingPhase": "Default" },
+		{ "Name": "DreamSkillAnimation", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillCompiler", "Type": "UncookedOnly", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillTests", "Type": "UncookedOnly", "LoadingPhase": "Default" }
 	]
