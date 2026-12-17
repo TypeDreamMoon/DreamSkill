@@ -37,6 +37,7 @@ namespace UE::DreamSkill::Tests::ExpandCases
 		TMap<FString, FDocument> Docs;
 		if (!AddSource(*this, Docs, Library, TEXT(R"DSK(Library Combat {
     Const Time Buffer = 180ms
+    Const Float Extra = 0.25
     Template Hit Blade(Float scale) {
         Power = Caster.scale * scale
         Hint = "scale"
@@ -55,6 +56,7 @@ namespace UE::DreamSkill::Tests::ExpandCases
 Skill Sword {
     Cooldown = C.Buffer
     Hit Cut = C.Blade(scale = 1.25)
+    Hit Heavy = C.Blade(2 + C.Extra)
     Action Attack {
         Markers { Impact = 200ms }
         Timeline {
@@ -77,6 +79,7 @@ Skill Sword {
 			&& Result.Source.Contains(TEXT("Duration = 180ms")));
 		TestTrue(TEXT("Only replace free parameters"), Result.Source.Contains(TEXT("Power = Caster.scale * 1.25"))
 			&& Result.Source.Contains(TEXT("Hint = \"scale\"")));
+		TestTrue(TEXT("Group a substituted sum inside multiplication"), Result.Source.Contains(TEXT("Power = Caster.scale * (2 + 0.25)")));
 		TArray<FString> Tracks;
 		const FNode* Spawn = nullptr;
 		for (const FNode& Node : Result.Nodes)

@@ -49,9 +49,30 @@ namespace UE::DreamSkill::Compiler::Expansion
 			return TEXT("Symbol");
 		}
 
-		bool Accepts(const FString& Type, const FString& Actual)
+		bool Accepts(const FString& Type, const FValue& Value)
 		{
-			if (Type == TEXT("Float")) return Actual == TEXT("Float") || Actual == TEXT("Int");
+			const FString& Actual = Value.Type;
+			if (Type == TEXT("Float") || Type == TEXT("Int"))
+			{
+				if (!Value.bCompound) return Actual == Type || (Type == TEXT("Float") && Actual == TEXT("Int"));
+				// The parser has already checked operator placement. Type-check the substituted
+				// arithmetic, keeping it symbolic so the caller's precedence can be preserved.
+				TArray<FToken> Tokens;
+				TArray<FDiagnostic> Errors;
+				if (!Tokenize(Value.Text, Tokens, Errors)) return false;
+				bool bNumber = false;
+				for (const FToken& T : Tokens)
+				{
+					if (T.IsTrivia() || T.Is(ETokenKind::EndOfFile)) continue;
+					if (T.Is(ETokenKind::Number))
+					{
+						if (!T.Unit.IsEmpty() || (Type == TEXT("Int") && T.Text.Contains(TEXT(".")))) return false;
+						bNumber = true;
+					}
+					else if (!T.Is(ETokenKind::Symbol) || T.Text.Len() != 1 || !FCString::Strchr(TEXT("()+-*/"), T.Text[0])) return false;
+				}
+				return bNumber;
+			}
 			if (Type == TEXT("FX") || Type == TEXT("Name")) return Actual == TEXT("Symbol") || Actual == Type;
 			return Type == Actual && Actual != TEXT("Expression") && Actual != TEXT("Symbol");
 		}
@@ -72,7 +93,7 @@ namespace UE::DreamSkill::Compiler::Expansion
 		ON_SCOPE_EXIT { Active.Remove(Decl.Node); };
 		FRef Unused;
 		if (!Rewrite(Decl, Decl.Node->ValueSpan, {}, Out, Unused)) return false;
-		if (!Accepts(Decl.Node->Type, Out.Type))
+		if (!Accepts(Decl.Node->Type, Out))
 		{
 			return Fail(Decl, TEXT("DSK1210"), FString::Printf(TEXT("Constant '%s' requires a %s value."),
 				*Decl.Node->Name, *Decl.Node->Type), Decl.Node->ValueSpan);
@@ -125,6 +146,10 @@ namespace UE::DreamSkill::Compiler::Expansion
 				return true;
 			}
 			Out.Text += Doc.Source.Mid(Cursor, Token.Span.Offset - Cursor);
+			if (Out.Text.Len() + Value.Text.Len() > 1024 * 1024)
+			{
+				return Fail(Source, TEXT("DSK1215"), TEXT("Expanded expression exceeds the size limit."), Range);
+			}
 			Out.Text += Value.bCompound ? TEXT("(") + Value.Text + TEXT(")") : Value.Text;
 			Cursor = Tokens[I]->Span.End();
 		}
@@ -177,7 +202,7 @@ namespace UE::DreamSkill::Compiler::Expansion
 			FRef Unused;
 			if (!Rewrite(Call, Range, Outer, Value, Unused)) return false;
 			const FString& Required = Formal[Slot - 1]->Text;
-			if (!Accepts(Required, Value.Type))
+			if (!Accepts(Required, Value))
 			{
 				return Fail(Call, TEXT("DSK1214"), FString::Printf(TEXT("Template argument '%s' requires %s, got %s."),
 					*Formal[Slot]->Text, *Required, *Value.Type), Range);
