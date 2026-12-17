@@ -305,5 +305,43 @@ namespace UE::DreamSkill::Tests::Routing
 			&& NewSword.ExecutionId != Sword.ExecutionId && S.Backend->IsLive(NewSword) && S.Router->Consumed() == 2);
 		return !HasAnyErrors();
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRouterOwnership, "DreamSkill.Runtime.Router.Ownership",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskRouterOwnership::RunTest(const FString& Parameters)
+	{
+		FSession S(*this);
+		if (!S.Open(false)) return false;
+
+		// Keep the equipped set and route layout identical. Only the other compiled
+		// tree's embedded fingerprint differs when Start validates the association.
+		const FString Fingerprint = S.Set->Fingerprint;
+		S.Set->Fingerprint = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		TStrongObjectPtr<UStateTree> WrongTree;
+		if (!S.Preview(WrongTree)) return false;
+		S.Set->Fingerprint = Fingerprint;
+		FString Error;
+		TestTrue(TEXT("Wrong tree fingerprint rejected without acquiring the clock"),
+			!S.Router->Start(S.Host, S.Set.Get(), WrongTree.Get(), Error) && !Error.IsEmpty()
+			&& S.Router->Observed().IsNone() && S.Router->Push(TEXT("IA_Light"), 0) == 0);
+		if (!S.Router->Start(S.Host, S.Set.Get(), S.Tree.Get(), Error)) { AddError(Error); return false; }
+		if (!S.At(TEXT("Idle"))) return false;
+		auto* Other = NewObject<UDreamSkillRouter>(S.World.Fighter);
+		Other->RegisterComponent();
+		TestFalse(TEXT("Reject a duplicate start"), S.Router->Start(S.Host, S.Set.Get(), S.Tree.Get(), Error));
+		TestFalse(TEXT("Reject a competing router on the same host"), Other->Start(S.Host, S.Set.Get(), S.Tree.Get(), Error));
+		if (!S.Step(5, TEXT("Idle"))) return false;
+
+		S.Router->Shutdown();
+		TestTrue(TEXT("Original router no longer owns the clock"), !S.Router->Step(6) && S.Router->Leaf().IsNone());
+		if (!Other->Start(S.Host, S.Set.Get(), S.Tree.Get(), Error)) { AddError(Error); return false; }
+		const uint64 InputId = Other->Push(TEXT("IA_Light"), 10);
+		TestTrue(TEXT("The replacement alone can submit and consume"), InputId && Other->Step(10)
+			&& Other->Observed() == TEXT("Sword.A1") && Other->Leaf() == TEXT("Observe_Sword_A1")
+			&& Other->Consumed() == 1 && S.Backend->RequestCount == 1 && S.Router->Push(TEXT("IA_Light"), 10) == 0);
+		Other->Shutdown();
+		return !HasAnyErrors();
+	}
 }
 #endif
