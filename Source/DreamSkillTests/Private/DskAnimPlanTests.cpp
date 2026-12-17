@@ -110,5 +110,96 @@ namespace UE::DreamSkill::Tests::AnimPlan
 		TestTrue(TEXT("Instant action can have an empty plan"), F.Build() && F.Plan.DurationMs == 0 && F.Plan.Layers.IsEmpty());
 		return !HasAnyErrors();
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskAnimPlanInvalid, "DreamSkill.Animation.Plan.Invalid",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskAnimPlanInvalid::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		auto& Clip = F.Add(TEXT("Body"), TEXT("AM_Sword on Body master"));
+		if (!F.Build()) { AddError(F.Error); return false; }
+		auto Reject = [&](const FString& Label)
+		{
+			TestTrue(Label, !F.Build() && !F.Error.IsEmpty() && F.Plan.DurationMs == 1200
+				&& F.Plan.Layers.Num() == 1 && F.Plan.Layers[0].Source == TEXT("AM_Sword"));
+		};
+		for (const TCHAR* Bad : {
+			TEXT(""), TEXT("AM_Sword"), TEXT("AM_Sword on LeftArm"), TEXT("AM_Sword section on Body"),
+			TEXT("AM_Sword on Body master master"), TEXT("AS_A on Body sync Independent master"),
+			TEXT("AS_A on Body sync Normalized sync Independent"), TEXT("AS_A on Body sync Unknown"),
+			TEXT("AS_A on Body additive additive"), TEXT("AS_A on Body loop loop"), TEXT("AS_A on Body unexpected"),
+			TEXT("Montage(Sword.dam) on Body"), TEXT("Montage(\"Sword.dtr\") on Body"), TEXT("Montage(\"Sword.dam) on Body"),
+			TEXT("AnimSet.Upper.Cut on Body"), TEXT("AnimSet. on Body")})
+		{
+			Clip.Arguments = Bad;
+			Reject(TEXT("Invalid play arguments: ") + FString(Bad));
+		}
+		Clip.Arguments = TEXT("AnimSet.Cut on Body");
+		F.Set->AnimSet = NAME_None;
+		Reject(TEXT("AnimSet reference without a binding"));
+		Clip.Arguments = TEXT("AS_Lead on Body");
+		for (const TCHAR* Bad : {TEXT("Slot(Wrong)"), TEXT("Slot(FullBody,Group=A,Group=B)"), TEXT("Slot(FullBody,Mask=None)"),
+			TEXT("Slot(FullBody,Exclusive=1)"), TEXT("Slot(FullBody,Unknown=true)"), TEXT("Slot(FullBody) trailing")})
+		{
+			F.Set->ChannelSettings[TEXT("Body")] = Bad;
+			Reject(TEXT("Invalid channel metadata: ") + FString(Bad));
+		}
+		F.Set->ChannelSettings[TEXT("Body")] = TEXT("Slot(FullBody, Additive=false)");
+		Clip.Arguments = TEXT("AS_Lead on Body additive");
+		Reject(TEXT("Explicitly non-additive channel"));
+		Clip.Arguments = TEXT("AS_Lead on Body");
+		Clip.Verb = TEXT("stop");
+		Reject(TEXT("Unknown animation verb"));
+		Clip.Verb = TEXT("play");
+		F.Set->Channels.Remove(TEXT("Body"));
+		Reject(TEXT("Missing logical channel"));
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskAnimPlanConflicts, "DreamSkill.Animation.Plan.Conflicts",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskAnimPlanConflicts::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		auto Reject = [&](const TCHAR* Reason) { TestTrue(Reason, !F.Build() && !F.Error.IsEmpty()); };
+		F.Add(TEXT("RightArm"), TEXT("AS_A on RightArm master"));
+		F.Add(TEXT("LeftArm"), TEXT("AS_B on LeftArm master"));
+		Reject(TEXT("Two master clocks"));
+		auto& Second = F.Action.Clips[1];
+		Second.Arguments = TEXT("AS_B on LeftArm");
+		F.Set->ChannelSettings[TEXT("LeftArm")] = TEXT("Slot(ArmLeft, Group=ArmR)");
+		Reject(TEXT("Different slots in the same montage group"));
+		F.Set->Channels[TEXT("LeftArm")] = TEXT("ArmRight");
+		F.Set->ChannelSettings[TEXT("LeftArm")] = TEXT("Slot(ArmRight, Group=Other)");
+		Reject(TEXT("Two aliases for the same physical slot"));
+		Second.Channel = TEXT("Body");
+		Second.Arguments = TEXT("AM_B on Body");
+		Reject(TEXT("Exclusive layer overlaps another layer"));
+		Second.Channel = TEXT("RightArm");
+		Second.Arguments = TEXT("AS_B on RightArm");
+		Reject(TEXT("Overlapping instructions for the same logical channel"));
+		F.Action.Clips[0].Arguments = TEXT("AS_A on RightArm");
+		F.Action.Clips[0].EndMs = Second.StartMs = 500;
+		Second.StableId = F.Action.Clips[0].StableId;
+		Reject(TEXT("Reused clip identity even without an overlap"));
+		F.Action.Clips.SetNum(1);
+		auto& First = F.Action.Clips[0];
+		First.Arguments = TEXT("AS_A on RightArm master");
+		Reject(TEXT("Master ends before action"));
+		First.StartMs = 1;
+		First.EndMs = INDEX_NONE;
+		Reject(TEXT("Master begins after action"));
+		First.Arguments = TEXT("AS_A on RightArm");
+		First.EndMs = 1;
+		Reject(TEXT("Zero-length layer"));
+		First.EndMs = 1201;
+		Reject(TEXT("Layer exceeds action duration"));
+		First.StartMs = -1;
+		First.EndMs = 300;
+		Reject(TEXT("Layer starts before action"));
+		return !HasAnyErrors();
+	}
 }
 #endif

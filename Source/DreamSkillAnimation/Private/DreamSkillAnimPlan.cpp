@@ -222,9 +222,10 @@ bool FDreamSkillAnimPlan::Build(const UDreamSkillSet& Set, const FDreamSkillActi
 			return Reject(TEXT("Invalid source, section or playback options in: ") + Clip.Arguments);
 		}
 		if (Layer.Channel != Clip.Channel) return Reject(TEXT("The authored channel differs from the compiled channel."));
-		if (Layer.Source.StartsWith(TEXT("AnimSet."), ESearchCase::CaseSensitive) && Set.AnimSet.IsNone())
+		if (Layer.Source.StartsWith(TEXT("AnimSet.")) && (Set.AnimSet.IsNone() ||
+			!Layer.Source.StartsWith(TEXT("AnimSet."), ESearchCase::CaseSensitive) || Layer.Source.Mid(8).Contains(TEXT("."))))
 		{
-			return Reject(TEXT("An AnimSet reference needs a set binding."));
+			return Reject(TEXT("Expected AnimSet.Slot with one slot name and a set binding."));
 		}
 		Layer.Slot = Set.Channels.FindRef(Layer.Channel);
 		if (Layer.Slot.IsNone()) return Reject(TEXT("No slot is bound to this logical channel."));
