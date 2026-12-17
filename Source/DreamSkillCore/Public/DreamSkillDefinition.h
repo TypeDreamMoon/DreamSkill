@@ -150,6 +150,48 @@ struct DREAMSKILLCORE_API FDreamSkillHitEvent
 	FName Id;
 };
 
+UENUM(BlueprintType)
+enum class EDreamSkillMotionSource : uint8
+{
+	RootMotion,
+	Warp,
+	RootMotionSource
+};
+
+/** Exclusive writes per axis. Warp adjusts the animation's root motion instead of adding a second displacement. */
+USTRUCT(BlueprintType)
+struct DREAMSKILLCORE_API FDreamSkillMotion
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	EDreamSkillMotionSource Source = EDreamSkillMotionSource::RootMotion;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "ms"))
+	int32 StartMs = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "1", Units = "ms"))
+	int32 EndMs = 0;
+
+	/** Bit mask of controlled axes. X = 1, Y = 2, Z = 4, yaw = 8. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (Bitmask))
+	int32 Axes = 3;
+
+	/** Warp target or named direction for a root motion source. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Target;
+
+	/** Optional normalized cumulative displacement curve. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Curve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "cm"))
+	float DistanceCm = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "cm"))
+	float StopDistanceCm = 0.f;
+};
+
 USTRUCT(BlueprintType)
 struct DREAMSKILLCORE_API FDreamSkillAction
 {
@@ -172,6 +214,9 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillHitEvent> HitEvents;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillMotion> Motions;
 
 	/** Additional resource cost on entry. Whole-skill costs are separate. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")

@@ -53,6 +53,35 @@ namespace UE::DreamSkill::Definition
 		}
 	}
 
+	static bool CheckMotion(const FDreamSkillAction& Action, const FString& Path, FString& Error)
+	{
+		using ESource = EDreamSkillMotionSource;
+		for (int32 I = 0; I < Action.Motions.Num(); ++I)
+		{
+			const FDreamSkillMotion& Motion = Action.Motions[I];
+			if (Motion.StartMs < 0 || Motion.EndMs <= Motion.StartMs || Motion.EndMs > Action.DurationMs
+				|| Motion.Axes < 1 || Motion.Axes > 15 || Motion.Source > ESource::RootMotionSource
+				|| !FMath::IsFinite(Motion.DistanceCm) || Motion.DistanceCm < 0.f
+				|| !FMath::IsFinite(Motion.StopDistanceCm) || Motion.StopDistanceCm < 0.f
+				|| (Motion.Source != ESource::RootMotion && Motion.Target.IsNone()))
+			{
+				return Fail(Error, Path, TEXT("Invalid movement interval, axes, target or distance."));
+			}
+			for (int32 J = 0; J < I; ++J)
+			{
+				const FDreamSkillMotion& Other = Action.Motions[J];
+				if ((Motion.Axes & Other.Axes) == 0 || Motion.StartMs >= Other.EndMs || Motion.EndMs <= Other.StartMs) { continue; }
+				const bool bWarpPair = (Motion.Source == ESource::Warp && Other.Source == ESource::RootMotion)
+					|| (Motion.Source == ESource::RootMotion && Other.Source == ESource::Warp);
+				if (!bWarpPair)
+				{
+					return Fail(Error, Path, TEXT("Overlapping movement requests control the same axis."));
+				}
+			}
+		}
+		return true;
+	}
+
 	static bool ValidDestination(const FDreamSkillDefinition& Skill, FName Name, const UDreamSkillSet* Set)
 	{
 		if (Name == TEXT("End")) { return true; }
@@ -166,6 +195,7 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 			}
 			if (!Event.Id.IsNone()) { EventIds.Add(Event.Id); }
 		}
+		if (!CheckMotion(Action, Path, Error)) { return false; }
 		if (!CheckTransitions(*this, Action, Path, nullptr, Error)) { return false; }
 	}
 	return true;
