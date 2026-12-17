@@ -1,5 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "DskLower.h"
+
 #include "DskLowerPrivate.h"
 
 namespace UE::DreamSkill::Compiler::Lowering

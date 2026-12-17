@@ -1,5 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "DskExpand.h"
+
 #include "DskExpandContext.h"
 #include "Misc/ScopeExit.h"
 
