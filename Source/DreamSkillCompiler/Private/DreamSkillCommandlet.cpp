@@ -4,6 +4,7 @@
 
 #include "DreamSkillFormat.h"
 #include "DreamSkillRoutes.h"
+#include "DskSetCommand.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -15,16 +16,22 @@ DEFINE_LOG_CATEGORY_STATIC(LogDreamSkillCheck, Log, All);
 int32 UDreamSkillCommandlet::Main(const FString& Params)
 {
 	using namespace UE::DreamSkill::Lang;
-	FString Root, File;
-	FParse::Value(*Params, TEXT("Root="), Root);
-	FParse::Value(*Params, TEXT("File="), File);
-	const bool bIncludeRoutes = FParse::Param(*Params, TEXT("Routes"));
-	if (!FParse::Param(*Params, TEXT("Check")) || (Root.IsEmpty() == File.IsEmpty()))
+	TArray<FString> Tokens, Switches;
+	ParseCommandLine(*Params, Tokens, Switches);
+	UE::DreamSkill::Compiler::Command::FOptions Options;
+	if (!Options.Read(Switches))
 	{
-		UE_LOG(LogDreamSkillCheck, Error, TEXT("Expected -Check with either -File=<source> or -Root=<directory> [-Routes]."));
+		UE_LOG(LogDreamSkillCheck, Error, TEXT("Choose one mode: -Check -File=<source> | -Check -Root=<directory> [-Routes] | -Check -Set=<file.dsks> | -Build -Set=<file.dsks> -Out=/Game/Folder [-NoSave] | -Inspect=/Game/Folder/SetId"));
 		return 2;
 	}
+	if (!Options.Set.IsEmpty() || !Options.Inspect.IsEmpty())
+	{
+		return UE::DreamSkill::Compiler::Command::RunSet(Options);
+	}
 
+	const FString& File = Options.File;
+	FString& Root = Options.Root;
+	const bool bIncludeRoutes = Options.bRoutes;
 	TArray<FString> Files;
 	if (!File.IsEmpty())
 	{
