@@ -68,6 +68,88 @@ struct DREAMSKILLCORE_API FDreamSkillTransition
 	EDreamSkillPriority Priority = EDreamSkillPriority::Normal;
 };
 
+UENUM(BlueprintType)
+enum class EDreamSkillHitShape : uint8
+{
+	Sphere,
+	Box,
+	Capsule,
+	SocketSweep
+};
+
+/** Geometry is in centimeters. RepeatIntervalMs controls per-target eligibility across samples. */
+USTRUCT(BlueprintType)
+struct DREAMSKILLCORE_API FDreamSkillHitDefinition
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Id;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	EDreamSkillHitShape Shape = EDreamSkillHitShape::Sphere;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Origin;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Socket;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName From;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName To;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "cm"))
+	float RadiusCm = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "cm"))
+	float HalfHeightCm = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FVector HalfExtentCm = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "1"))
+	int32 Samples = 1;
+
+	/** Zero means once per target for the entire hit event. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "ms"))
+	int32 RepeatIntervalMs = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Filter;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Effect;
+};
+
+/** A point query or a half-open sampling interval on one action. */
+USTRUCT(BlueprintType)
+struct DREAMSKILLCORE_API FDreamSkillHitEvent
+{
+	GENERATED_BODY()
+
+	/** Definition ID, scoped to the skill. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Hit;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "ms"))
+	int32 StartMs = 0;
+
+	/** INDEX_NONE means a single sample at StartMs. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (Units = "ms"))
+	int32 EndMs = INDEX_NONE;
+
+	/** Zero uses the hit definition's sample count for a range. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "ms"))
+	int32 EveryMs = 0;
+
+	/** Optional persistent event ID. Anonymous events are local to this version. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Id;
+};
+
 USTRUCT(BlueprintType)
 struct DREAMSKILLCORE_API FDreamSkillAction
 {
@@ -87,6 +169,9 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillTransition> Transitions;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillHitEvent> HitEvents;
 
 	/** Additional resource cost on entry. Whole-skill costs are separate. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
@@ -134,6 +219,11 @@ struct DREAMSKILLCORE_API FDreamSkillDefinition
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillAction> Actions;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillHitDefinition> Hits;
+
+	const FDreamSkillHitDefinition* FindHit(FName HitId) const;
 
 	const FDreamSkillAction* FindAction(FName ActionId) const;
 

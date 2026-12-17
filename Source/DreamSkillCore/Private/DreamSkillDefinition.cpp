@@ -34,6 +34,25 @@ namespace UE::DreamSkill::Definition
 		return true;
 	}
 
+	static bool ValidHit(const FDreamSkillHitDefinition& Hit)
+	{
+		if (Hit.Samples < 1 || Hit.RepeatIntervalMs < 0) { return false; }
+		const bool bRadius = FMath::IsFinite(Hit.RadiusCm) && Hit.RadiusCm > 0.f;
+		switch (Hit.Shape)
+		{
+		case EDreamSkillHitShape::Sphere:
+			return bRadius && (Hit.Origin.IsNone() != Hit.Socket.IsNone());
+		case EDreamSkillHitShape::Box:
+			return !Hit.Socket.IsNone() && !Hit.HalfExtentCm.ContainsNaN() && Hit.HalfExtentCm.GetMin() > 0.0;
+		case EDreamSkillHitShape::Capsule:
+			return !Hit.Socket.IsNone() && bRadius && FMath::IsFinite(Hit.HalfHeightCm) && Hit.HalfHeightCm >= Hit.RadiusCm;
+		case EDreamSkillHitShape::SocketSweep:
+			return bRadius && !Hit.From.IsNone() && !Hit.To.IsNone() && Hit.From != Hit.To;
+		default:
+			return false;
+		}
+	}
+
 	static bool ValidDestination(const FDreamSkillDefinition& Skill, FName Name, const UDreamSkillSet* Set)
 	{
 		if (Name == TEXT("End")) { return true; }
@@ -83,6 +102,11 @@ const FDreamSkillWindow* FDreamSkillAction::FindWindow(FName WindowId) const
 	return Windows.FindByPredicate([WindowId](const FDreamSkillWindow& Window) { return Window.Id == WindowId; });
 }
 
+const FDreamSkillHitDefinition* FDreamSkillDefinition::FindHit(FName HitId) const
+{
+	return Hits.FindByPredicate([HitId](const FDreamSkillHitDefinition& Hit) { return Hit.Id == HitId; });
+}
+
 const FDreamSkillAction* FDreamSkillDefinition::FindAction(FName ActionId) const
 {
 	return Actions.FindByPredicate([ActionId](const FDreamSkillAction& Action) { return Action.Id == ActionId; });
@@ -97,6 +121,15 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 	if (CooldownMs < 0 || !ValidCost(Cost)) { return Fail(Error, Name, TEXT("Invalid cooldown or skill cost.")); }
 	if (Entry.IsNone() || !FindAction(Entry)) { return Fail(Error, Name, TEXT("Entry does not resolve to an action.")); }
 
+	TSet<FName> HitIds;
+	for (const FDreamSkillHitDefinition& Hit : Hits)
+	{
+		if (!IsIdentifier(Hit.Id.ToString()) || HitIds.Contains(Hit.Id) || !ValidHit(Hit))
+		{
+			return Fail(Error, Name + TEXT(".") + Hit.Id.ToString(), TEXT("Invalid or duplicate hit ID, geometry or sampling settings."));
+		}
+		HitIds.Add(Hit.Id);
+	}
 	TSet<FName> ActionIds;
 	for (const FDreamSkillAction& Action : Actions)
 	{
@@ -120,6 +153,18 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 				return Fail(Error, Path + TEXT(".") + Window.Id.ToString(), TEXT("Invalid or duplicate window. Require 0 <= start < end <= duration in ms."));
 			}
 			WindowIds.Add(Window.Id);
+		}
+		TSet<FName> EventIds;
+		for (const FDreamSkillHitEvent& Event : Action.HitEvents)
+		{
+			const bool bPoint = Event.EndMs == INDEX_NONE;
+			if (Action.bInstant || !HitIds.Contains(Event.Hit) || Event.StartMs < 0 || Event.StartMs > Action.DurationMs
+				|| (bPoint ? Event.EveryMs != 0 : Event.EveryMs < 0 || Event.EndMs <= Event.StartMs || Event.EndMs > Action.DurationMs)
+				|| (!Event.Id.IsNone() && (!IsIdentifier(Event.Id.ToString()) || EventIds.Contains(Event.Id))))
+			{
+				return Fail(Error, Path + TEXT(".") + Event.Hit.ToString(), TEXT("Invalid hit reference, event ID or sampling interval."));
+			}
+			if (!Event.Id.IsNone()) { EventIds.Add(Event.Id); }
 		}
 		if (!CheckTransitions(*this, Action, Path, nullptr, Error)) { return false; }
 	}
