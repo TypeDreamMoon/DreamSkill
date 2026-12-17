@@ -1,0 +1,17 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0-dev",
+	"FriendlyName": "DreamSkill",
+	"Description": "Skill definitions, isolated action instances and source authoring for Unreal Engine.",
+	"Category": "DreamPlugin",
+	"CreatedBy": "DreamMoon",
+	"EnabledByDefault": false,
+	"IsExperimentalVersion": true,
+	"CanContainContent": true,
+	"Modules": [
+		{ "Name": "DreamSkillCore", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "DreamSkillLang", "Type": "UncookedOnly", "LoadingPhase": "Default" },
+		{ "Name": "DreamSkillTests", "Type": "UncookedOnly", "LoadingPhase": "Default" }
+	]
+}
