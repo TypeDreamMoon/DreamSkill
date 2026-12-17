@@ -157,5 +157,97 @@ namespace UE::DreamSkill::Tests::Host
 			&& F.Backend->IsLive(Second.Handle) && F.Backend->Stops.Num() == Stops && F.Starts.Num() == 2 && F.Finishes.Num() == 1);
 		return !HasAnyErrors();
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskHostTimeout, "DreamSkill.Runtime.Host.Timeout",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskHostTimeout::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) return false;
+		F.Host->TimeoutMs = 50;
+		if (!TestTrue(TEXT("Start foreground"), F.Host->Request(TEXT("Sword")).Committed())) return false;
+		const FDreamSkillActionHandle Sword = F.Host->Current();
+		F.Backend->bPending = true;
+		if (!TestTrue(TEXT("Request pending"), F.Host->Request(TEXT("Frost")).Result == EResult::Pending)) return false;
+		const FDreamSkillRequest Expired = F.Backend->Last;
+		F.Host->AdvancePending(49);
+		TestTrue(TEXT("One ms before deadline"), F.Host->Snapshot().PendingId == Expired.RequestId && F.Backend->Aborts.IsEmpty());
+		F.Host->AdvancePending(1);
+		F.Host->AdvancePending(50);
+		TestTrue(TEXT("Timeout aborts exactly once at the deadline"), !F.Host->HasPending() && F.Backend->Aborts.Num() == 1
+			&& F.Backend->Aborts[0] == Expired.RequestId && F.Host->Current() == Sword && F.Backend->IsLive(Sword));
+		if (!TestTrue(TEXT("Immediate retry"), F.Host->Request(TEXT("Frost")).Result == EResult::Pending)) return false;
+		const FDreamSkillRequest Retry = F.Backend->Last;
+		F.Backend->Resolve(Expired, EResult::CommittedRunning);
+		TestTrue(TEXT("Retire only the late commit"), !F.Backend->IsLive(Expired.Handle) && F.Backend->Stops.Contains(Expired.Handle)
+			&& F.Host->Snapshot().PendingId == Retry.RequestId && F.Host->Current() == Sword && F.Backend->IsLive(Sword));
+		F.Backend->Resolve(Retry, EResult::CommittedRunning);
+		TestTrue(TEXT("Retry survives delayed success"), F.Host->Current() == Retry.Handle && F.Backend->IsLive(Retry.Handle)
+			&& F.Backend->Live.Num() == 1 && F.Starts.Num() == 2 && F.Finishes.Num() == 1);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskHostUnload, "DreamSkill.Runtime.Host.Unequip",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskHostUnload::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) return false;
+		if (!TestTrue(TEXT("Start foreground"), F.Host->Request(TEXT("Sword")).Committed())) return false;
+		const FDreamSkillActionHandle Sword = F.Host->Current();
+		F.Backend->bPending = true;
+		if (!TestTrue(TEXT("Start branch"), F.Host->Request(TEXT("Frost")).Result == EResult::Pending)) return false;
+		const FDreamSkillRequest Old = F.Backend->Last;
+		// Model a callback already queued before the backend delegates were disconnected.
+		auto Queued = F.Backend->OnResolved;
+		F.Host->Unequip();
+		F.Host->Unequip();
+		TestTrue(TEXT("Unload revokes both kinds of ownership once"), !F.Host->IsActiveSkill() && !F.Host->IsRecovering()
+			&& !F.Host->HasPending() && !F.Backend->bEquipped && F.Backend->Stops.Contains(Sword)
+			&& F.Backend->Aborts.Num() == 1 && F.Backend->Aborts[0] == Old.RequestId && F.Finishes.Num() == 1);
+		Queued.ExecuteIfBound(Old.RequestId, Old.Handle, FDreamSkillReply{EResult::CommittedRunning, NAME_None});
+		TestTrue(TEXT("Late result cannot re-equip the owner"), !F.Host->IsActiveSkill() && !F.Host->HasPending() && F.Starts.Num() == 1);
+
+		FString Error;
+		if (!F.Host->Equip(F.Set, F.Backend, Error)) { AddError(Error); return false; }
+		F.Backend->bPending = false;
+		if (!TestTrue(TEXT("Re-equip and start"), F.Host->Request(TEXT("Sword")).Committed())) return false;
+		const FDreamSkillActionHandle Fresh = F.Host->Current();
+		Queued.ExecuteIfBound(Old.RequestId, Old.Handle, FDreamSkillReply{EResult::CommittedRunning, NAME_None});
+		F.Backend->EndExternally(Sword, true);
+		TestTrue(TEXT("Callbacks from the old equipment cannot claim or release the new cast"),
+			Fresh.ExecutionId != Sword.ExecutionId && F.Host->Current() == Fresh && F.Backend->IsLive(Fresh) && !F.Host->IsRecovering());
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskHostLostForeground, "DreamSkill.Runtime.Host.LostForeground",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskHostLostForeground::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) return false;
+		if (!TestTrue(TEXT("Start foreground"), F.Host->Request(TEXT("Sword")).Committed())) return false;
+		const FDreamSkillActionHandle Sword = F.Host->Current();
+		F.Backend->bPending = true;
+		if (!TestTrue(TEXT("Pending replacement"), F.Host->Request(TEXT("Frost")).Result == EResult::Pending)) return false;
+		const FDreamSkillRequest Ticket = F.Backend->Last;
+		F.Backend->EndExternally(Sword, true);
+		TestTrue(TEXT("External cancellation aborts the dependent branch and requires recovery"), !F.Host->IsActiveSkill()
+			&& !F.Host->HasPending() && F.Host->IsRecovering() && F.Backend->Aborts.Contains(Ticket.RequestId)
+			&& F.Finishes.Num() == 1 && F.Finishes[0] == Sword);
+		F.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		TestTrue(TEXT("Orphan commit cannot escape recovery"), F.Host->IsRecovering() && !F.Backend->IsLive(Ticket.Handle)
+			&& !F.Host->IsActiveSkill() && F.Starts.Num() == 1);
+		if (!TestTrue(TEXT("Recover to idle"), F.Host->Recover() && !F.Host->IsRecovering())) return false;
+		F.Backend->bPending = false;
+		if (!TestTrue(TEXT("Can start again"), F.Host->Request(TEXT("Sword")).Committed())) return false;
+		const FDreamSkillActionHandle NewCast = F.Host->Current();
+		TestTrue(TEXT("Normal completion skips recovery"), F.Host->Stop(NewCast, false) && !F.Host->IsRecovering());
+		TestFalse(TEXT("Duplicate stop rejected"), F.Host->Stop(NewCast));
+		return !HasAnyErrors();
+	}
 }
 #endif
