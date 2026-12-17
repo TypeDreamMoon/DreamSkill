@@ -22,7 +22,7 @@ struct FDreamSkillMontagePlayer::FSession
 	TArray<FLive> Live;
 	int32 Master = INDEX_NONE;
 	int32 LocalMs = 0;
-	float LastPosition = 0.f;
+	float LastPosition = 0.f, LastTravel = 0.f, LastPrevious = 0.f;
 	int32 Cycles = 0;
 	TSharedPtr<int32> SectionReturns;
 
@@ -209,12 +209,22 @@ struct FDreamSkillMontagePlayer::FSession
 			{
 				// Montage-only ticking may not dispatch section delegates. Unwrap the sampled
 				// position too, accounting for a long tick that traversed several cycles.
-				const double Travel = Instance->GetDeltaMoved();
-				const double Wraps = (Instance->GetPreviousPosition() + Travel - Position) / Span;
-				if (Position != LastPosition && Travel > 0.0)
+				const float Travel = Instance->GetDeltaMoved();
+				const float Previous = Instance->GetPreviousPosition();
+				const bool bNewSample = Position != LastPosition || Previous != LastPrevious || Travel != LastTravel;
+				if (bNewSample && Travel > 0.f)
 				{
-					Cycles += FMath::Max(Position < LastPosition ? 1 : 0, FMath::RoundToInt32(Wraps));
+					// A full cycle can finish at the exact previous position. Only count a
+					// native advance, not a seek that left the last delta record unchanged.
+					const double Wraps = (double(Previous) + Travel - Position) / Span;
+					const int32 Whole = FMath::RoundToInt32(Wraps);
+					if (FMath::IsNearlyEqual(Wraps, double(Whole), 0.0001))
+					{
+						Cycles += FMath::Max(Position < LastPosition ? 1 : 0, Whole);
+					}
 				}
+				LastTravel = Travel;
+				LastPrevious = Previous;
 				if (SectionReturns) { Cycles = FMath::Max(Cycles, *SectionReturns); }
 				Milliseconds = (Cycles * Span + Offset) * 1000.0;
 			}
@@ -242,9 +252,10 @@ bool FDreamSkillMontagePlayer::Start(UAnimInstance* Anim, UAbilitySystemComponen
 	const FDreamSkillActionHandle& Handle, const FDreamSkillPlayback& Data, FString& Error)
 {
 	Error.Reset();
-	if (bBusy || (Session && Session->Handle == Handle))
+	if (bBusy || (Session && Session->Handle.ExecutionId == Handle.ExecutionId && Session->Handle.Owner == Handle.Owner
+		&& Handle.Generation <= Session->Handle.Generation))
 	{
-		Error = TEXT("Busy or duplicate action playback.");
+		Error = TEXT("Busy, stale or duplicate action playback.");
 		return false;
 	}
 	TGuardValue<bool> Guard(bBusy, true);
