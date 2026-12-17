@@ -76,6 +76,7 @@ namespace UE::DreamSkill::Tests::Host
 			if (!Host) return;
 			Host->OnStarted.Clear();
 			Host->OnFinished.Clear();
+			Host->OnDecision.Clear();
 			Host->Unequip();
 		}
 
@@ -352,6 +353,41 @@ namespace UE::DreamSkill::Tests::Host
 			bFinishDeferred && F.Starts.Num() == 1 && F.Finishes.Num() == 1 && F.Starts[0] == F.Finishes[0]);
 		TestTrue(TEXT("Recovery does not stop an already-ended backend instance"),
 			!F.Host->IsActiveSkill() && F.Host->IsRecovering() && F.Backend->Stops.IsEmpty() && F.Backend->Live.IsEmpty());
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskHostDecision, "DreamSkill.Runtime.Host.Decision",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskHostDecision::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) return false;
+		if (!TestTrue(TEXT("Initial cast"), F.Host->Request(TEXT("Sword")).Committed())) return false;
+		const auto Sword = F.Host->Current();
+		F.Backend->bPending = true;
+		TArray<FGuid> Decisions;
+		FDreamSkillActionHandle ResolvedHandle;
+		FDreamSkillReply Decision;
+		F.Host->OnDecision.AddLambda([&](FGuid Id, FDreamSkillActionHandle Handle, FDreamSkillReply Reply)
+		{
+			Decisions.Add(Id);
+			ResolvedHandle = Handle;
+			Decision = Reply;
+		});
+		if (!TestTrue(TEXT("Pending handoff"), F.Host->Request(TEXT("Frost")).Result == EResult::Pending)) return false;
+		const FDreamSkillRequest Ticket = F.Backend->Last;
+		F.Backend->Resolve(Ticket, EResult::Pending);
+		TestTrue(TEXT("Pending notifications are not terminal decisions"), F.Host->HasPending() && Decisions.IsEmpty());
+
+		// Simulate loss between the adapter's eligibility check and its rejection. No end callback arrived.
+		F.Backend->Live.Remove(Sword);
+		F.Backend->Resolve(Ticket, EResult::RejectedAlive);
+		F.Backend->Resolve(Ticket, EResult::RejectedAlive);
+		TestTrue(TEXT("Recheck liveness and publish exactly one final result for the matching ticket"),
+			Decisions.Num() == 1 && Decisions[0] == Ticket.RequestId && ResolvedHandle == Ticket.Handle
+			&& Decision.Result == EResult::RejectedStopped && F.Host->IsRecovering() && !F.Host->HasPending()
+			&& !F.Host->IsActiveSkill() && F.Finishes.Num() == 1 && F.Finishes[0] == Sword);
 		return !HasAnyErrors();
 	}
 }
