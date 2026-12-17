@@ -11,6 +11,9 @@
 	"CanContainContent": true,
 	"Plugins": [
 		{ "Name": "GameplayAbilities", "Enabled": true },
+		{ "Name": "StateTree", "Enabled": true },
+		{ "Name": "GameplayStateTree", "Enabled": true },
+		{ "Name": "DreamStateTree", "Enabled": true, "Optional": true },
 		{ "Name": "DreamStage", "Enabled": true, "Optional": true }
 	],
 	"Modules": [
