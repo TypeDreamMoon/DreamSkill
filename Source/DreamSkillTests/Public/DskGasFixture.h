@@ -6,7 +6,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "AttributeSet.h"
-#include "DreamSkillGameplayAbility.h"
+#include "DreamSkillExclusiveAbility.h"
 #include "GameFramework/Actor.h"
 #include "DskGasFixture.generated.h"
 
@@ -53,16 +53,6 @@ public:
 	TObjectPtr<UDskGasAttributes> Attributes;
 };
 
-/** Two specs of this class compete for the same native GAS ability tag. */
-UCLASS()
-class DREAMSKILLTESTS_API UDskExclusiveAbility : public UDreamSkillGameplayAbility
-{
-	GENERATED_BODY()
-
-public:
-	UDskExclusiveAbility();
-};
-
 /** One isolated game world per test. All three borrowed pointers expire with the fixture. */
 struct DREAMSKILLTESTS_API FDskGasFixture
 {
@@ -70,6 +60,8 @@ struct DREAMSKILLTESTS_API FDskGasFixture
 	~FDskGasFixture();
 
 	bool Open(FAutomationTestBase& Test);
+	bool BeginPlay();
+	bool Tick(float Seconds);
 	UWorld* GetWorld() const;
 	/** Bind the standard resources. Equip the returned adapter on the fighter's skill component. */
 	UDreamSkillGASBackend* MakeBackend() const;

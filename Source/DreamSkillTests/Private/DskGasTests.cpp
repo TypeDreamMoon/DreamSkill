@@ -70,7 +70,7 @@ namespace UE::DreamSkill::Tests::Gas
 		auto* Backend = Fixture.MakeBackend();
 		if (Case == TEXT("Exclusive"))
 		{
-			Backend->Abilities.Add(TEXT("GA_DreamSkill"), UDskExclusiveAbility::StaticClass());
+			Backend->Abilities.Add(TEXT("GA_DreamSkill"), UDreamSkillExclusiveAbility::StaticClass());
 		}
 		auto* Host = NewObject<UDreamSkillComponent>(Fixture.Fighter);
 		Host->RegisterComponent();
@@ -195,7 +195,7 @@ namespace UE::DreamSkill::Tests::Gas
 			TestFalse(TEXT("Duplicate stop"), Host->Stop(First));
 			TestTrue(TEXT("Single normal exit"), SwordEnds == 1 && !bSwordCancelled && Finishes == 1);
 			TestTrue(TEXT("Restart before unequip"), Host->Request(TEXT("Sword")).Committed());
-			const FGameplayAbilitySpecHandle Foreign = ASC.GiveAbility(FGameplayAbilitySpec(UDskExclusiveAbility::StaticClass(), 1));
+			const FGameplayAbilitySpecHandle Foreign = ASC.GiveAbility(FGameplayAbilitySpec(UDreamSkillExclusiveAbility::StaticClass(), 1));
 			Host->Unequip();
 			Host->Unequip();
 			TestTrue(TEXT("Unequip cancels once"), SwordEnds == 2 && bSwordCancelled && !Host->IsActiveSkill());

@@ -5,16 +5,7 @@
 #include "DreamSkillGASBackend.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
-#include "NativeGameplayTags.h"
 #include "Tests/AutomationCommon.h"
-
-UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_DskExclusiveAbility, "DreamSkill.Tests.ExclusiveAbility");
-
-UDskExclusiveAbility::UDskExclusiveAbility()
-{
-	BlockAbilitiesWithTag.AddTag(TAG_DskExclusiveAbility.GetTag());
-	SetAssetTags(BlockAbilitiesWithTag);
-}
 
 ADskGasFighter::ADskGasFighter()
 {
@@ -24,6 +15,16 @@ ADskGasFighter::ADskGasFighter()
 
 FDskGasFixture::FDskGasFixture() = default;
 FDskGasFixture::~FDskGasFixture() = default;
+
+bool FDskGasFixture::BeginPlay()
+{
+	return World && World->BeginPlayInTestWorld();
+}
+
+bool FDskGasFixture::Tick(float Seconds)
+{
+	return World && World->TickTestWorld(Seconds);
+}
 
 UWorld* FDskGasFixture::GetWorld() const
 {
