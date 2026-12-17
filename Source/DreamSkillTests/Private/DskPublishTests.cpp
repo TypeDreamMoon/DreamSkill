@@ -7,6 +7,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
@@ -90,7 +91,14 @@ namespace UE::DreamSkill::PublishTests
 			}
 			Unload();
 			FPackageName::UnRegisterMountPoint(Mount);
-			IFileManager::Get().Delete(*Filename, false, true);
+			// A directory watcher may still have a transient read handle after unmount.
+			auto& Files = FPlatformFileManager::Get().GetPlatformFile();
+			for (int32 I = 0; I < 30 && Files.FileExists(*Filename); ++I)
+			{
+				if (Files.DeleteFile(*Filename)) { break; }
+				FPlatformProcess::Sleep(0.02f);
+			}
+			if (Files.FileExists(*Filename)) { IFileManager::Get().Delete(*Filename, false, true); }
 			IFileManager::Get().DeleteDirectory(*Directory, false, false);
 		}
 	};

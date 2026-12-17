@@ -146,7 +146,12 @@ namespace UE::DreamSkill::Tests::Lowering
 		{
 			Read(*this, Prefix + Bad + Suffix, Skill, TEXT("DSK4101"));
 		}
-		Read(*this, Prefix + TEXT("Cost {\nMana = 2\nmana = 5\n}") + Suffix, Skill, TEXT("DSK1101"));
+		Read(*this, Prefix + TEXT("Cost { None = 5 }") + Suffix, Skill, TEXT("DSK1101"));
+		Lang::FDocument Parsed;
+		TArray<Lang::FDiagnostic> Errors;
+		TestTrue(TEXT("Parser rejects case-insensitive duplicate before lowering"),
+			!Lang::Parse(Prefix + TEXT("Cost {\nMana = 2\nmana = 5\n}") + Suffix, Parsed, Errors, TEXT("Probe.dsk"))
+			&& !Errors.IsEmpty() && Errors[0].Code == TEXT("DSK2004"));
 		for (const TCHAR* Bad : { TEXT("Transitions { Next -> Missing on Completed }"),
 			TEXT("Transitions { Next -> End on Input.Light within Missing }"), TEXT("OnGrant Missing once PerAction { Shake(CS_Test) }"),
 			TEXT("Timeline {\n hit\n   5ms detect Missing\n}"), TEXT("Timeline {\n projectile\n   5ms spawn Missing at BowTip toward Aim\n}") })
