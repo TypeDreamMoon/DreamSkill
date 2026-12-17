@@ -28,6 +28,8 @@ struct DREAMSKILLRUNTIME_API FDreamSkillContext
 struct DREAMSKILLRUNTIME_API FDreamSkillRequest
 {
 	FGuid RequestId;
+	/** Increasing per backend. Unlike RequestId this also orders rejected or delayed submissions. */
+	uint64 Sequence = 0;
 	FName Slot;
 	FDreamSkillActionHandle Handle;
 	TSharedPtr<const FDreamSkillDefinition> Definition;
@@ -65,4 +67,8 @@ public:
 	FEnded OnEnded;
 	DECLARE_DELEGATE_ThreeParams(FResolved, FGuid, FDreamSkillActionHandle, FDreamSkillReply);
 	FResolved OnResolved;
+
+private:
+	friend class UDreamSkillComponent;
+	uint64 NextSequence = 1;
 };

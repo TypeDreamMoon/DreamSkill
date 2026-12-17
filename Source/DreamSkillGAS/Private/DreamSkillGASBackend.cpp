@@ -121,7 +121,7 @@ void UDreamSkillGASBackend::Reset()
 	ASC.Reset();
 	Avatar.Reset();
 	Running.Reset();
-	Submitted.Reset();
+	// Keep the submission watermark across re-equips of this backend.
 	auto Owned = MoveTemp(Grants);
 	if (Component)
 	{
@@ -258,14 +258,14 @@ FDreamSkillReply UDreamSkillGASBackend::Rejected(FName Reason) const
 FDreamSkillReply UDreamSkillGASBackend::Request(const FDreamSkillRequest& In)
 {
 	if (bBusy || Checking.IsValid()) { return Rejected(TEXT("Busy")); }
-	if (Submitted.Contains(In.RequestId)) { return Rejected(TEXT("Duplicate")); }
+	if (In.Sequence <= LastSubmitted) { return Rejected(TEXT("Duplicate")); }
 	bBusy = true;
 	ON_SCOPE_EXIT { LeaveOperation(); };
 	FAttempt Local;
 	Local.Data = In;
 	const FName Reason = CheckRequest(Local.Data);
 	if (!Reason.IsNone()) { return Rejected(Reason); }
-	Submitted.Add(Local.Data.RequestId);
+	LastSubmitted = Local.Data.Sequence;
 	Local.Spec = FindSpec(Local.Data.Slot);
 	TGuardValue<FAttempt*> Guard(Attempt, &Local);
 	const bool bInternal = Local.Data.bInternal;

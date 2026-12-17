@@ -97,6 +97,7 @@ FDreamSkillReply UDreamSkillComponent::EnterAction(const FDreamSkillActionHandle
 
 FDreamSkillReply UDreamSkillComponent::Submit(FAttempt&& Attempt)
 {
+	Attempt.Data.Sequence = Backend->NextSequence++;
 	const FName Reason = Check(Attempt.Data);
 	FDreamSkillReply Reply = Reason.IsNone() && !bResetRequested ? Backend->Request(Attempt.Data) : Reject(Reason);
 	if (Reply.Result == EDreamSkillResult::Pending)

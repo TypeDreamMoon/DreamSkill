@@ -47,7 +47,7 @@ private:
 	TWeakObjectPtr<AActor> Avatar;
 	TMap<FName, FGrant> Grants;
 	TMap<FGameplayAbilitySpecHandle, FDreamSkillActionHandle> Running;
-	TSet<FGuid> Submitted;
+	uint64 LastSubmitted = 0;
 	FDelegateHandle EndedDelegate;
 	bool bBusy = false;
 	bool bResetQueued = false;
