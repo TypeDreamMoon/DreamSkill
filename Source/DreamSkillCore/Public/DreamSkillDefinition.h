@@ -48,6 +48,15 @@ struct DREAMSKILLCORE_API FDreamSkillTransition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	FName Id;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString Guard;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString SourceFile;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	int32 SourceLine = 0;
+
 	/** Local action, Slot.Action or End. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	FName Target;
@@ -112,6 +121,9 @@ struct DREAMSKILLCORE_API FDreamSkillHitDefinition
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "1"))
 	int32 Samples = 1;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString Power;
 
 	/** Zero means once per target for the entire hit event. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill", meta = (ClampMin = "0", Units = "ms"))
@@ -193,6 +205,99 @@ struct DREAMSKILLCORE_API FDreamSkillMotion
 };
 
 USTRUCT(BlueprintType)
+struct DREAMSKILLCORE_API FDreamSkillRoute
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName From;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FDreamSkillTransition Edge;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FGuid StableId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	bool bOverride = false;
+};
+
+USTRUCT(BlueprintType)
+struct DREAMSKILLCORE_API FDreamSkillClip
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Track;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Verb;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString Arguments;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	int32 StartMs = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	int32 EndMs = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FGuid StableId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	bool bPresentation = false;
+};
+
+USTRUCT(BlueprintType)
+struct DREAMSKILLCORE_API FDreamSkillProjectile
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Id;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Actor;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Filter;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Effect;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Policy;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	float SpeedCmPerSecond = 0.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	int32 LifetimeMs = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString Power;
+};
+
+USTRUCT(BlueprintType)
+struct DREAMSKILLCORE_API FDreamSkillHandler
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Event;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Subject;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName Once;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FString> Calls;
+};
+
+USTRUCT(BlueprintType)
 struct DREAMSKILLCORE_API FDreamSkillAction
 {
 	GENERATED_BODY()
@@ -217,6 +322,24 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillMotion> Motions;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FGuid StableId;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString Stage;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FName> Roles;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FString> Snapshot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillClip> Clips;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillHandler> Handlers;
 
 	/** Additional resource cost on entry. Whole-skill costs are separate. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
@@ -267,6 +390,27 @@ struct DREAMSKILLCORE_API FDreamSkillDefinition
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillHitDefinition> Hits;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FName> TagNames;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FName> BlockedTagNames;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FString> Parameters;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FName> ParameterTypes;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FString> Requirements;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FString> Trigger;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillProjectile> Projectiles;
 
 	const FDreamSkillHitDefinition* FindHit(FName HitId) const;
 
@@ -325,6 +469,39 @@ public:
 	/** Logical playback channel to animation slot. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TMap<FName, FName> Channels;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FName> Roles;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillRoute> Routes;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString Fingerprint;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FString SourceFile;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName AnimBlueprint;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FName AnimSet;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FString> ChannelSettings;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FString> InputGroups;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FString> Dependencies;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FString> DeferredBindings;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, TObjectPtr<UDataAsset>> Stages;
 
 	const FDreamSkillDefinition* FindSkill(FName Slot) const;
 	bool Validate(FString& Error) const;
