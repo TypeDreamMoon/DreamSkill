@@ -189,5 +189,121 @@ namespace UE::DreamSkill::Tests::Routing
 			&& S.Host->Current().ExecutionId != Source.ExecutionId && S.Backend->Stops.Contains(Source) && S.Backend->RequestCount == 2);
 		return !HasAnyErrors();
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRouterDelayed, "DreamSkill.Runtime.Router.Delayed",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskRouterDelayed::RunTest(const FString& Parameters)
+	{
+		FSession S(*this);
+		if (!S.Begin()) return false;
+		const auto Sword = S.Host->Current();
+		S.Backend->bPending = true;
+		const uint64 Heavy = S.Router->Push(TEXT("IA_Heavy"), 300);
+		if (!S.Step(420, TEXT("Sword.A1"))) return false;
+		const auto Ticket = S.Backend->Last;
+		const auto Pending = S.Router->Trace().Last();
+		if (!TestTrue(TEXT("Hold the command without stopping its owner"), S.Host->HasPending()
+			&& Pending.CommandId == Heavy && Pending.RequestId == Ticket.RequestId && Pending.Result == EResult::Pending
+			&& !Pending.bConsumed && S.Host->Current() == Sword && S.Backend->IsLive(Sword))) return false;
+		if (!S.Step(600, TEXT("Sword.A1"))) return false;
+		TestTrue(TEXT("Reservation outlives the buffer without resubmitting"), S.Backend->RequestCount == 2
+			&& S.Router->Consumed() == 1 && S.Router->Trace().Num() == 2);
+
+		S.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		TestTrue(TEXT("Only the component switches in the backend callback"),
+			S.Host->Current() == Ticket.Handle && S.Router->State() == TEXT("Sword.A1") && S.Router->Consumed() == 1);
+		if (!S.Step(601, TEXT("Frost.Slash"))) return false;
+		const auto Settled = S.Router->Trace().Last();
+		TestTrue(TEXT("Resolve and consume exactly the reserved command"), Settled.RequestId == Ticket.RequestId
+			&& Settled.CommandId == Heavy && Settled.bConsumed && Settled.Result == EResult::CommittedRunning
+			&& Settled.Leaf == S.Router->Leaf() && S.Router->Consumed() == 2 && S.Backend->Stops.Contains(Sword));
+		S.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		if (!S.Step(602, TEXT("Frost.Slash"))) return false;
+		TestTrue(TEXT("Duplicate result produces no second handoff"), S.Router->Consumed() == 2 && S.Backend->RequestCount == 2
+			&& S.Router->Trace().Num() == 3 && S.Backend->IsLive(Ticket.Handle) && S.Backend->Stops.Num() == 1);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRouterTimeout, "DreamSkill.Runtime.Router.Timeout",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskRouterTimeout::RunTest(const FString& Parameters)
+	{
+		FSession S(*this);
+		if (!S.Begin()) return false;
+		const auto Sword = S.Host->Current();
+		S.Host->TimeoutMs = 50;
+		S.Backend->bPending = true;
+		S.Router->Push(TEXT("Input.Heavy"), 300);
+		if (!S.Step(420, TEXT("Sword.A1")) || !S.Step(469, TEXT("Sword.A1"))) return false;
+		const auto Ticket = S.Backend->Last;
+		if (!TestTrue(TEXT("Still reserved before the deadline"), S.Host->HasPending() && S.Backend->Aborts.IsEmpty())) return false;
+		if (!S.Step(470, TEXT("Sword.A1"))) return false;
+		const auto Timeout = S.Router->Trace().Last();
+		TestTrue(TEXT("Exactly one timeout without consuming the branch"), !S.Host->HasPending()
+			&& S.Backend->Aborts.Num() == 1 && S.Backend->Aborts[0] == Ticket.RequestId
+			&& Timeout.RequestId == Ticket.RequestId && Timeout.Result == EResult::RejectedAlive && !Timeout.bConsumed);
+		S.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		if (!S.Step(480, TEXT("Sword.A1"))) return false;
+		TestTrue(TEXT("Discard late commit and do not retry an expired command"), !S.Backend->IsLive(Ticket.Handle)
+			&& S.Backend->Stops.Contains(Ticket.Handle) && S.Host->Current() == Sword && S.Backend->IsLive(Sword)
+			&& S.Backend->RequestCount == 2 && S.Router->Consumed() == 1 && S.Host->Snapshot().LocalMs == 480);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRouterDeath, "DreamSkill.Runtime.Router.Death",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskRouterDeath::RunTest(const FString& Parameters)
+	{
+		FSession S(*this);
+		if (!S.Begin()) return false;
+		S.Backend->bPending = true;
+		const uint64 Heavy = S.Router->Push(TEXT("IA_Heavy"), 420);
+		if (!S.Step(420, TEXT("Sword.A1")) || !TestTrue(TEXT("Heavy branch reserved"), S.Host->HasPending())) return false;
+		const auto Ticket = S.Backend->Last;
+		S.Router->Push(TEXT("Combat.Stagger"), 430);
+		S.Router->Push(TEXT("Combat.Death"), 430);
+		if (!S.Step(430, TEXT("Dead"))) return false;
+		const auto Death = S.Router->Trace().Last();
+		TestTrue(TEXT("Death supersedes the pending branch and the forced hit"), Death.Edge == TEXT("Death")
+			&& Death.CommandId != Heavy && Death.Candidates == 2 && S.Backend->Aborts.Contains(Ticket.RequestId)
+			&& !S.Host->HasPending() && !S.Host->IsActiveSkill());
+		S.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		TestTrue(TEXT("Dead rejects inputs"), S.Router->Push(TEXT("IA_Light"), 440) == 0);
+		if (!S.Step(440, TEXT("Dead"))) return false;
+		TestTrue(TEXT("Late callback cannot revive or consume the abandoned command"), S.Backend->Live.IsEmpty()
+			&& S.Backend->RequestCount == 2 && !S.Router->Trace().ContainsByPredicate([Heavy](const auto& Row)
+			{
+				return Row.CommandId == Heavy && Row.bConsumed;
+			}));
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRouterExternalCancel, "DreamSkill.Runtime.Router.ExternalCancel",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskRouterExternalCancel::RunTest(const FString& Parameters)
+	{
+		FSession S(*this);
+		if (!S.Begin()) return false;
+		const auto Sword = S.Host->Current();
+		S.Router->Push(TEXT("Input.Heavy"), 300);
+		S.Backend->EndExternally(Sword, true);
+		if (!S.Step(420, TEXT("Recover"))) return false;
+		TestTrue(TEXT("Cancelled source cannot spend its queued branch"),
+			S.Host->IsRecovering() && !S.Host->IsActiveSkill() && S.Backend->RequestCount == 1 && S.Router->Consumed() == 1);
+		if (!S.Step(421, TEXT("Idle"))) return false;
+		TestFalse(TEXT("Recovery completed"), S.Host->IsRecovering());
+		S.Router->Push(TEXT("IA_Light"), 450);
+		if (!S.Step(450, TEXT("Sword.A1"))) return false;
+		const auto NewSword = S.Host->Current();
+		S.Backend->EndExternally(Sword, true);
+		if (!S.Step(451, TEXT("Sword.A1"))) return false;
+		TestTrue(TEXT("Previous cast cannot stop its replacement"), S.Host->Current() == NewSword
+			&& NewSword.ExecutionId != Sword.ExecutionId && S.Backend->IsLive(NewSword) && S.Router->Consumed() == 2);
+		return !HasAnyErrors();
+	}
 }
 #endif
