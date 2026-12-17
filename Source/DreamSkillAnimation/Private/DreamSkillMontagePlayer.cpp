@@ -117,9 +117,17 @@ struct FDreamSkillMontagePlayer::FSession
 		const auto& Layer = Bound.Layer;
 		auto* Asset = Bound.Montage.Get();
 		const bool bDriven = Layer.Sync == EDreamSkillSync::Normalized;
+		// Fit a non-looping master (or its selected section) to the authored duration at
+		// normal speed. Subsequent rate changes affect gameplay through the actual playhead.
+		float Rate = bDriven ? 0.f : 1.f;
+		if (I == Master && !Layer.bLoop)
+		{
+			if (!FMath::IsFinite(Asset->RateScale) || Asset->RateScale <= 0.f) { Error = TEXT("Invalid master rate."); return false; }
+			Rate = (Bound.EndSeconds - Bound.StartSeconds) / (Plan.DurationMs * 0.001f * Asset->RateScale);
+		}
 		const float Length = I == Master && ASC.IsValid()
-			? ASC->PlayMontage(Ability.Get(), Ability->GetCurrentActivationInfo(), Asset, 1.f, NAME_None, Position)
-			: Anim->Montage_Play(Asset, bDriven ? 0.f : 1.f, EMontagePlayReturnType::MontageLength, Position);
+			? ASC->PlayMontage(Ability.Get(), Ability->GetCurrentActivationInfo(), Asset, Rate, NAME_None, Position)
+			: Anim->Montage_Play(Asset, Rate, EMontagePlayReturnType::MontageLength, Position);
 		auto* Instance = Length > 0.f && Anim.IsValid() ? Anim->GetActiveInstanceForMontage(Asset) : nullptr;
 		if (!Instance)
 		{
