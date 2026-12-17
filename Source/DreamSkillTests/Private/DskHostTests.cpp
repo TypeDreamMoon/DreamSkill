@@ -249,5 +249,110 @@ namespace UE::DreamSkill::Tests::Host
 		TestFalse(TEXT("Duplicate stop rejected"), F.Host->Stop(NewCast));
 		return !HasAnyErrors();
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskHostGenerations, "DreamSkill.Runtime.Host.Generations",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskHostGenerations::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) return false;
+		if (!TestTrue(TEXT("Start Sword"), F.Host->Request(TEXT("Sword")).Committed())) return false;
+		const FDreamSkillActionHandle First = F.Host->Current();
+		TestTrue(TEXT("First action time is monotonic"), F.Host->AdvanceTo(First, 250)
+			&& !F.Host->AdvanceTo(First, 250) && !F.Host->AdvanceTo(First, 249));
+
+		F.Backend->bPending = true;
+		if (!TestTrue(TEXT("Pending internal action"), F.Host->EnterAction(First, TEXT("Second")).Result == EResult::Pending)) return false;
+		const FDreamSkillRequest Ticket = F.Backend->Last;
+		TestTrue(TEXT("Stage without resetting the current clock"), Ticket.bInternal && F.Host->Current() == First
+			&& F.Host->Snapshot().LocalMs == 250 && Ticket.Handle.ExecutionId == First.ExecutionId
+			&& Ticket.Handle.Generation == First.Generation + 1 && Ticket.Handle.ActionId == TEXT("Second"));
+		FDreamSkillRequest Wrong = Ticket;
+		++Wrong.Handle.Version;
+		F.Backend->Resolve(Wrong, EResult::RejectedStopped);
+		Wrong = Ticket;
+		Wrong.Handle.Owner = FGuid::NewGuid();
+		F.Backend->Resolve(Wrong, EResult::RejectedStopped);
+		Wrong = Ticket;
+		--Wrong.Handle.Generation;
+		F.Backend->Resolve(Wrong, EResult::RejectedStopped);
+		TestTrue(TEXT("The ID alone cannot resolve a pending action"), F.Host->Snapshot().PendingId == Ticket.RequestId
+			&& F.Host->Current() == First && F.Backend->IsLive(First));
+		F.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		TestTrue(TEXT("Commit one generation and reset its clock"), !F.Host->HasPending()
+			&& F.Host->Current() == Ticket.Handle && F.Host->Snapshot().LocalMs == 0);
+		F.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		TestTrue(TEXT("Duplicate commit cannot stop this generation"), F.Backend->IsLive(Ticket.Handle)
+			&& !F.Backend->Stops.Contains(Ticket.Handle) && F.Host->Current() == Ticket.Handle);
+
+		F.Backend->bPending = false;
+		if (!TestTrue(TEXT("Re-enter the first action"), F.Host->EnterAction(Ticket.Handle, TEXT("First")).Committed())) return false;
+		const FDreamSkillActionHandle Again = F.Host->Current();
+		TestTrue(TEXT("Same cast and action, new generation"), Again.ExecutionId == First.ExecutionId && Again.ActionId == First.ActionId
+			&& Again.Generation == First.Generation + 2 && F.Starts.Num() == 1 && F.Finishes.IsEmpty());
+		const int32 Requests = F.Backend->RequestCount;
+		F.Backend->EndExternally(First, true);
+		F.Backend->EndExternally(Ticket.Handle, false);
+		TestTrue(TEXT("Stale handles cannot update, branch or stop"), !F.Host->AdvanceTo(First, 300)
+			&& !F.Host->Stop(First) && !F.Host->EnterAction(First, TEXT("Second")).Committed()
+			&& F.Backend->RequestCount == Requests && F.Host->Current() == Again && F.Host->AdvanceTo(Again, 10));
+		TestTrue(TEXT("One lifecycle pair per cast"), F.Host->Stop(Again, true) && F.Host->IsRecovering()
+			&& F.Starts.Num() == 1 && F.Finishes.Num() == 1 && F.Finishes[0] == Again);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskHostReentry, "DreamSkill.Runtime.Host.Reentry",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskHostReentry::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) return false;
+		bool bAttempted = false;
+		bool bStartRejected = false;
+		bool bFinishRejected = false;
+		bool bResetDeferred = false;
+		F.Host->OnStarted.AddLambda([&](FDreamSkillActionHandle Handle)
+		{
+			if (bAttempted) return;
+			bAttempted = true;
+			bStartRejected = !F.Host->Request(TEXT("Frost")).Committed() && !F.Host->Stop(Handle)
+				&& !F.Host->EnterAction(Handle, TEXT("Second")).Committed() && F.Host->Current() == Handle;
+			F.Host->Unequip();
+			bResetDeferred = F.Backend->bEquipped && F.Host->Current() == Handle;
+		});
+		F.Host->OnFinished.AddLambda([&](FDreamSkillActionHandle Handle)
+		{
+			bFinishRejected = !F.Host->Request(TEXT("Frost")).Committed() && !F.Host->Stop(Handle);
+		});
+		F.Host->Request(TEXT("Sword"));
+		TestTrue(TEXT("Nested mutators are rejected in both lifecycle notifications"), bStartRejected && bFinishRejected
+			&& F.Backend->RequestCount == 1 && F.Starts.Num() == 1 && F.Finishes.Num() == 1 && F.Starts[0] == F.Finishes[0]);
+		TestTrue(TEXT("Unequip drains after dispatch, before returning to the caller"), bResetDeferred && !F.Backend->bEquipped
+			&& !F.Host->IsActiveSkill() && !F.Host->HasPending() && !F.Host->IsRecovering() && F.Backend->Live.IsEmpty());
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskHostDeferredEnd, "DreamSkill.Runtime.Host.DeferredEnd",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskHostDeferredEnd::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) return false;
+		bool bFinishDeferred = false;
+		F.Host->OnStarted.AddLambda([&](FDreamSkillActionHandle Handle)
+		{
+			F.Backend->EndExternally(Handle, true);
+			bFinishDeferred = F.Host->Current() == Handle && F.Finishes.IsEmpty();
+		});
+		F.Host->Request(TEXT("Sword"));
+		TestTrue(TEXT("A synchronous external end is published after start and exactly once"),
+			bFinishDeferred && F.Starts.Num() == 1 && F.Finishes.Num() == 1 && F.Starts[0] == F.Finishes[0]);
+		TestTrue(TEXT("Recovery does not stop an already-ended backend instance"),
+			!F.Host->IsActiveSkill() && F.Host->IsRecovering() && F.Backend->Stops.IsEmpty() && F.Backend->Live.IsEmpty());
+		return !HasAnyErrors();
+	}
 }
 #endif
