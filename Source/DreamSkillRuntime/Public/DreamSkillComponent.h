@@ -7,6 +7,9 @@
 #include "DreamSkillEligibility.h"
 #include "DreamSkillComponent.generated.h"
 
+class UDreamSkillAnimationDriver;
+struct FDreamSkillPreparedAnimation;
+
 struct DREAMSKILLRUNTIME_API FDreamSkillSnapshot
 {
 	FName Slot;
@@ -27,6 +30,8 @@ public:
 	UDreamSkillComponent();
 	bool Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error);
 	void Unequip();
+	/** Attach after Equip while idle. Pass nullptr to return to clock-only execution. */
+	bool BindAnimation(UDreamSkillAnimationDriver* Driver, const UDreamSkillSet& Set);
 	FName Query(FName Slot, const FDreamSkillContext& Context = {}) const;
 	FDreamSkillReply Request(FName Slot, const FDreamSkillContext& Context = {});
 	FDreamSkillReply Trigger(FName Slot, const FDreamSkillContext& Context, double Roll);
@@ -68,6 +73,7 @@ private:
 	struct FAttempt
 	{
 		FDreamSkillRequest Data;
+		TSharedPtr<FDreamSkillPreparedAnimation> Animation;
 		TUniquePtr<FDreamSkillExecution> Candidate;
 		FDreamSkillActionHandle Previous;
 	};
@@ -80,6 +86,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamSkillBackend> Backend;
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillAnimationDriver> AnimationDriver;
+	bool bPlayingAnimation = false;
 	TMap<FName, TSharedPtr<FDreamSkillPublication>> Equipped;
 	TUniquePtr<FDreamSkillExecution> Active;
 	TOptional<FAttempt> Pending;
@@ -93,7 +102,7 @@ private:
 	TOptional<bool> DeferredEnd;
 
 	FName Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive, FName InitialAction = NAME_None) const;
-	FName Check(const FDreamSkillRequest& Data) const;
+	FName Check(FAttempt& Attempt) const;
 	FDreamSkillReply Submit(FAttempt&& Attempt);
 	FDreamSkillReply Resolve(FAttempt&& Attempt, FDreamSkillReply Reply);
 	FDreamSkillReply Reject(FName Reason) const;

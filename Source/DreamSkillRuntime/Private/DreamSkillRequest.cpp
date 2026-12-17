@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillAnimationDriver.h"
 
 FDreamSkillReply UDreamSkillComponent::Reject(FName Reason) const
 {
@@ -30,8 +31,9 @@ FName UDreamSkillComponent::Prepare(FAttempt& Attempt, FName Slot, const FDreamS
 	return NAME_None;
 }
 
-FName UDreamSkillComponent::Check(const FDreamSkillRequest& Data) const
+FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 {
+	const auto& Data = Attempt.Data;
 	if (!Data.bInternal)
 	{
 		const FName Reason = Eligibility.Check(*Data.Definition, Data.Context, *Backend);
@@ -41,7 +43,9 @@ FName UDreamSkillComponent::Check(const FDreamSkillRequest& Data) const
 	{
 		if (Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && !Execute) { return TEXT("MissingExecutor"); }
 	}
-	return Backend->Query(Data);
+	const FName Reason = Backend->Query(Data);
+	if (!Reason.IsNone() || !AnimationDriver || Data.Action()->bInstant) { return Reason; }
+	return AnimationDriver->Prepare(Data, Attempt.Animation);
 }
 
 FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context) const
@@ -49,7 +53,7 @@ FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context)
 	if (bBusy) { return TEXT("Busy"); }
 	FAttempt Attempt;
 	const FName Reason = Prepare(Attempt, Slot, Context, false);
-	return Reason.IsNone() ? Check(Attempt.Data) : Reason;
+	return Reason.IsNone() ? Check(Attempt) : Reason;
 }
 
 FDreamSkillReply UDreamSkillComponent::Request(FName Slot, const FDreamSkillContext& Context)
@@ -103,7 +107,7 @@ FDreamSkillReply UDreamSkillComponent::EnterAction(const FDreamSkillActionHandle
 FDreamSkillReply UDreamSkillComponent::Submit(FAttempt&& Attempt)
 {
 	Attempt.Data.Sequence = Backend->NextSequence++;
-	const FName Reason = Check(Attempt.Data);
+	const FName Reason = Check(Attempt);
 	FDreamSkillReply Reply = Reason.IsNone() && !bResetRequested ? Backend->Request(Attempt.Data) : Reject(Reason);
 	if (Reply.Result == EDreamSkillResult::Pending)
 	{
@@ -141,6 +145,11 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 	}
 	else
 	{
+		if (!bPassive && bPlayingAnimation)
+		{
+			bPlayingAnimation = false;
+			AnimationDriver->Stop(Attempt.Previous);
+		}
 		if (Data.bInternal)
 		{
 			// Only the backend's generation changed during commit. Keep the original pinned definition.
@@ -161,10 +170,15 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		}
 		if (!bPassive) { FractionMs = 0; }
 		if (!Data.bInternal) { OnStarted.Broadcast(Handle); }
-		OnActionEntered.Broadcast(Handle);
+		if (bRunning && Attempt.Animation)
+		{
+			bPlayingAnimation = AnimationDriver->Play(Data, *Attempt.Animation, *Backend);
+			if (!bPlayingAnimation) { Reply = {E::Faulted, TEXT("AnimationStartFailed")}; }
+		}
+		if (Reply.Committed()) { OnActionEntered.Broadcast(Handle); }
 		for (const auto& Handler : Data.Action()->Handlers)
 		{
-			if (Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && (!Execute || !Execute(Data, Handler.Calls)))
+			if (Reply.Committed() && Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && (!Execute || !Execute(Data, Handler.Calls)))
 			{
 				Reply = {E::Faulted, TEXT("ExecutionFailed")};
 				break;

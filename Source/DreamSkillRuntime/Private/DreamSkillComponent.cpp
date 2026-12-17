@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillAnimationDriver.h"
 
 UDreamSkillComponent::UDreamSkillComponent()
 {
@@ -56,6 +57,16 @@ bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapte
 	return !bResetRequested;
 }
 
+bool UDreamSkillComponent::BindAnimation(UDreamSkillAnimationDriver* Driver, const UDreamSkillSet& Set)
+{
+	if (bBusy || Active || HasPending() || !Backend || Set.Fingerprint != EquippedFingerprint ||
+		(Driver && (!IsValid(Driver) || (Driver->BoundHost.IsValid() && Driver->BoundHost != this)))) { return false; }
+	if (AnimationDriver) { AnimationDriver->BoundHost.Reset(); }
+	AnimationDriver = Driver;
+	if (Driver) { Driver->BoundHost = this; }
+	return true;
+}
+
 void UDreamSkillComponent::ResetHost()
 {
 	if (Backend)
@@ -66,6 +77,11 @@ void UDreamSkillComponent::ResetHost()
 		Close(true, true);
 		Backend->Reset();
 		Backend = nullptr;
+	}
+	if (AnimationDriver)
+	{
+		AnimationDriver->BoundHost.Reset();
+		AnimationDriver = nullptr;
 	}
 	Eligibility = {};
 	Equipped.Reset();
@@ -98,6 +114,11 @@ void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
 {
 	if (!Active) { return; }
 	const auto Handle = Current();
+	if (bPlayingAnimation)
+	{
+		bPlayingAnimation = false;
+		AnimationDriver->Stop(Handle);
+	}
 	Active->Finish(Handle);
 	Active.Reset();
 	Foreground = NAME_None;
@@ -151,7 +172,17 @@ FDreamSkillSnapshot UDreamSkillComponent::Snapshot() const
 
 bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, int32 LocalMs)
 {
-	return !bBusy && Active && Active->AdvanceTo(Expected, LocalMs);
+	if (bBusy || !Active || !Active->IsCurrent(Expected) || LocalMs < 0) { return false; }
+	if (!bPlayingAnimation) { return Active->AdvanceTo(Expected, LocalMs); }
+	FScope Guard(*this);
+	int32 Position = 0;
+	if (!AnimationDriver->Sample(Expected, LocalMs, Position) || Position < Active->GetLocalTimeMs()
+		|| Position > Active->GetDefinition()->FindAction(Expected.ActionId)->DurationMs)
+	{
+		Close(true, true);
+		return false;
+	}
+	return Active->AdvanceTo(Expected, Position);
 }
 
 void UDreamSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
@@ -168,7 +199,7 @@ void UDreamSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	const int32 Now = Active->GetLocalTimeMs();
 	const int32 Next = Now + FMath::Min(DeltaMs, Duration - Now);
 	AdvanceTo(Handle, Next);
-	if (Next == Duration)
+	if (Active && Active->IsCurrent(Handle) && Active->GetLocalTimeMs() == Duration)
 	{
 		// The routing layer may synchronously take ownership here. Never stop a newer generation.
 		if (ElapsedHandle != Handle)
