@@ -1,0 +1,130 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamSkillRouter.h"
+
+#include "DreamSkillArbitration.h"
+#include "DreamSkillComponent.h"
+#include "DreamSkillTreeBridge.h"
+#include "Misc/ScopeExit.h"
+
+bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
+{
+	if (!Skills || Skills->ClockOwner.Get() != this || bInStep || Skills->bBusy || Now < NowMs) { return false; }
+	bInStep = true;
+	ON_SCOPE_EXIT
+	{
+		bInStep = false;
+		if (bDeferredShutdown) { Shutdown(); }
+	};
+	const int64 Previous = NowMs;
+	NowMs = Now;
+	const bool bWasRecovering = Logical == TEXT("Recover");
+	Skills->AdvancePending(int32(FMath::Min<int64>(Now - Previous, MAX_int32)));
+
+	// Apply a delayed result only after the component leaves its mutation guard. Never
+	// submit a second request for the reserved input, even if the decision is late.
+	TOptional<FDreamSkillRouteTrace> Decision;
+	if (Resolved && Waiting)
+	{
+		Decision = MoveTemp(Waiting);
+		Waiting.Reset();
+		const auto Reply = Resolved.GetValue();
+		Resolved.Reset();
+		Decision->Now = Now;
+		FinishAttempt(WaitingIndex, *Decision, Reply, Context);
+	}
+	UpdateSource();
+
+	FDreamSkillArbitration Frame;
+	Frame.Previous = Previous;
+	Frame.Now = Now;
+	Frame.Started = Started;
+	Frame.State = Logical;
+	Frame.Current = Active;
+	Frame.bPending = Skills->HasPending();
+	Frame.Grants = Grants;
+	Frame.HasTag = [&](FName Tag) { return Context.Tags.Contains(Tag) || Skills->Backend->HasTag(Tag); };
+	Frame.Evaluate = Context.Evaluate;
+	// Hold the exact definition through condition evaluation and the native callback.
+	const auto Pinned = Skills->Active ? Skills->Active->GetDefinition() : nullptr;
+	if (Pinned)
+	{
+		Frame.Action = Pinned->FindAction(Active.ActionId);
+		const int32 Duration = Frame.Action->DurationMs;
+		const int32 Local = int32(FMath::Min<int64>(Now - Started, Duration));
+		Skills->AdvanceTo(Active, Local);
+		Frame.bCompleted = Local == Duration;
+	}
+
+	const auto Choice = Frame.Choose(Routes, Input);
+	if (Choice.Index == INDEX_NONE && Choice.Candidates != 0)
+	{
+		Failure = TEXT("Ambiguous route selection in ") + Logical.ToString();
+		return false;
+	}
+
+	TOptional<FDreamSkillRouteTrace> Attempt;
+	auto Submit = [&](int32 Index) -> FName
+	{
+		if (Index != Choice.Index || !Routes.IsValidIndex(Index) || Attempt || Skills->Current() != Frame.Current)
+		{
+			return NAME_None;
+		}
+		const auto& Route = Routes[Index];
+		auto& Row = Attempt.Emplace();
+		Row.From = Route.From;
+		Row.Edge = Route.Edge.Id;
+		Row.Trigger = Route.Edge.Trigger;
+		Row.Window = Route.Edge.Window;
+		Row.Priority = Route.Edge.Priority;
+		Row.RouteId = Route.StableId;
+		Row.bOverride = Route.bOverride;
+		Row.Guard = Route.Edge.Guard;
+		Row.SourceFile = Route.Edge.SourceFile;
+		Row.SourceLine = Route.Edge.SourceLine;
+		Row.Now = Now;
+		Row.CommandId = Choice.CommandId;
+		Row.Candidates = Choice.Candidates;
+		for (const auto& Command : Input.Commands())
+		{
+			if (Command.Id == Choice.CommandId) { Row.InputAt = Command.At; break; }
+		}
+
+		// An emergency transition owns this round, including cancellation of a pending request.
+		if (Waiting)
+		{
+			Waiting.Reset();
+			Resolved.Reset();
+		}
+		const auto Reply = Apply(Route.Edge.Target, Context);
+		FinishAttempt(Index, Row, Reply, Context);
+		if (Frame.bCompleted && Frame.Current == Skills->Current() && !Skills->HasPending() && !Reply.Committed())
+		{
+			// A rejected branch at the very end cannot keep the old action alive forever.
+			Apply(TEXT("Recover"), Context);
+			UpdateSource();
+		}
+		return Logical;
+	};
+
+	if (Choice.Index == INDEX_NONE && !Frame.bPending)
+	{
+		// A simple action may have no explicit completion edge.
+		if (Frame.bCompleted) { Apply(TEXT("End"), Context); }
+		else if (bWasRecovering && Logical == TEXT("Recover")) { Apply(TEXT("Idle"), Context); }
+		UpdateSource();
+	}
+	const bool bOk = Bridge->Step(Choice.Index, Logical, Submit, Failure);
+	if (Decision) { Record(MoveTemp(*Decision)); }
+	if (Attempt) { Record(MoveTemp(*Attempt)); }
+	if (Logical == TEXT("Dead") || Logical == TEXT("Recover") || Logical == TEXT("Hit")) { Input.Clear(); }
+	else { Input.EndRound(Now, Skills->Current(), Waiting ? Waiting->CommandId : 0); }
+	if (!bOk || (Choice.Index != INDEX_NONE && !Attempt) || Observed() != Logical)
+	{
+		if (Failure.IsEmpty()) { Failure = TEXT("Native dispatch did not match the skill host."); }
+		// A task may already have committed. Do not replay the same callback after an error.
+		bDeferredShutdown = true;
+		return false;
+	}
+	return true;
+}
