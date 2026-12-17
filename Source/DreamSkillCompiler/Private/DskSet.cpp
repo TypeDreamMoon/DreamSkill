@@ -14,6 +14,15 @@ namespace UE::DreamSkill::Compiler::Assembly
 		return Tokenize(Value, Tokens, Errors) && Tokens.Num() == 2 && Tokens[0].Is(ETokenKind::Identifier);
 	}
 
+	static bool InputName(const FString& Value)
+	{
+		if (!Value.StartsWith(TEXT("Input."), ESearchCase::CaseSensitive) || Value.Len() >= NAME_SIZE) { return false; }
+		TArray<FString> Parts;
+		Value.ParseIntoArray(Parts, TEXT("."), false);
+		for (const FString& Part : Parts) { if (!Symbol(Part)) { return false; } }
+		return true;
+	}
+
 	static bool Channel(const FString& Value, FName& Slot, FName& Group)
 	{
 		TArray<FToken> Tokens;
@@ -49,6 +58,7 @@ namespace UE::DreamSkill::Compiler::Assembly
 		{
 			return Fail(Issues, Doc, Node, TEXT("DSK1105"), TEXT("Unknown or malformed set member: ") + Node.Name);
 		};
+		TMap<FName, const FNode*> GroupSites;
 		auto Fields = [&](const FNode& Group) -> bool
 		{
 			for (int32 Index : Group.Children)
@@ -73,12 +83,13 @@ namespace UE::DreamSkill::Compiler::Assembly
 				{
 					if (!Value.StartsWith(TEXT("[")) || !Value.EndsWith(TEXT("]")) || Out.InputGroups.Contains(Id)) { return Bad(Field); }
 					Out.InputGroups.Add(Id, Value);
+					GroupSites.Add(Id, &Field);
 				}
 				else
 				{
 					const bool bInput = Group.Name == TEXT("Inputs");
 					auto& Map = bInput ? Out.Inputs : Out.Roles;
-					if (Value.Len() >= NAME_SIZE || Map.Contains(Id) || (bInput && !Value.StartsWith(TEXT("Input.")))) { return Bad(Field); }
+					if (Value.Len() >= NAME_SIZE || Map.Contains(Id) || (bInput && !InputName(Value))) { return Bad(Field); }
 					Map.Add(Id, FName(*Value));
 				}
 			}
@@ -144,6 +155,24 @@ namespace UE::DreamSkill::Compiler::Assembly
 			else { return Bad(Node); }
 		}
 		if (Bindings.IsEmpty()) { return Fail(Issues, Doc, Header, TEXT("DSK1106"), TEXT("A skill set needs equipped skills.")); }
+		// Groups can precede Inputs, so resolve their members after the entire set is read.
+		for (const auto& Pair : GroupSites)
+		{
+			const FString& List = Out.InputGroups.FindChecked(Pair.Key);
+			TArray<FString> Commands;
+			List.Mid(1, List.Len() - 2).ParseIntoArray(Commands, TEXT(","), false);
+			TSet<FName> Seen;
+			if (Commands.IsEmpty()) { return Bad(*Pair.Value); }
+			for (FString& Command : Commands)
+			{
+				Command.TrimStartAndEndInline();
+				if (!InputName(Command) || !Out.Inputs.FindKey(FName(*Command)) || Seen.Contains(FName(*Command)))
+				{
+					return Fail(Issues, Doc, *Pair.Value, TEXT("DSK2101"), TEXT("Unknown or repeated input group member: ") + Command);
+				}
+				Seen.Add(FName(*Command));
+			}
+		}
 		for (const FName Id : { Out.Character, Out.AnimBlueprint, Out.AnimSet })
 		{
 			if (!Id.IsNone()) { Out.DeferredBindings.AddUnique(Id.ToString()); }

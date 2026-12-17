@@ -20,6 +20,7 @@ namespace UE::DreamSkill::Tests::Assembly
         Sword = Slash
         Reserve = Slash
     }
+    InputGroups { Attack = [Input.Light] }
     Inputs { IA_Light = Input.Light }
     Animation {
         Channels { Body = Slot(FullBody, Group = Main) }
@@ -170,6 +171,9 @@ namespace UE::DreamSkill::Tests::Assembly
 		if (!TestTrue(TEXT("Break channel"), FFixture::Write(Files.SkillFile, SkillText.Replace(TEXT("on Body"), TEXT("on Missing"))))) { return false; }
 		Reject(TEXT("DSK3102"));
 		if (!TestTrue(TEXT("Unmapped input"), FFixture::Write(Files.SkillFile, SkillText.Replace(TEXT("on Completed"), TEXT("on Input.Unknown"))))) { return false; }
+		Reject(TEXT("DSK2101"));
+		if (!TestTrue(TEXT("Bad input group"), FFixture::Write(Files.SkillFile, SkillText)
+			&& FFixture::Write(Files.SetFile, SetText.Replace(TEXT("[Input.Light]"), TEXT("[Input.Unknown]"))))) { return false; }
 		Reject(TEXT("DSK2101"));
 		if (!TestTrue(TEXT("Reference missing source"), FFixture::Write(Files.SkillFile, SkillText)
 			&& FFixture::Write(Files.SetFile, SetText.Replace(TEXT("Sword = Slash"), TEXT("Sword = Missing"))))) { return false; }
