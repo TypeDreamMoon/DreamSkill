@@ -21,6 +21,8 @@ struct DREAMSKILLRUNTIME_API FDreamSkillArbitration
 	FDreamSkillActionHandle Current;
 	const FDreamSkillAction* Action = nullptr;
 	int64 Started = 0, Previous = 0, Now = 0;
+	/** Two consecutive montage-clock samples. Negative means the ordinary millisecond clock. */
+	int32 PreviousLocalMs = INDEX_NONE, LocalMs = INDEX_NONE;
 	bool bCompleted = false, bPending = false;
 	TSet<FName> Grants;
 	TFunction<bool(FName)> HasTag;

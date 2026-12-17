@@ -135,6 +135,24 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 				|| Started > MAX_int64 - Window->EndMs) continue;
 			Item.Open = Started + Window->StartMs;
 			Item.Close = Started + Window->EndMs;
+			if (PreviousLocalMs >= 0)
+			{
+				// Window endpoints are in action time. Input lifetime remains on the input clock.
+				// Map the sampled interval back to the first integer tick reaching each boundary.
+				if (LocalMs < PreviousLocalMs || LocalMs < Window->StartMs || PreviousLocalMs >= Window->EndMs) continue;
+				auto CrossedAt = [&](int32 Boundary) -> int64
+				{
+					if (Boundary <= PreviousLocalMs) return Previous;
+					if (Boundary > LocalMs) return MAX_int64;
+					if (Boundary == LocalMs) return Now;
+					const int64 N = LocalMs - PreviousLocalMs;
+					const int64 Step = Boundary - PreviousLocalMs;
+					const int64 Delta = Now - Previous;
+					return Previous + (Delta / N) * Step + ((Delta % N) * Step + N - 1) / N;
+				};
+				Item.Open = CrossedAt(Window->StartMs);
+				Item.Close = CrossedAt(Window->EndMs);
+			}
 		}
 
 		Item.Order = Category(Edge.Trigger, Window);

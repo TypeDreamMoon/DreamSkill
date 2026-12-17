@@ -55,6 +55,35 @@ namespace UE::DreamSkill::Tests::Arbitration
 		FDreamSkillChoice Pick() const { return Frame.Choose(Routes, Input); }
 	};
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskAnimationWindows, "DreamSkill.Animation.Clock.WindowMapping",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDskAnimationWindows::RunTest(const FString& Parameters)
+	{
+		FReplay R;
+		R.Add(TEXT("Next"), TEXT("Input.Light"), TEXT("Sword.A2"), TEXT("Chain"));
+		R.Frame.Previous = 1700;
+		R.Frame.Now = 1800;
+		R.Frame.PreviousLocalMs = 350;
+		R.Frame.LocalMs = 400;
+		const auto Id = R.Push(TEXT("Input.Light"));
+		TestEqual(TEXT("Half-speed master has not opened Chain"), R.Pick().Index, INDEX_NONE);
+		R.Frame.Previous = R.Frame.Now;
+		R.Frame.Now = 2300;
+		R.Frame.PreviousLocalMs = 400;
+		R.Frame.LocalMs = 650;
+		TestEqual(TEXT("Long frame crosses open at 1840 before expiry at 1980"), R.Pick().CommandId, Id);
+		R.Input.Tried(Id);
+		TestEqual(TEXT("Retry cannot reuse the earlier crossing"), R.Pick().Index, INDEX_NONE);
+		R.Frame.Previous = R.Frame.Now = 2400;
+		R.Frame.PreviousLocalMs = R.Frame.LocalMs = 500;
+		const auto Paused = R.Push(TEXT("Input.Light"));
+		TestEqual(TEXT("Stationary sample within window"), R.Pick().CommandId, Paused);
+		R.Frame.LocalMs = R.Frame.PreviousLocalMs = 620;
+		TestEqual(TEXT("Right endpoint remains exclusive"), R.Pick().Index, INDEX_NONE);
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskArbitrationPriority, "DreamSkill.Runtime.Arbitration.Priority",
 		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

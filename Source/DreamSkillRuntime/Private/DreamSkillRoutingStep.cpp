@@ -52,8 +52,22 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 		Frame.Action = Pinned->FindAction(Active.ActionId);
 		const int32 Duration = Frame.Action->DurationMs;
 		const int32 Local = int32(FMath::Min<int64>(Now - Started, Duration));
+		if (Skills->bPlayingAnimation) { Frame.PreviousLocalMs = Skills->Active->GetLocalTimeMs(); }
 		Skills->AdvanceTo(Active, Local);
-		Frame.bCompleted = Local == Duration;
+		if (Skills->Current() != Active)
+		{
+			// Interrupted or replaced master. Retire the action before evaluating any stale inputs.
+			UpdateSource();
+			Frame.Current = Active;
+			Frame.State = Logical;
+			Frame.Action = nullptr;
+			Frame.Grants.Reset();
+		}
+		else
+		{
+			Frame.LocalMs = Skills->Active->GetLocalTimeMs();
+			Frame.bCompleted = Frame.LocalMs == Duration;
+		}
 	}
 
 	const auto Choice = Frame.Choose(Routes, Input);
