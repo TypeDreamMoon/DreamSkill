@@ -1,0 +1,156 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamSkillDefinition.h"
+
+namespace UE::DreamSkill::Definition
+{
+	static bool IsIdentifier(const FString& Text)
+	{
+		if (Text.IsEmpty() || Text.Equals(TEXT("None"), ESearchCase::IgnoreCase)) { return false; }
+		for (int32 Index = 0; Index < Text.Len(); ++Index)
+		{
+			const TCHAR C = Text[Index];
+			// iswalpha depends on the C locale. Keep Chinese IDs portable across hosts.
+			if (C != TEXT('_') && !FChar::IsAlpha(C) && !(C >= 0x3400 && C <= 0x9fff) && !(Index > 0 && FChar::IsDigit(C)))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static bool Fail(FString& Error, const FString& Path, const TCHAR* Reason)
+	{
+		Error = Path + TEXT(": ") + Reason;
+		return false;
+	}
+
+	static bool ValidCost(const TMap<FName, float>& Values)
+	{
+		for (const auto& Pair : Values)
+		{
+			if (Pair.Key.IsNone() || !FMath::IsFinite(Pair.Value) || Pair.Value < 0.f) { return false; }
+		}
+		return true;
+	}
+
+	static bool ValidDestination(const FDreamSkillDefinition& Skill, FName Name, const UDreamSkillSet* Set)
+	{
+		if (Name == TEXT("End")) { return true; }
+		FString Slot, Action;
+		if (!Name.ToString().Split(TEXT("."), &Slot, &Action))
+		{
+			return Skill.FindAction(Name) != nullptr;
+		}
+		if (!IsIdentifier(Slot) || !IsIdentifier(Action) || Action.Equals(TEXT("End"), ESearchCase::IgnoreCase)) { return false; }
+		if (!Set) { return true; }
+		const FDreamSkillDefinition* Other = Set->FindSkill(FName(*Slot));
+		return Other && Other->FindAction(FName(*Action));
+	}
+
+	static bool CheckTransitions(const FDreamSkillDefinition& Skill, const FDreamSkillAction& Action, const FString& Path,
+		const UDreamSkillSet* Set, FString& Error)
+	{
+		TSet<FName> Ids;
+		for (const FDreamSkillTransition& Edge : Action.Transitions)
+		{
+			const FString EdgePath = Path + TEXT(".") + Edge.Id.ToString();
+			if (!ValidDestination(Skill, Edge.Target, Set) || (!Edge.Fallback.IsNone() && !ValidDestination(Skill, Edge.Fallback, Set)))
+			{
+				return Fail(Error, EdgePath, TEXT("Unknown target or fallback action."));
+			}
+			if (Set) { continue; }
+			if (!IsIdentifier(Edge.Id.ToString()) || Ids.Contains(Edge.Id) || Edge.Trigger.IsNone() || Edge.Priority > EDreamSkillPriority::Critical)
+			{
+				return Fail(Error, EdgePath, TEXT("Invalid or duplicate transition ID, trigger or priority."));
+			}
+			Ids.Add(Edge.Id);
+			if (!Edge.Window.IsNone() && !Action.FindWindow(Edge.Window))
+			{
+				return Fail(Error, EdgePath, TEXT("Missing window on the source action."));
+			}
+			if (Action.bInstant && (Edge.Trigger != TEXT("Completed") || Edge.Target != TEXT("End") || !Edge.Fallback.IsNone()))
+			{
+				return Fail(Error, EdgePath, TEXT("An instant action may only complete directly to End."));
+			}
+		}
+		return true;
+	}
+}
+
+const FDreamSkillWindow* FDreamSkillAction::FindWindow(FName WindowId) const
+{
+	return Windows.FindByPredicate([WindowId](const FDreamSkillWindow& Window) { return Window.Id == WindowId; });
+}
+
+const FDreamSkillAction* FDreamSkillDefinition::FindAction(FName ActionId) const
+{
+	return Actions.FindByPredicate([ActionId](const FDreamSkillAction& Action) { return Action.Id == ActionId; });
+}
+
+bool FDreamSkillDefinition::Validate(FString& Error) const
+{
+	using namespace UE::DreamSkill::Definition;
+	Error.Reset();
+	const FString Name = SkillId.ToString();
+	if (!IsIdentifier(Name) || Version <= 0) { return Fail(Error, Name, TEXT("Expected a skill ID and a positive version.")); }
+	if (CooldownMs < 0 || !ValidCost(Cost)) { return Fail(Error, Name, TEXT("Invalid cooldown or skill cost.")); }
+	if (Entry.IsNone() || !FindAction(Entry)) { return Fail(Error, Name, TEXT("Entry does not resolve to an action.")); }
+
+	TSet<FName> ActionIds;
+	for (const FDreamSkillAction& Action : Actions)
+	{
+		const FString Path = Name + TEXT(".") + Action.Id.ToString();
+		if (!IsIdentifier(Action.Id.ToString()) || Action.Id == TEXT("End") || ActionIds.Contains(Action.Id))
+		{
+			return Fail(Error, Path, TEXT("Invalid, reserved or duplicate action ID."));
+		}
+		ActionIds.Add(Action.Id);
+		if (Action.bInstant ? Action.DurationMs != 0 || !Action.Windows.IsEmpty() : Action.DurationMs <= 0)
+		{
+			return Fail(Error, Path, TEXT("Expected a positive duration in ms or an instant action with no timeline."));
+		}
+		if (!ValidCost(Action.Cost)) { return Fail(Error, Path, TEXT("Invalid action cost.")); }
+		TSet<FName> WindowIds;
+		for (const FDreamSkillWindow& Window : Action.Windows)
+		{
+			if (!IsIdentifier(Window.Id.ToString()) || WindowIds.Contains(Window.Id)
+				|| Window.StartMs < 0 || Window.EndMs <= Window.StartMs || Window.EndMs > Action.DurationMs)
+			{
+				return Fail(Error, Path + TEXT(".") + Window.Id.ToString(), TEXT("Invalid or duplicate window. Require 0 <= start < end <= duration in ms."));
+			}
+			WindowIds.Add(Window.Id);
+		}
+		if (!CheckTransitions(*this, Action, Path, nullptr, Error)) { return false; }
+	}
+	return true;
+}
+
+const FDreamSkillDefinition* UDreamSkillSet::FindSkill(FName Slot) const
+{
+	const auto* Asset = Skills.Find(Slot);
+	return Asset && IsValid(Asset->Get()) ? &(*Asset)->Definition : nullptr;
+}
+
+bool UDreamSkillSet::Validate(FString& Error) const
+{
+	using namespace UE::DreamSkill::Definition;
+	Error.Reset();
+	const FString Path = SetId.ToString();
+	if (!IsIdentifier(Path) || Version <= 0 || FrameRate <= 0 || InputBufferMs < 0 || Skills.IsEmpty())
+	{
+		return Fail(Error, Path, TEXT("Expected set ID, positive version and frame rate, nonnegative input buffer and equipped skills."));
+	}
+	for (const auto& Pair : Skills)
+	{
+		const FString Slot = Path + TEXT(".") + Pair.Key.ToString();
+		const FDreamSkillDefinition* Skill = FindSkill(Pair.Key);
+		if (!IsIdentifier(Pair.Key.ToString()) || !Skill) { return Fail(Error, Slot, TEXT("Invalid or empty skill slot.")); }
+		if (!Skill->Validate(Error)) { Error = Slot + TEXT(": ") + Error; return false; }
+		for (const FDreamSkillAction& Action : Skill->Actions)
+		{
+			if (!CheckTransitions(*Skill, Action, Slot + TEXT(".") + Action.Id.ToString(), this, Error)) { return false; }
+		}
+	}
+	return true;
+}
