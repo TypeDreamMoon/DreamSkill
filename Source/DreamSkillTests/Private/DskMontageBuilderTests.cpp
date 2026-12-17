@@ -108,7 +108,11 @@ namespace UE::DreamSkill::MontageBuilderTests
 		if (!F.Open(*this)) { return false; }
 		// All mutations below target transient fixtures only. Two trimmed repeats occupy
 		// the original length. The second section contains one occurrence of Impact.
-		auto* Sequence = DuplicateObject<UAnimSequence>(F.Idle, GetTransientPackage());
+		// Copy only the animation model. Duplicating the complete editor asset also
+		// pulls in unrelated import data while the copy is undergoing compression.
+		auto* Sequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);
+		Sequence->SetSkeleton(F.Skeleton);
+		if (!TestTrue(TEXT("Create marker fixture"), Sequence->CreateAnimation(F.Idle))) { return false; }
 		Sequence->RateScale = 1.f;
 		Sequence->AuthoredSyncMarkers.Reset();
 		const float Length = Sequence->GetPlayLength();
