@@ -192,7 +192,8 @@ namespace UE::DreamSkill::Tests::Gas
 			});
 			for (int32 Frame = 0; Frame < 9; ++Frame) { Fixture.Tick(0.1f); }
 			TestTrue(TEXT("Old expiry cannot cancel A2"), Elapsed == 1 && Host->Current().Generation == 2
-				&& Host->ActiveSlot() == TEXT("Sword") && Commits == 1 && Resources.GetAmmo() == 9.f);
+				&& Host->ActiveSlot() == TEXT("Sword") && Commits == 1 && IsActive(ASC, SwordSpec));
+			TestEqual(TEXT("A2 consumes the one available charge"), Resources.GetAmmo(), 0.f);
 			for (int32 Frame = 0; Frame < 12; ++Frame) { Fixture.Tick(0.1f); }
 			TestTrue(TEXT("Second action ends naturally once"), Elapsed == 2 && !Host->IsActiveSkill() && !Host->IsRecovering()
 				&& Starts == 1 && Finishes == 1 && !bSwordCancelled && SwordEnds == 1 && !IsActive(ASC, SwordSpec));
