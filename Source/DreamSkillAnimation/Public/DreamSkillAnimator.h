@@ -42,6 +42,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamSkillSet> Bindings;
 	TWeakObjectPtr<USkeletalMeshComponent> Target;
+	TWeakObjectPtr<UAnimInstance> ActiveInstance;
 	FDreamSkillMontagePlayer Player;
 	FDreamSkillActionHandle Playing;
 	FDreamSkillPlayback Live;

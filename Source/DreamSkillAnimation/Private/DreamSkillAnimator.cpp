@@ -104,6 +104,7 @@ bool UDreamSkillAnimator::Play(const FDreamSkillRequest& Request, const FDreamSk
 		}
 	}
 	if (!Player.Start(Anim, ASC, Ability, Request.Handle, Ready.Playback, Failure)) { return false; }
+	ActiveInstance = Anim;
 	Playing = Request.Handle;
 	Live = Ready.Playback;
 	return true;
@@ -116,13 +117,20 @@ const FDreamSkillPlayback* UDreamSkillAnimator::Playback(const FDreamSkillAction
 
 bool UDreamSkillAnimator::Sample(const FDreamSkillActionHandle& Handle, int32 FallbackMs, int32& LocalMs)
 {
-	return Playing == Handle && Player.Update(Handle, FallbackMs, LocalMs, Failure);
+	if (Playing != Handle) { return false; }
+	if (!Target.IsValid() || !ActiveInstance.IsValid() || Target->GetAnimInstance() != ActiveInstance.Get())
+	{
+		Failure = TEXT("The original animation graph is no longer attached to this mesh.");
+		return false;
+	}
+	return Player.Update(Handle, FallbackMs, LocalMs, Failure);
 }
 
 void UDreamSkillAnimator::Stop(const FDreamSkillActionHandle& Handle)
 {
 	if (Handle != Playing) { return; }
 	Player.Stop(Handle);
+	ActiveInstance.Reset();
 	Playing = {};
 	Live = {};
 }
