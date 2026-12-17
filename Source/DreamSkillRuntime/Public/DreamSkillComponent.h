@@ -82,6 +82,7 @@ private:
 	FGuid OwnerId;
 	int32 RemainingMs = 0;
 	double FractionMs = 0;
+	FDreamSkillActionHandle ElapsedHandle;
 	bool bBusy = false, bRecovering = false, bResetRequested = false;
 	TOptional<bool> DeferredEnd;
 

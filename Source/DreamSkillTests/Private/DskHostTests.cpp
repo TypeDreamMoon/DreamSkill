@@ -390,5 +390,35 @@ namespace UE::DreamSkill::Tests::Host
 			&& !F.Host->IsActiveSkill() && F.Finishes.Num() == 1 && F.Finishes[0] == Sword);
 		return !HasAnyErrors();
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskPendingExpiry, "DreamSkill.Runtime.Host.PendingAtExpiry",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskPendingExpiry::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this) || !F.World.BeginPlay()) { return false; }
+		F.Host->TimeoutMs = 500;
+		if (!TestTrue(TEXT("Initial cast"), F.Host->Request(TEXT("Sword")).Committed())) { return false; }
+		const auto Sword = F.Host->Current();
+		const auto Serial = F.Backend->Last.Sequence;
+		int32 Expiries = 0;
+		F.Host->OnElapsed.AddLambda([&](FDreamSkillActionHandle)
+		{
+			++Expiries;
+			F.Backend->bPending = true;
+			F.Host->Request(TEXT("Frost"));
+		});
+		for (int32 I = 0; I < 11; ++I) { F.World.Tick(0.1f); }
+		const auto Ticket = F.Backend->Last;
+		TestTrue(TEXT("Keep source alive at expiry without duplicate requests"), F.Host->HasPending()
+			&& F.Host->Current() == Sword && Expiries == 1 && Serial > 0 && Ticket.Sequence > Serial);
+		F.Backend->Resolve(Ticket, EResult::CommittedRunning);
+		F.World.Tick(0.1f);
+		TestTrue(TEXT("Resolve pending handoff after source duration"), F.Host->Current() == Ticket.Handle
+			&& F.Host->ActiveSlot() == TEXT("Frost") && F.Finishes.Num() == 1 && F.Backend->Aborts.IsEmpty());
+		F.Host->OnElapsed.Clear();
+		return !HasAnyErrors();
+	}
 }
 #endif

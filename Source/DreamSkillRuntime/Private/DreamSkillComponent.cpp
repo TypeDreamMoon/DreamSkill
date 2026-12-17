@@ -168,7 +168,12 @@ void UDreamSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (Next == Duration)
 	{
 		// The routing layer may synchronously take ownership here. Never stop a newer generation.
-		OnElapsed.Broadcast(Handle);
-		Stop(Handle, false);
+		if (ElapsedHandle != Handle)
+		{
+			ElapsedHandle = Handle;
+			OnElapsed.Broadcast(Handle);
+		}
+		// A pending decision still owns this handoff. Wait for its result or timeout.
+		if (!Pending) { Stop(Handle, false); }
 	}
 }
