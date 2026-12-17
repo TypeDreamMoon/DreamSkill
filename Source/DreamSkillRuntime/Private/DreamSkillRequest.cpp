@@ -1,0 +1,217 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamSkillComponent.h"
+
+FDreamSkillReply UDreamSkillComponent::Reject(FName Reason) const
+{
+	return {Active && Backend->IsLive(Current()) ? EDreamSkillResult::RejectedAlive : EDreamSkillResult::RejectedStopped, Reason};
+}
+
+FName UDreamSkillComponent::Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive) const
+{
+	if (!Backend || bResetRequested) { return TEXT("Unequipped"); }
+	if (bRecovering) { return TEXT("Recovering"); }
+	if (Pending) { return TEXT("Pending"); }
+	const auto* Publication = Equipped.Find(Slot);
+	if (!Publication) { return TEXT("UnknownSlot"); }
+	if (bPassive != (*Publication)->Acquire()->bPassive) { return TEXT("WrongActivation"); }
+	if (Foreground == Slot) { return TEXT("AlreadyRunning"); }
+
+	Attempt.Previous = Current();
+	Attempt.Candidate = MakeUnique<FDreamSkillExecution>();
+	if (!Attempt.Candidate->Begin(OwnerId, **Publication)) { return TEXT("InvalidEntry"); }
+	auto& Data = Attempt.Data;
+	Data.Handle = Attempt.Candidate->GetHandle();
+	Data.Slot = Slot;
+	Data.RequestId = FGuid::NewGuid();
+	Data.Definition = Attempt.Candidate->GetDefinition();
+	Data.Context = Context;
+	if (bPassive && !Data.Action()->bInstant) { return TEXT("UnsupportedPassiveDuration"); }
+	return NAME_None;
+}
+
+FName UDreamSkillComponent::Check(const FDreamSkillRequest& Data) const
+{
+	if (!Data.bInternal)
+	{
+		const FName Reason = Eligibility.Check(*Data.Definition, Data.Context, *Backend);
+		if (!Reason.IsNone()) { return Reason; }
+	}
+	for (const auto& Handler : Data.Action()->Handlers)
+	{
+		if (Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && !Execute) { return TEXT("MissingExecutor"); }
+	}
+	return Backend->Query(Data);
+}
+
+FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context) const
+{
+	if (bBusy) { return TEXT("Busy"); }
+	FAttempt Attempt;
+	const FName Reason = Prepare(Attempt, Slot, Context, false);
+	return Reason.IsNone() ? Check(Attempt.Data) : Reason;
+}
+
+FDreamSkillReply UDreamSkillComponent::Request(FName Slot, const FDreamSkillContext& Context)
+{
+	if (bBusy) { return Reject(TEXT("Busy")); }
+	FScope Guard(*this);
+	FAttempt Attempt;
+	const FName Reason = Prepare(Attempt, Slot, Context, false);
+	if (!Reason.IsNone()) { return Reject(Reason); }
+	return Submit(MoveTemp(Attempt));
+}
+
+FDreamSkillReply UDreamSkillComponent::Trigger(FName Slot, const FDreamSkillContext& Context, double Roll)
+{
+	if (bBusy) { return Reject(TEXT("Busy")); }
+	FScope Guard(*this);
+	FAttempt Attempt;
+	FName Reason = Prepare(Attempt, Slot, Context, true);
+	if (Reason.IsNone()) { Reason = Eligibility.Trigger(*Attempt.Data.Definition, Context, *Backend, Roll); }
+	if (!Reason.IsNone()) { return Reject(Reason); }
+	return Submit(MoveTemp(Attempt));
+}
+
+FDreamSkillReply UDreamSkillComponent::EnterAction(const FDreamSkillActionHandle& Expected, FName Action)
+{
+	if (bBusy || Pending) { return Reject(TEXT("Busy")); }
+	if (!Active || !Active->IsCurrent(Expected)) { return Reject(TEXT("StaleAction")); }
+	FScope Guard(*this);
+	if (Expected.Generation == MAX_uint32 || !Active->GetDefinition()->FindAction(Action))
+	{
+		return Reject(TEXT("UnknownAction"));
+	}
+	FAttempt Attempt;
+	Attempt.Previous = Expected;
+	auto& Data = Attempt.Data;
+	Data.Definition = Active->GetDefinition();
+	Data.RequestId = FGuid::NewGuid();
+	Data.Handle = Expected;
+	++Data.Handle.Generation;
+	Data.Handle.ActionId = Action;
+	Data.bInternal = true;
+	Data.Slot = Foreground;
+	return Submit(MoveTemp(Attempt));
+}
+
+FDreamSkillReply UDreamSkillComponent::Submit(FAttempt&& Attempt)
+{
+	const FName Reason = Check(Attempt.Data);
+	FDreamSkillReply Reply = Reason.IsNone() && !bResetRequested ? Backend->Request(Attempt.Data) : Reject(Reason);
+	if (Reply.Result == EDreamSkillResult::Pending)
+	{
+		RemainingMs = FMath::Max(1, TimeoutMs);
+		Pending.Emplace(MoveTemp(Attempt));
+		return Reply;
+	}
+	return Resolve(MoveTemp(Attempt), Reply);
+}
+
+FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillReply Reply)
+{
+	using E = EDreamSkillResult;
+	const auto& Data = Attempt.Data;
+	const auto& Handle = Data.Handle;
+	const bool bRunning = Reply.Result == E::CommittedRunning;
+	const bool bPassive = Data.Definition->bPassive;
+	const bool bLost = Active && (DeferredEnd.IsSet() || !Backend->IsLive(Current()));
+	if (!Reply.Committed() && Reply.Result != E::Faulted)
+	{
+		if (bLost) { Close(true, false); }
+		Reply = Reject(Reply.Reason);
+	}
+	else if (!Reply.Committed() || bResetRequested || bRunning == Data.Action()->bInstant ||
+		(bRunning && !Backend->IsLive(Handle)) || (Data.bInternal && (!Active || DeferredEnd.IsSet())))
+	{
+		// A committed fault cannot be retried as a free rejection.
+		if (Backend->IsLive(Handle)) { Backend->Stop(Handle, true); }
+		if (!bPassive)
+		{
+			Close(true, true);
+			bRecovering = true;
+		}
+		Reply = {E::Faulted, Reply.Reason.IsNone() ? FName(TEXT("CommitLost")) : Reply.Reason};
+	}
+	else
+	{
+		if (Data.bInternal)
+		{
+			// Only the backend's generation changed during commit. Keep the original pinned definition.
+			Active->EnterAction(Attempt.Previous, Handle.ActionId);
+		}
+		else if (!bPassive)
+		{
+			auto Previous = MoveTemp(Active);
+			DeferredEnd.Reset();
+			Active = MoveTemp(Attempt.Candidate);
+			Foreground = Data.Slot;
+			if (Previous)
+			{
+				Previous->Finish(Attempt.Previous);
+				if (!bLost) { Backend->Stop(Attempt.Previous, true); }
+				OnFinished.Broadcast(Attempt.Previous);
+			}
+		}
+		if (!bPassive) { FractionMs = 0; }
+		if (!Data.bInternal) { OnStarted.Broadcast(Handle); }
+		OnActionEntered.Broadcast(Handle);
+		for (const auto& Handler : Data.Action()->Handlers)
+		{
+			if (Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && (!Execute || !Execute(Data, Handler.Calls)))
+			{
+				Reply = {E::Faulted, TEXT("ExecutionFailed")};
+				break;
+			}
+		}
+		if (bPassive)
+		{
+			Attempt.Candidate->Finish(Handle);
+			OnFinished.Broadcast(Handle);
+		}
+		else if (!bRunning || Reply.Result == E::Faulted)
+		{
+			Close(Reply.Result == E::Faulted, bRunning);
+		}
+	}
+	OnDecision.Broadcast(Data.RequestId, Handle, Reply);
+	return Reply;
+}
+
+void UDreamSkillComponent::Receive(FGuid Id, FDreamSkillActionHandle Handle, FDreamSkillReply Reply)
+{
+	if (!Backend || Reply.Result == EDreamSkillResult::Pending) { return; }
+	if (!Pending || Pending->Data.RequestId != Id || Pending->Data.Handle != Handle)
+	{
+		// Do not cancel a duplicate delivery for the current execution or another host.
+		if (Reply.Result == EDreamSkillResult::CommittedRunning && Handle.Owner == OwnerId
+			&& Handle != Current() && (!Pending || Pending->Data.Handle != Handle) && Backend->IsLive(Handle))
+		{
+			Backend->Stop(Handle, true);
+		}
+		return;
+	}
+	if (bBusy) { return; }
+	FScope Guard(*this);
+	FAttempt Attempt = MoveTemp(Pending.GetValue());
+	Pending.Reset();
+	Resolve(MoveTemp(Attempt), Reply);
+}
+
+void UDreamSkillComponent::AbortPending()
+{
+	if (!Pending) { return; }
+	const auto Id = Pending->Data.RequestId;
+	const auto Handle = Pending->Data.Handle;
+	Pending.Reset();
+	Backend->Abort(Id);
+	OnDecision.Broadcast(Id, Handle, Reject(TEXT("Aborted")));
+}
+
+void UDreamSkillComponent::AdvancePending(int32 DeltaMs)
+{
+	if (!Pending || bBusy || DeltaMs <= 0) { return; }
+	FScope Guard(*this);
+	RemainingMs -= DeltaMs;
+	if (RemainingMs <= 0) { AbortPending(); }
+}
