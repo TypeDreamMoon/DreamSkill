@@ -3,6 +3,8 @@
 #include "DskSetCommand.h"
 
 #include "DskPublish.h"
+#include "DskTreeCompiler.h"
+#include "StateTree.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
@@ -21,7 +23,7 @@ namespace UE::DreamSkill::Compiler::Command
 			if (!bValue) { Key = Switch; }
 			Key.ToLowerInline();
 			FString* Path = Key == TEXT("file") ? &File : Key == TEXT("root") ? &Root : Key == TEXT("set") ? &Set
-				: Key == TEXT("out") ? &Out : Key == TEXT("inspect") ? &Inspect : nullptr;
+				: Key == TEXT("out") ? &Out : Key == TEXT("inspect") ? &Inspect : Key == TEXT("buildtree") ? &BuildTree : nullptr;
 			if (Path)
 			{
 				Value = Value.TrimQuotes();
@@ -37,6 +39,11 @@ namespace UE::DreamSkill::Compiler::Command
 				*Flag = true;
 			}
 			// Additional engine switches such as -unattended and -NullRHI are independent.
+		}
+		if (!BuildTree.IsEmpty())
+		{
+			return !bBuild && !bCheck && !bRoutes && Set.IsEmpty() && File.IsEmpty() && Root.IsEmpty()
+				&& Inspect.IsEmpty() && !Out.IsEmpty();
 		}
 		if (!Inspect.IsEmpty())
 		{
@@ -173,7 +180,7 @@ namespace UE::DreamSkill::Compiler::Command
 		return Report.End(Mode, Asset, Asset.Version, Keys.Num());
 	}
 
-	static int32 Inspect(const FString& Path)
+	static int32 Inspect(const FString& Path, const FOptions& Options)
 	{
 		const FString PackageName = FPackageName::ObjectPathToPackageName(Path);
 		const FString Name = FPackageName::GetShortName(PackageName);
@@ -190,12 +197,24 @@ namespace UE::DreamSkill::Compiler::Command
 			UE_LOG(LogDreamSkillSet, Error, TEXT("Could not load the expected DreamSkill set from %s"), *PackageName);
 			return 1;
 		}
-		return ReportAsset(TEXT("Inspected"), *Asset);
+		const int32 Status = ReportAsset(TEXT("Inspected"), *Asset);
+		if (Status || Options.BuildTree.IsEmpty()) { return Status; }
+
+		UStateTree* Tree = nullptr;
+		TArray<FIssue> Issues;
+		if (!BuildSkillTree(*Asset, Options.Out, !Options.bNoSave, Tree, Issues) || !IsValid(Tree))
+		{
+			return ReportIssues(Issues);
+		}
+		UE_LOG(LogDreamSkillSet, Display, TEXT("%s StateTree=%s Set=%s Routes=%d Fingerprint=%s"),
+			Options.bNoSave ? TEXT("Preview") : TEXT("Built"), *Tree->GetPathName(), *Name, Asset->Routes.Num(), *Asset->Fingerprint);
+		return 0;
 	}
 
 	int32 RunSet(const FOptions& Options)
 	{
-		if (!Options.Inspect.IsEmpty()) { return Inspect(Options.Inspect); }
+		if (!Options.BuildTree.IsEmpty()) { return Inspect(Options.BuildTree, Options); }
+		if (!Options.Inspect.IsEmpty()) { return Inspect(Options.Inspect, Options); }
 		FCompiledSet Data;
 		TArray<FIssue> Issues;
 		if (!CompileSet(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Options.Set), Data, Issues))

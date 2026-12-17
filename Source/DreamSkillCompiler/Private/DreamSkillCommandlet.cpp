@@ -21,10 +21,10 @@ int32 UDreamSkillCommandlet::Main(const FString& Params)
 	UE::DreamSkill::Compiler::Command::FOptions Options;
 	if (!Options.Read(Switches))
 	{
-		UE_LOG(LogDreamSkillCheck, Error, TEXT("Choose one mode: -Check -File=<source> | -Check -Root=<directory> [-Routes] | -Check -Set=<file.dsks> | -Build -Set=<file.dsks> -Out=/Game/Folder [-NoSave] | -Inspect=/Game/Folder/SetId"));
+		UE_LOG(LogDreamSkillCheck, Error, TEXT("Choose one mode: -Check -File=<source> | -Check -Root=<directory> [-Routes] | -Check -Set=<file.dsks> | -Build -Set=<file.dsks> -Out=/Game/Folder [-NoSave] | -Inspect=/Game/Folder/SetId | -BuildTree=/Game/Folder/SetId -Out=/Game/Trees [-NoSave]"));
 		return 2;
 	}
-	if (!Options.Set.IsEmpty() || !Options.Inspect.IsEmpty())
+	if (!Options.Set.IsEmpty() || !Options.Inspect.IsEmpty() || !Options.BuildTree.IsEmpty())
 	{
 		return UE::DreamSkill::Compiler::Command::RunSet(Options);
 	}

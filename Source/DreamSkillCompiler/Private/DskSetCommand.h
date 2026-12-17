@@ -8,7 +8,7 @@ namespace UE::DreamSkill::Compiler::Command
 {
 	struct FOptions
 	{
-		FString File, Root, Set, Out, Inspect;
+		FString File, Root, Set, Out, Inspect, BuildTree;
 		bool bBuild = false;
 		bool bNoSave = false;
 		bool bRoutes = false;
