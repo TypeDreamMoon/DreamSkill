@@ -200,13 +200,30 @@ namespace UE::DreamSkill::Compiler
 					Existing = LoadPackage(nullptr, *PackageName, LOAD_NoWarn | LOAD_Quiet);
 				}
 				UStateTree* Previous = Existing ? FindObject<UStateTree>(Existing, *Name) : nullptr;
-				if (!bFile || !Previous || Existing->IsDirty() || !Usable(*Previous, Set)
-					|| !Existing->GetMetaData().GetValue(Previous, OriginKey).Equals(Origin, ESearchCase::CaseSensitive)
-					|| Existing->GetMetaData().GetValue(Previous, HashKey) != LexToString(Previous->LastCompiledEditorDataHash)
-					|| !Existing->GetMetaData().GetValue(Previous, Dst::DstSourceMetadataKey).Equals(Text, ESearchCase::CaseSensitive))
+				auto Conflict = [&](const TCHAR* Reason)
 				{
-					return Reject(TEXT("DSK7206"), TEXT("Refusing to overwrite the existing or modified tree at ") + ObjectPath);
+					return Reject(TEXT("DSK7206"), FString::Printf(TEXT("Refusing to overwrite %s (%s)."), *ObjectPath, Reason));
+				};
+				if (!bFile || !Previous) { return Conflict(TEXT("foreign or missing package")); }
+				if (!Usable(*Previous, Set)) { return Conflict(TEXT("runtime fingerprint mismatch")); }
+				auto& Meta = Existing->GetMetaData();
+				// The first route packages used the project-relative set path directly.
+				// Reuse those only under the same text, editor hash and fingerprint checks.
+				const FString& Recorded = Meta.GetValue(Previous, OriginKey);
+				if (!Recorded.Equals(Origin, ESearchCase::CaseSensitive) &&
+					(Set.SourceFile.IsEmpty() || !Recorded.Equals(Set.SourceFile, ESearchCase::CaseSensitive)))
+				{
+					return Conflict(TEXT("different source"));
 				}
+				if (!Meta.GetValue(Previous, Dst::DstSourceMetadataKey).Equals(Text, ESearchCase::CaseSensitive))
+				{
+					return Conflict(TEXT("generated route text changed"));
+				}
+				if (Meta.GetValue(Previous, HashKey) != LexToString(Previous->LastCompiledEditorDataHash))
+				{
+					return Conflict(TEXT("compiled editor data changed"));
+				}
+				if (Existing->IsDirty()) { return Conflict(TEXT("unsaved edits")); }
 				Out = Previous;
 				return true;
 			}
