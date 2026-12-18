@@ -1,0 +1,7 @@
+SkillSet Starfall
+{
+    Backend = GAS
+    Skills {
+        Ultimate = StarfallCast
+    }
+}

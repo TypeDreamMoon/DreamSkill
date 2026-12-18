@@ -1,0 +1,50 @@
+Skill StarfallCast
+{
+    Name = "星海终焉"
+    Ability = GA_DreamSkill
+    Entry = Cast
+    Cost { Energy = 100 }
+    Cooldown = 18s
+
+    Hit Pulse {
+        Shape = Sphere
+        Origin = Self
+        Radius = 1200cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = GE_StarfallDamage
+        Power = 40
+    }
+
+    Action Cast {
+        Duration = 3600ms
+        Stage = "Starfall.dstage"
+        StageClock = Action
+        Roles { Hero = Self }
+        Markers {
+            EnterStage = 350ms
+            Charge = 1200ms
+            Release = 2600ms
+            Return = 2750ms
+            Impact = 2800ms
+            Recover = 3400ms
+        }
+        View {
+            Mode = Override
+            Enter = @EnterStage
+            Return = @Return
+            Recover = @Recover
+            Exposure = -1.5
+            Fade = 100ms
+            HideHUD = true
+            BlockMove = true
+            BlockLook = true
+        }
+        // 仅在战场的命中时刻查询目标。跳过镜头也保留这次判定。
+        Timeline {
+            hit
+                @Impact detect Pulse
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

@@ -1,0 +1,17 @@
+stage Starfall
+  duration 3.6s
+  shots
+    Windup local (-340, 510, 160) rot (-6, -57, 0) of Hero fov 54
+    Ascent local (220, 360, 148) rot (-3, -121, 2) of Hero fov 48
+    Charge local (-30, 335, 167) rot (-4, -85, 0) of Hero fov 40
+    Release local (-340, 480, 70) rot (4, -55, -3) of Hero fov 58
+    Battlefield local (300, 520, 235) rot (-12, -120, 0) of Hero fov 58
+  camera
+    0s cut -> Windup hard
+    0.35s cut -> Ascent hard
+    0.48s push 24cm over 0.55s
+    1.2s cut -> Charge hard
+    1.5s push 12cm over 0.88s
+    2.6s cut -> Release hard
+    2.75s cut -> Battlefield hard
+    3.2s blend back 0.2s
