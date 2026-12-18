@@ -213,6 +213,9 @@ namespace UE::DreamSkill::Editor
 					[this] { OpenPaired(); }, TEXT("在同一视口检查两套骨架、接触与同步"), FStyleColors::AccentBlue)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Tool("Icons.Play", TEXT("星海终焉示例"),
 					[this] { OpenStarfall(); }, TEXT("比较局部曝光、原场景、短版和关闭演出"), FStyleColors::AccentBlue)]]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 10, 0, 0)
+			[Studio::Tool("Icons.Play", TEXT("摄影机轨迹示例    ·    环绕 / 推轨 / Sequencer"), [this] { OpenCameraRig(); },
+				TEXT("在自由视口编辑镜头，画中画同步预览"), FStyleColors::AccentBlue)]
 		];
 	}
 

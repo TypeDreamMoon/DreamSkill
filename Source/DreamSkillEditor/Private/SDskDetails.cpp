@@ -218,6 +218,11 @@ namespace UE::DreamSkill::Editor
 			Field(TEXT("源位置"), Studio::Label(FString::Printf(TEXT("%s   ·   %d"), *Site->File, Site->Site.Line), FStyleColors::AccentBlue, 9));
 			return;
 		}
+		if (Action->CameraRig.bEnabled)
+		{
+			Details->AddSlot().Padding(0, 3)[Studio::Tool("Icons.Edit", TEXT("编辑摄影机轨迹与曲线"),
+				[this] { FocusPane(EPane::Preview); FocusPane(EPane::Rig); }, {}, FStyleColors::AccentBlue)];
+		}
 		if (Action->Pair.bEnabled)
 		{
 			Details->AddSlot()[Paired->Inspector([this] { FocusPane(EPane::Pair); })];

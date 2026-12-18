@@ -6,6 +6,7 @@
 #include "DskClipBatch.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
+#include "UObject/StrongObjectPtr.h"
 
 struct FAssetData;
 class SBox;
@@ -26,6 +27,8 @@ namespace UE::DreamSkill::Editor
 	class SDskReplay;
 	class SDskRoles;
 	class SDskPair;
+	class SDskRigPanel;
+	namespace Tests { class FRigWorkflow; }
 	namespace Tests { class FPairWorkspace; class FStarfallPreview; }
 
 	class SDskWorkspace final : public SCompoundWidget
@@ -47,6 +50,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FRoleDiagnostics;
 		friend class Tests::FPairWorkspace;
 		friend class Tests::FStarfallPreview;
+		friend class Tests::FRigWorkflow;
 #endif
 
 	private:
@@ -54,7 +58,7 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Count };
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -88,6 +92,13 @@ namespace UE::DreamSkill::Editor
 		bool OpenMinimal();
 		bool OpenPaired();
 		bool OpenStarfall();
+		bool OpenCameraRig();
+		TSharedRef<SWidget> RigPane();
+		void JumpToRigKey(FName Id, int32 TimeMs);
+		bool RigPending() const;
+		bool ExportRig(const FString& Folder, bool bBake);
+		bool ImportRig();
+		void OpenRigSequence();
 		void OpenDuel();
 		void NewSkill(bool Append);
 		void Visit(FName State);
@@ -132,6 +143,9 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<SDskReplay> Replay;
 		TSharedPtr<SDskRoles> Roles;
 		TSharedPtr<SDskPair> Paired;
+		TSharedPtr<SDskRigPanel> Rig;
+		TStrongObjectPtr<UObject> RigSequence;
+		FString RigReport;
 		FName Selected;
 		FClipClipboard Clipboard;
 		FGuid Clip;

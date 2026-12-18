@@ -36,7 +36,9 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::Visit(FName State)
 	{
-		FocusPane(EPane::Details);
+		if (Selected != State && RigPending()) { FocusPane(EPane::Rig); Status = TEXT("请先应用或还原摄影机关键帧。"); return; }
+		const auto* Shot = Document->FindAction(State);
+		FocusPane(Shot && Shot->CameraRig.bEnabled ? EPane::Rig : EPane::Details);
 		if (ViewMode == EView::Source) { FocusPane(EPane::Preview); }
 		Select(State, 0);
 	}

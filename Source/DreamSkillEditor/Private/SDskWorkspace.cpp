@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskWorkspace.h"
+#include "SDskRigPanel.h"
 #include "DskSlate.h"
 #include "DskLaneEdit.h"
 #include "SDskGraph.h"
@@ -126,8 +127,8 @@ namespace UE::DreamSkill::Editor
 
 	bool SDskWorkspace::ConfirmDiscard() const
 	{
-		return (!Document->Dirty() && !PendingProperties()) || FMessageDialog::Open(EAppMsgType::YesNo,
-			INVTEXT("放弃整个工作区中未保存的源码和未应用的技能属性？")) == EAppReturnType::Yes;
+		return (!Document->Dirty() && !PendingProperties() && !RigPending()) || FMessageDialog::Open(EAppMsgType::YesNo,
+			INVTEXT("放弃未保存的源码和未应用的技能、摄影机属性？")) == EAppReturnType::Yes;
 	}
 
 	void SDskWorkspace::Browse()
@@ -149,6 +150,9 @@ namespace UE::DreamSkill::Editor
 		bSkillSheet = false;
 		Preview->ClearBindings();
 		Paired->ClearBindings();
+		Rig->ResetDocument();
+		RigSequence.Reset();
+		RigReport.Reset();
 		Selected = NAME_None;
 		PositionMs = 0;
 		Expanded.Reset();
@@ -167,6 +171,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::Save()
 	{
+		if (RigPending()) { FocusPane(EPane::Rig); Status = TEXT("保存前请应用或还原摄影机关键帧。"); return; }
 		if (bSkillSheet && PendingProperties()) { Status = TEXT("请先应用技能属性，或重载后再保存。"); return; }
 		if (Document->Current().IsEmpty()) { return; }
 		if (!Document->Dirty(Document->Current())) { Status = TEXT("Current file unchanged."); return; }
@@ -176,6 +181,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::SaveAll()
 	{
+		if (RigPending()) { FocusPane(EPane::Rig); Status = TEXT("保存前请应用或还原摄影机关键帧。"); return; }
 		if (PendingProperties()) { InspectSkill(true); Status = TEXT("请先应用或重载技能属性。"); return; }
 		if (!Document->Dirty()) { Status = TEXT("所有文件都已保存。"); return; }
 		FString Result;
@@ -200,7 +206,7 @@ namespace UE::DreamSkill::Editor
 		if (Key == EKeys::S && Event.IsShiftDown()) { SaveAll(); }
 		else if (Key == EKeys::S) { Save(); }
 		else if (Key == EKeys::O) { Browse(); }
-		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !SourceFilter->HasFocusedDescendants() && !Details->HasFocusedDescendants() && !PropertyScroll->HasFocusedDescendants() && !Graph->HasFocusedDescendants())
+		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !SourceFilter->HasFocusedDescendants() && !Details->HasFocusedDescendants() && !PropertyScroll->HasFocusedDescendants() && !Graph->HasFocusedDescendants() && !RigPending())
 		{
 			if (Document->Undo(Key == EKeys::Y || Event.IsShiftDown())) { Refresh(); }
 		}

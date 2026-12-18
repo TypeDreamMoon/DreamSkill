@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskWorkspace.h"
+#include "SDskRigPanel.h"
 #include "DskSlate.h"
 #include "SDskPreview.h"
 #include "SDskRoles.h"
@@ -121,6 +122,7 @@ namespace UE::DreamSkill::Editor
 		Timeline->Seek(PositionMs);
 		Preview->Sample(PositionMs);
 		Paired->Sample(PositionMs);
+		Rig->Sample(PositionMs);
 	}
 
 	void SDskWorkspace::TogglePlay()
@@ -190,6 +192,7 @@ namespace UE::DreamSkill::Editor
 		Roles->Configure(Document->Set(), Document->FindAction(State), State);
 		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers(), Document->Set().Channels);
 		Paired->Configure(Document->FindAction(State));
+		Rig->Configure(Document, State);
 		BuildLibrary();
 		BuildDetails();
 		Seek(AtMs);

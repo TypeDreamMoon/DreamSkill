@@ -35,7 +35,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Duel", TEXT("对战"), "Duel" },
 			{ "DreamSkill.Timeline", TEXT("时间轴"), "Timeline" },
 			{ "DreamSkill.Roles", TEXT("角色与时钟"), "Action" },
-			{ "DreamSkill.Pair", TEXT("双人交互"), "Duel" }
+			{ "DreamSkill.Pair", TEXT("双人交互"), "Duel" },
+			{ "DreamSkill.Rig", TEXT("镜头"), "Preview" }
 		};
 	}
 
@@ -73,6 +74,7 @@ namespace UE::DreamSkill::Editor
 			if (!Preview->Arena->bEnabled) { Preview->UpdatePartners(1, true); }
 		};
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
+		PaneContent[int32(EPane::Rig)] = RigPane();
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
 		Paired->OnJump = [this](int32 Time) { bPlaying = false; Seek(Time); };
 		Paired->OnMessage = [this](FString Text) { Status = MoveTemp(Text); };
@@ -130,7 +132,7 @@ namespace UE::DreamSkill::Editor
 				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.815f)
 					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
 						->Split(Stack(0.60f, { EPane::Preview, EPane::Pair, EPane::Graph, EPane::Source, EPane::Roles }))
-						->Split(Stack(0.40f, { EPane::Details, EPane::Replay, EPane::Bindings, EPane::Duel })))
+						->Split(Stack(0.40f, { EPane::Details, EPane::Rig, EPane::Replay, EPane::Bindings, EPane::Duel })))
 					->Split(Stack(0.44f, { EPane::Timeline }))));
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
 		if (Layout != Default)
@@ -143,6 +145,8 @@ namespace UE::DreamSkill::Editor
 				FTabManager::FTab(FTabId("DreamSkill.Duel"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Source"), ELayoutExtensionPosition::After,
 				FTabManager::FTab(FTabId("DreamSkill.Roles"), ETabState::OpenedTab));
+			Extender.ExtendLayout(FTabId("DreamSkill.Details"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId("DreamSkill.Rig"), ETabState::OpenedTab));
 			Layout->ProcessExtensions(Extender);
 		}
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
@@ -188,6 +192,8 @@ namespace UE::DreamSkill::Editor
 				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
 		}
 		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("摄影机轨迹示例"), INVTEXT("编辑环绕与推轨镜头，在画中画查看最终机位"), Icons::Get("Preview"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenCameraRig(); })));
 		Menu.AddMenuEntry(INVTEXT("星海终焉示例"), INVTEXT("对照观看者策略与本地镜头回场"), Icons::Get("Preview"),
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenStarfall(); })));
 		Menu.AddMenuEntry(INVTEXT("双人交互示例"), INVTEXT("检查月影、追击与救援的接触姿态和同步标记"), Icons::Get("Duel"),
