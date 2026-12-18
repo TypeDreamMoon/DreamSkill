@@ -21,6 +21,7 @@ class DREAMSKILLRUNTIME_API UDreamSkillPresentationDriver : public UActorCompone
 {
 	GENERATED_BODY()
 public:
+	virtual void OnRevision(const UDreamSkillSet& Set) {}
 	virtual void BeginAction(const FDreamSkillRequest& Request) {}
 	virtual void Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs) {}
 	virtual void Notify(const FDreamSkillNotice& Notice) {}

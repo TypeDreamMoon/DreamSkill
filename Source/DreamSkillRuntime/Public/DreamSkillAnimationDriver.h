@@ -17,6 +17,7 @@ class DREAMSKILLRUNTIME_API UDreamSkillAnimationDriver : public UObject
 {
 	GENERATED_BODY()
 public:
+	virtual void OnRevision(const UDreamSkillSet& Set) {}
 	/** Validate without playing. NAME_None indicates success, null output indicates a clock-only action. */
 	virtual FName Prepare(const FDreamSkillRequest& Request, TSharedPtr<FDreamSkillPreparedAnimation>& Out) { return TEXT("Unavailable"); }
 	virtual bool Play(const FDreamSkillRequest& Request, const FDreamSkillPreparedAnimation& Prepared, UDreamSkillBackend& Backend) { return false; }

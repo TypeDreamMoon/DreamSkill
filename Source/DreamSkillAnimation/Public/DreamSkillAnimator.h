@@ -33,6 +33,7 @@ public:
 	/** Snapshot captured at commit. A live animation set change does not retarget this binding. */
 	const FDreamSkillPlayback* Playback(const FDreamSkillActionHandle& Handle) const;
 
+	virtual void OnRevision(const UDreamSkillSet& Set) override;
 	virtual FName Prepare(const FDreamSkillRequest& Request, TSharedPtr<FDreamSkillPreparedAnimation>& Out) override;
 	virtual bool Play(const FDreamSkillRequest& Request, const FDreamSkillPreparedAnimation& Prepared, UDreamSkillBackend& Backend) override;
 	virtual bool Sample(const FDreamSkillActionHandle& Handle, int32 FallbackMs, int32& LocalMs) override;

@@ -21,10 +21,16 @@ bool UDreamSkillPresentationComponent::Bind(UDreamSkillComponent* Host, const UD
 	if (!IsValid(Host) || !IsValid(Set) || (Bound.IsValid() && Bound.Get() != Host)
 		|| !Host->BindPresentation(this, *Set)) { return false; }
 	Bound = Host;
-	Stages = Set->Stages;
-	DefaultRoles = Set->Roles;
+	OnRevision(*Set);
 	Missing = 0;
 	return true;
+}
+
+void UDreamSkillPresentationComponent::OnRevision(const UDreamSkillSet& Set)
+{
+	// Already started directors retain their original playback and restore handles.
+	Stages = Set.Stages;
+	DefaultRoles = Set.Roles;
 }
 
 void UDreamSkillPresentationComponent::ResolveRoles(const FDreamSkillAction& Action)

@@ -41,6 +41,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FDispatch, const FDreamSkillFeedback&);
 	FDispatch OnCue;
 
+	virtual void OnRevision(const UDreamSkillSet& Set) override;
 	virtual void BeginAction(const FDreamSkillRequest& Request) override;
 	virtual void Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs) override;
 	virtual void Notify(const FDreamSkillNotice& Notice) override;

@@ -32,12 +32,18 @@ bool UDreamSkillAnimator::Bind(UDreamSkillComponent* Host, const UDreamSkillSet*
 	}
 	Target = Mesh;
 	// Retain the channel contract independently of later publications of the editable set.
+	OnRevision(*Set);
+	return true;
+}
+
+void UDreamSkillAnimator::OnRevision(const UDreamSkillSet& Revision)
+{
+	const auto* Set = &Revision;
 	Bindings = NewObject<UDreamSkillSet>(this);
 	Bindings->Channels = Set->Channels;
 	Bindings->ChannelSettings = Set->ChannelSettings;
 	Bindings->AnimBlueprint = Set->AnimBlueprint;
 	Bindings->AnimSet = Set->AnimSet;
-	return true;
 }
 
 FName UDreamSkillAnimator::Prepare(const FDreamSkillRequest& Request, TSharedPtr<FDreamSkillPreparedAnimation>& Out)
