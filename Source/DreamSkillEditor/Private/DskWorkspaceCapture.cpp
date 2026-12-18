@@ -9,12 +9,14 @@
 #include "SDskTimeline.h"
 #include "SDskGraph.h"
 #include "SDskRoles.h"
+#include "SDskPair.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
 #include "Widgets/SWindow.h"
 
 namespace UE::DreamSkill::Editor
@@ -32,7 +34,18 @@ namespace UE::DreamSkill::Editor
 				bDuel = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillDuel"));
 				bAuthor = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCombo"));
 				bRoles = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"));
-				if (bRoles)
+				bPaired = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired"));
+				if (bPaired)
+				{
+					Panel = SNew(SDskWorkspace);
+					if (!Test->TestTrue(TEXT("Open actual paired mannequin scene"), Panel->OpenPaired()))
+					{
+						Test->AddError(Panel->Status + TEXT(" ") + Panel->Paired->Issue);
+						for (const auto& Issue : Panel->Document->Diagnostics()) { Test->AddError(Issue.Diagnostic.Message); }
+						return true;
+					}
+				}
+				else if (bRoles)
 				{
 					Panel = SNew(SDskWorkspace);
 					if (!Test->TestTrue(TEXT("Open Minimal role declarations"), Panel->OpenMinimal()))
@@ -126,14 +139,35 @@ namespace UE::DreamSkill::Editor
 					Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
 					if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
 				}
+				if (bPaired && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPairFrames")))
+				{
+					FrameFolder = FPaths::ProjectSavedDir() / (TEXT("DreamSkillPair-") + FGuid::NewGuid().ToString());
+					if (!IFileManager::Get().MakeDirectory(*FrameFolder, true)) { Test->AddError(TEXT("Cannot create capture directory.")); return true; }
+					Test->AddInfo(TEXT("Pair frames 50 fps: ") + FrameFolder);
+					Panel->Paired->bGuides = false;
+					Panel->Seek(0);
+				}
 				Window = SNew(SWindow).Title(INVTEXT("DreamSkill Workspace")).ClientSize((bWelcome || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCompact"))) ? FVector2D(1004, 570) : FVector2D(1600, 960))
 					.SizingRule(ESizingRule::FixedSize).SupportsMaximize(false).SupportsMinimize(false)[Panel.ToSharedRef()];
 				FSlateApplication::Get().AddWindow(Window.ToSharedRef());
 				Started = FPlatformTime::Seconds();
 				return false;
 			}
-			if (FPlatformTime::Seconds() - Started < (Pass == 0 ? 4.0 : 0.75)) { return false; }
-			if (bRoles)
+			if (Settle > 0) { --Settle; return false; }
+			if ((FrameFolder.IsEmpty() || SampleIndex == 0) && FPlatformTime::Seconds() - Started < (Pass == 0 ? 4.0 : 0.75)) { return false; }
+			if (bPaired)
+			{
+				const auto& View = *Panel->Paired;
+				Test->TestTrue(TEXT("Two live preview skeletons at the selected pair marker"),
+					Panel->ViewMode == SDskWorkspace::EView::Pair && View.HasBodies() && View.GetCachedGeometry().GetLocalSize().X > 0
+					&& Panel->Timeline->PairSpec.bEnabled && View.PositionMs == Panel->PositionMs && !Panel->Document->Dirty());
+				if (FrameFolder.IsEmpty() || Panel->PositionMs == View.Current.Markers.FindRef(TEXT("Commit")))
+				{
+					Test->AddInfo(FString::Printf(TEXT("Paired preview %s at %d ms   %s   %s"), *Panel->Selected.ToString(),
+					Panel->PositionMs, *View.Measurement(), *View.Issue));
+				}
+			}
+			else if (bRoles)
 			{
 				const auto& Inspector = *Panel->Roles;
 				Test->TestTrue(TEXT("Visible role tab has three declarations and no simulated clock"),
@@ -158,9 +192,29 @@ namespace UE::DreamSkill::Editor
 				for (auto& Pixel : Pixels) { Pixel.A = 255; }
 				TArray64<uint8> Bytes;
 				FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Bytes);
-				const FString File = FPaths::ProjectSavedDir() / TEXT("DreamSkillWorkspace-") + FGuid::NewGuid().ToString() + TEXT(".png");
+				const FString File = FrameFolder.IsEmpty()
+					? FPaths::ProjectSavedDir() / TEXT("DreamSkillWorkspace-") + FGuid::NewGuid().ToString() + TEXT(".png")
+					: FrameFolder / FString::Printf(TEXT("%d-%04d.png"), Pass, SampleIndex);
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
-				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
+				if (FrameFolder.IsEmpty()) { Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File)); }
+			}
+			if (bPaired)
+			{
+				if (!FrameFolder.IsEmpty() && (++SampleIndex * 20 < Panel->Paired->Current.DurationMs))
+				{
+					Panel->Seek(SampleIndex * 20);
+					Settle = 2;
+					return false;
+				}
+				SampleIndex = 0;
+				if (Pass >= 2) { Window->RequestDestroyWindow(); return true; }
+				++Pass;
+				const FName State = Pass == 1 ? TEXT("Chase.PairUp") : TEXT("Rescue.PairUp");
+				const auto* Action = Panel->Document->FindAction(State);
+				if (!Action) { Test->AddError(TEXT("Missing pair action ") + State.ToString()); Window->RequestDestroyWindow(); return true; }
+				Panel->Select(State, FrameFolder.IsEmpty() ? Action->Markers.FindRef(TEXT("Commit")) : 0);
+				Started = FPlatformTime::Seconds();
+				return false;
 			}
 			if (bRoles) { Window->RequestDestroyWindow(); return true; }
 			if (bAuthor && Pass < 3)
@@ -379,7 +433,9 @@ namespace UE::DreamSkill::Editor
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
-		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false, bRoles = false;
+		FString FrameFolder;
+		int32 SampleIndex = 0, Settle = 0;
+		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false, bRoles = false, bPaired = false;
 		int32 Pass = 0;
 		double Started = 0;
 	};
@@ -388,7 +444,8 @@ namespace UE::DreamSkill::Editor
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FSkillWorkspaceShot::RunTest(const FString& Parameters)
 	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles")))
+		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"))
+			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired")))
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWorkspaceCapture(this));
 		}
