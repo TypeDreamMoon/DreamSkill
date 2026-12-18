@@ -31,6 +31,20 @@ bool UDreamSkillPresentationComponent::Bind(UDreamSkillComponent* Host, const UD
 void UDreamSkillPresentationComponent::OnRevision(const UDreamSkillSet& Set)
 {
 	// Already started directors retain their original playback and restore handles.
+	ClearPrewarms();
+	SpaceActions.Reset();
+	for (const auto& Slot : Set.Skills)
+	{
+		if (!IsValid(Slot.Value.Get())) { continue; }
+		for (const auto& Action : Slot.Value->Definition.Actions)
+		{
+			if (Action.Space.bEnabled)
+			{
+				const FName Key(*(Slot.Key.ToString() + TEXT(".") + Action.Id.ToString()));
+				SpaceActions.Add(Key, MakeShared<FDreamSkillAction>(Action));
+			}
+		}
+	}
 	Stages = Set.Stages;
 	DefaultRoles = Set.Roles;
 }
@@ -107,7 +121,8 @@ bool UDreamSkillPresentationComponent::Locate(FName Role, FDreamSkillFeedback& C
 bool UDreamSkillPresentationComponent::SetViewer(APlayerController* Viewer, EDreamSkillViewPolicy Policy)
 {
 	if (Current.ExecutionId.IsValid() || !IsValid(Viewer) || !Viewer->IsLocalController() ||
-		Viewer->GetWorld() != GetWorld() || Policy > EDreamSkillViewPolicy::Off) { return false; }
+		Viewer->GetWorld() != GetWorld() || Policy > EDreamSkillViewPolicy::LowBudget) { return false; }
+	CancelPrewarm(Viewer);
 	ViewPolicies.Add(Viewer, Policy);
 	return true;
 }
@@ -115,6 +130,7 @@ bool UDreamSkillPresentationComponent::SetViewer(APlayerController* Viewer, EDre
 bool UDreamSkillPresentationComponent::ClearViewers()
 {
 	if (Current.ExecutionId.IsValid()) { return false; }
+	ClearPrewarms();
 	ViewPolicies.Reset();
 	return true;
 }
@@ -141,6 +157,8 @@ bool UDreamSkillPresentationComponent::SkipViewer(const FDreamSkillActionHandle&
 		if (Entry.Controller.Get() == Viewer)
 		{
 			const auto Playback = Entry.Playback;
+			const auto Space = Entry.Space;
+			if (Space) { Space->Stop(); }
 			Playback->Stop(Handle);
 			return true;
 		}
@@ -159,35 +177,73 @@ void UDreamSkillPresentationComponent::BeginViews(const FDreamSkillRequest& Requ
 		if (Viewer && Viewer->IsLocalController()) { Targets.Add(Viewer, EDreamSkillViewPolicy::Authored); }
 	}
 	const auto ActorsNow = LiveRoles();
+	const auto& Action = *Request.Action();
+	const auto& Spec = Action.Space;
 	for (const auto& Entry : Targets)
 	{
 		if (bSuppressed || Current != Request.Handle) { break; }
 		if (!Entry.Key.IsValid() || Entry.Value == EDreamSkillViewPolicy::Off) { continue; }
 		auto Playback = MakeShared<FDreamSkillViewer>();
+		TSharedPtr<FDreamSkillSpacePlayer> Space;
+		const auto Plan = FDreamSkillSpacePlayer::Evaluate(Spec, Entry.Value, 0, true, false);
+		auto LocalPolicy = Plan.LocalPolicy;
+		bool bNative = false;
+		if (Plan.bRequested)
+		{
+			FPrewarm Warm;
+			if (Prewarms.RemoveAndCopyValue(Entry.Key, Warm) && Warm.Slot == Request.Slot && Warm.Action == Action.Id && Warm.Policy == Entry.Value)
+			{
+				Space = Warm.Player;
+			}
+			const auto* Table = SpaceBindings.Find(Entry.Key);
+			const auto* Input = Table ? Table->Find(Spec.Scene) : nullptr;
+			const auto* Role = ActorsNow.Find(Spec.Role);
+			if (!Role || !Input || !Input->Mesh.IsValid() || Input->Mesh->GetOwner() != *Role)
+			{
+				Input = nullptr;
+				Space.Reset();
+			}
+			if (!Space)
+			{
+				Space = MakeShared<FDreamSkillSpacePlayer>();
+				Space->Prepare(this, Entry.Key.Get(), Action, Input, Entry.Value, Stage);
+			}
+			if (Space->Status().bFallback)
+			{
+				LocalPolicy = Spec.Fallback == EDreamSkillSpaceFallback::Short ? EDreamSkillViewPolicy::Short : EDreamSkillViewPolicy::World;
+			}
+			else { bNative = IsValid(Stage); }
+		}
 		FString Problem;
-		if (!Playback->Begin(Entry.Key.Get(), Entry.Value, Request, Stage, GetOwner(), ActorsNow, Problem))
+		if (!Playback->Begin(Entry.Key.Get(), LocalPolicy, Request, Stage, GetOwner(), ActorsNow, Problem, bNative))
 		{
 			if (!Problem.IsEmpty()) { Failure = MoveTemp(Problem); }
 			continue;
 		}
 		if (bSuppressed || Current != Request.Handle) { Playback->Stop(Request.Handle); break; }
-		LocalViews.Add(FLocalPlayerView{Entry.Key, Playback});
+		LocalViews.Add(FLocalPlayerView{Entry.Key, Playback, Space});
+		if (Space) { Space->Attach(Request.Handle, Playback); }
 	}
+	ClearPrewarms();
+	UpdateSpaceTick();
 }
 
 void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Request)
 {
 	Interrupt();
 	Failure.Reset();
+	LastSpaces.Reset();
 	Current = Request.Handle;
 	bFinishing = false;
 	bSuppressed = !bEnabled || !GetOwner() || GetOwner()->GetNetMode() == NM_DedicatedServer;
-	if (bSuppressed || !Request.Action() || !Bound.IsValid()) { return; }
+	if (bSuppressed || !Request.Action() || !Bound.IsValid()) { ClearPrewarms(); return; }
+	if (!Request.Action()->Space.bEnabled) { ClearPrewarms(); }
 	ResolveRoles(*Request.Action());
 	const FString Key = Request.Slot.ToString() + TEXT(".") + Current.ActionId.ToString();
 	UDataAsset* Asset = Stages.FindRef(FName(*Key));
 	if (!Request.Action()->CameraRig.bEnabled && !IsValid(Asset))
 	{
+		ClearPrewarms();
 		if (!Request.Action()->Stage.IsEmpty()) { Failure = TEXT("Missing presentation: ") + Key; }
 		return;
 	}
@@ -272,6 +328,7 @@ void UDreamSkillPresentationComponent::Sample(const FDreamSkillActionHandle& Han
 			{
 				Failure = TEXT("Local camera binding lost or superseded.");
 			}
+			if (Entry.Space) { Entry.Space->Sample(Handle, LocalMs); }
 		}
 		return;
 	}
@@ -338,6 +395,7 @@ void UDreamSkillPresentationComponent::Interrupt()
 	bSuppressed = true;
 	bOwnsStage = false;
 	bLocalOnly = false;
+	StopSpaces();
 	auto Releasing = MoveTemp(LocalViews);
 	const auto ReleasingHandle = Current;
 	for (const auto& Entry : Releasing) { Entry.Playback->Stop(ReleasingHandle); }
@@ -362,7 +420,7 @@ bool UDreamSkillPresentationComponent::Skip(const FDreamSkillActionHandle& Handl
 void UDreamSkillPresentationComponent::SetEnabled(bool bInEnabled)
 {
 	bEnabled = bInEnabled;
-	if (!bEnabled) { Interrupt(); }
+	if (!bEnabled) { ClearPrewarms(); Interrupt(); }
 }
 
 void UDreamSkillPresentationComponent::AdvanceTail(float Seconds)
@@ -375,12 +433,17 @@ void UDreamSkillPresentationComponent::AdvanceTail(float Seconds)
 void UDreamSkillPresentationComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
+	PumpSpaces();
 	if (bAutoTail) { AdvanceTail(DeltaTime); }
 }
 
 void UDreamSkillPresentationComponent::Detach()
 {
+	ClearPrewarms();
 	Interrupt();
+	SpaceActions.Reset();
+	SpaceBindings.Reset();
+	LastSpaces.Reset();
 	Player.Reset();
 	Bound.Reset();
 	ViewPolicies.Reset();

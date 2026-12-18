@@ -6,6 +6,7 @@
 #include "DreamSkillPresentationDriver.h"
 #include "DreamSkillStagePlayer.h"
 #include "DreamSkillViewer.h"
+#include "DreamSkillSpacePlayer.h"
 #include "DreamSkillPresentationComponent.generated.h"
 
 class UDreamSkillComponent;
@@ -24,6 +25,13 @@ public:
 	/** Configure independent local players while idle. Explicit viewers take precedence over the owning pawn. */
 	bool SetViewer(APlayerController* Viewer, EDreamSkillViewPolicy Policy);
 	bool ClearViewers();
+	/** Opt-in. Bind an approved local scene and prewarm before casting. All gameplay stays on the host. */
+	bool BindSpace(APlayerController* Viewer, FName Scene, const FDreamSkillSpaceBinding& Binding);
+	bool PrewarmSpace(APlayerController* Viewer, FName Slot, FName Action);
+	void CancelPrewarm(APlayerController* Viewer);
+	void PumpSpaces();
+	FDreamSkillSpaceStatus SpaceStatus(APlayerController* Viewer) const;
+	UTextureRenderTarget2D* SpaceOutput(APlayerController* Viewer) const;
 	bool SkipViewer(const FDreamSkillActionHandle& Handle, APlayerController* Viewer);
 	bool IsViewing(const APlayerController* Viewer) const;
 	bool IsPlaying() const;
@@ -81,10 +89,24 @@ private:
 	TWeakObjectPtr<UDreamSkillComponent> Bound;
 	FDreamSkillStagePlayer Player;
 	TMap<TWeakObjectPtr<APlayerController>, EDreamSkillViewPolicy> ViewPolicies;
+	TMap<TWeakObjectPtr<APlayerController>, TMap<FName, FDreamSkillSpaceBinding>> SpaceBindings;
+	struct FPrewarm
+	{
+		FName Slot, Action;
+		EDreamSkillViewPolicy Policy = EDreamSkillViewPolicy::Off;
+		TSharedPtr<FDreamSkillSpacePlayer> Player;
+	};
+	TMap<TWeakObjectPtr<APlayerController>, FPrewarm> Prewarms;
+	TMap<TWeakObjectPtr<APlayerController>, FDreamSkillSpaceStatus> LastSpaces;
+	TMap<FName, TSharedPtr<const FDreamSkillAction>> SpaceActions;
+	void ClearPrewarms();
+	void StopSpaces();
+	void UpdateSpaceTick();
 	struct FLocalPlayerView
 	{
 		TWeakObjectPtr<APlayerController> Controller;
 		TSharedPtr<FDreamSkillViewer> Playback;
+		TSharedPtr<FDreamSkillSpacePlayer> Space;
 	};
 	TArray<FLocalPlayerView> LocalViews;
 	bool bLocalOnly = false;
