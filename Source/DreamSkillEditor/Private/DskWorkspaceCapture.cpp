@@ -5,13 +5,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SDskPreview.h"
 #include "SDskReplay.h"
-#include "Animation/AnimSequence.h"
-#include "Engine/SkeletalMesh.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
-#include "Misc/PackageName.h"
 #include "Widgets/SWindow.h"
 
 namespace UE::DreamSkill::Editor
@@ -31,21 +28,14 @@ namespace UE::DreamSkill::Editor
 				Panel->Replay->Run(false);
 				if (!Panel->Replay->Frames.Num()) { Test->AddError(TEXT("Cannot simulate set.")); return true; }
 				Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
-				if (!FPackageName::MountPointExists(TEXT("/Game/Characters/")) && !FPaths::DirectoryExists(FPaths::ProjectContentDir() / TEXT("Characters")))
-				{
-					Mount = FPackageName::RegisterMountPoint(TEXT("/Game/Characters/"), FPaths::ConvertRelativePathToFull(
-						FPaths::RootDir() / TEXT("Templates/TemplateResources/High/Characters/Content/")));
-				}
-				auto* Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-				auto* Pose = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01"));
-				if (!Body || !Pose || !Panel->Preview->BindPreview(Body, Pose)) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
+				if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
 				Window = SNew(SWindow).Title(INVTEXT("DreamSkill Workspace")).ClientSize(FVector2D(1600, 960))
 					.SizingRule(ESizingRule::FixedSize).SupportsMaximize(false).SupportsMinimize(false)[Panel.ToSharedRef()];
 				FSlateApplication::Get().AddWindow(Window.ToSharedRef());
 				Started = FPlatformTime::Seconds();
 				return false;
 			}
-			if (FPlatformTime::Seconds() - Started < 4.0) { return false; }
+			if (FPlatformTime::Seconds() - Started < (Pass == 0 ? 4.0 : 0.75)) { return false; }
 			TArray<FColor> Pixels;
 			FIntVector Size;
 			if (!FSlateApplication::Get().TakeScreenshot(Panel.ToSharedRef(), Pixels, Size) || Pixels.IsEmpty())
@@ -59,21 +49,37 @@ namespace UE::DreamSkill::Editor
 				FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Bytes);
 				const FString File = FPaths::ProjectSavedDir() / TEXT("DreamSkillWorkspace-") + FGuid::NewGuid().ToString() + TEXT(".png");
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
-				Test->AddInfo(File);
+				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
+			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
+			{
+				++Pass;
+				Started = FPlatformTime::Seconds();
+				if (Pass == 1) { Panel->ViewMode = SDskWorkspace::EView::Graph; }
+				else if (Pass == 2)
+				{
+					Panel->ViewMode = SDskWorkspace::EView::Preview;
+					const auto* Action = Panel->Document->FindAction(Panel->Selected);
+					if (Action)
+					{
+						for (const auto& Clip : Action->Clips)
+						{
+							if (Clip.EndMs > 0) { Panel->Pick(Clip.StableId); break; }
+						}
+					}
+				}
+				else { Panel->Reveal(Panel->Document->Current()); }
+				return false;
 			}
 			Window->RequestDestroyWindow();
 			return true;
 		}
 
-		virtual ~FWorkspaceCapture()
-		{
-			if (Mount) { FPackageName::UnRegisterMountPoint(Mount); }
-		}
 	private:
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
-		TRefCountPtr<UE::PackageName::IMountPoint> Mount;
+		int32 Pass = 0;
 		double Started = 0;
 	};
 
