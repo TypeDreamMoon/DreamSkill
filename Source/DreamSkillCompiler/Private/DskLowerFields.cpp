@@ -121,11 +121,13 @@ namespace UE::DreamSkill::Compiler::Lowering
 		const FNode& Node = Doc.Nodes[Index];
 		Out.Id = FName(*Node.Name);
 		const FNode* PairGroup = nullptr;
+		const FNode* SpaceGroup = nullptr;
 		const FNode* Instant = nullptr;
 		for (int32 Child : Node.Children)
 		{
 			const FNode& Member = Doc.Nodes[Child];
 			if (Member.Kind == ENodeKind::Group && Member.Name == TEXT("Interaction")) { PairGroup = &Member; }
+			if (Member.Kind == ENodeKind::Group && Member.Name == TEXT("Space")) { SpaceGroup = &Member; }
 			if (Member.Kind == ENodeKind::Field && Member.Name == TEXT("Instant")) { Instant = &Member; }
 		}
 		if (PairGroup && Instant && Doc.Slice(Instant->ValueSpan) == TEXT("true"))
@@ -147,7 +149,7 @@ namespace UE::DreamSkill::Compiler::Lowering
 					return Invalid(Member, TEXT("Unknown action field or invalid stage binding."));
 				}
 			}
-			else if (Member.Kind == ENodeKind::Timeline || (Member.Kind == ENodeKind::Group
+			else if (&Member == SpaceGroup || Member.Kind == ENodeKind::Timeline || (Member.Kind == ENodeKind::Group
 				&& (K.Equals(TEXT("Markers")) || K.Equals(TEXT("View")) || K.Equals(TEXT("CameraRig"))))) { continue; }
 			else if (Member.Kind == ENodeKind::Handler || (Member.Kind == ENodeKind::Group && K.Equals(TEXT("Execute"))))
 			{
@@ -194,6 +196,21 @@ namespace UE::DreamSkill::Compiler::Lowering
 				}
 			}
 			else { return Invalid(Member, TEXT("Unknown action group.")); }
+		}
+		// The camera and role declarations can appear after Space in the source.
+		if (SpaceGroup)
+		{
+			FString Error;
+			FName Invalid;
+			if (!Out.Space.Validate(Out, Error, &Invalid))
+			{
+				const FNode* Site = SpaceGroup;
+				for (int32 Field : SpaceGroup->Children)
+				{
+					if (Invalid == FName(*Doc.Nodes[Field].Name)) { Site = &Doc.Nodes[Field]; break; }
+				}
+				return Fail(Issues, Doc, *Site, TEXT("DSK4105"), MoveTemp(Error));
+			}
 		}
 		return !PairGroup || Interaction(Node, *PairGroup, Out);
 	}

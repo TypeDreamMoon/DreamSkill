@@ -132,10 +132,10 @@ namespace UE::DreamSkill::Compiler::Assembly
 		{
 			// The viewer consumes sampled camera poses only. Do not silently run an
 			// external director's world, HUD, sound or restoration commands.
-			auto Reject = [&](int32 At, const TCHAR* Message)
+			auto Reject = [&](int32 At, const TCHAR* Message, const TCHAR* Code = TEXT("DSK4103"))
 			{
-				if (const auto* Site = Locations.FindRef(At)) { return Fail(Issues, Doc, *Site, TEXT("DSK4103"), Message); }
-				Issues.Add(FIssue{ Path, { TEXT("DSK4103"), Message, { 0, 0, FMath::Max(1, At), 1 } } });
+				if (const auto* Site = Locations.FindRef(At)) { return Fail(Issues, Doc, *Site, Code, Message); }
+				Issues.Add(FIssue{ Path, { Code, Message, { 0, 0, FMath::Max(1, At), 1 } } });
 				return false;
 			};
 			const auto& Data = Build.Performance;
@@ -152,6 +152,22 @@ namespace UE::DreamSkill::Compiler::Assembly
 				{
 					return Reject(Entry.SourceLine, TEXT("Camera movement must finish by View.Recover."));
 				}
+			}
+			if (Action.Space.bEnabled)
+			{
+				// A valid stage can contain no camera at all, or only a game-view blend.
+				// Require an explicit shot at the handoff, before allocating a scene.
+				bool bHasShot = false;
+				for (const auto& Entry : Data.Entries)
+				{
+					if (Entry.Start * 1000.f > Action.Space.EnterMs + 0.5f) { break; }
+					if (Entry.Verb == EDnaStageVerb::BlendBack) { bHasShot = false; }
+					else if (Entry.Verb == EDnaStageVerb::Cut || Entry.Verb == EDnaStageVerb::BlendTo || Entry.Verb == EDnaStageVerb::Whip)
+					{
+						bHasShot = Data.FindShot(Entry.Target) != nullptr;
+					}
+				}
+				if (!bHasShot) { return Reject(Data.SourceLine, TEXT("Space requires a camera shot at Enter."), TEXT("DSK4105")); }
 			}
 		}
 		const FString Key = Slot.ToString() + TEXT(".") + Action.Id.ToString();

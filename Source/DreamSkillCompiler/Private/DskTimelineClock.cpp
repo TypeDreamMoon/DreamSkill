@@ -100,6 +100,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 		const FNode* Length = nullptr;
 		const FNode* Definitions = nullptr;
 		const FNode* ViewGroup = nullptr;
+		const FNode* SpaceGroup = nullptr;
 		const FNode* Rig = nullptr;
 		const FNode* Stage = nullptr;
 		const FNode* PairGroup = nullptr;
@@ -108,6 +109,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 			const FNode& Node = Doc.Nodes[Index];
 			if (Node.Kind == ENodeKind::Timeline) { Tracks = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("View")) { ViewGroup = &Node; }
+			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Space")) { SpaceGroup = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("CameraRig")) { Rig = &Node; }
 			else if (Node.Kind == ENodeKind::Field && Node.Name == TEXT("Stage")) { Stage = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Interaction")) { PairGroup = &Node; }
@@ -134,6 +136,10 @@ namespace UE::DreamSkill::Compiler::Timeline
 			}
 		}
 
+		if (SpaceGroup && !ViewGroup)
+		{
+			return Fail(Issues, Doc, *SpaceGroup, TEXT("DSK4105"), TEXT("Space requires a View block."));
+		}
 		if (Rig && (!ViewGroup || Stage))
 		{
 			return Fail(Issues, Doc, *Rig, TEXT("DSK4104"), Stage ? TEXT("CameraRig conflicts with Stage.") : TEXT("CameraRig requires View."));
@@ -188,6 +194,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 			}
 		}
 		if (ViewGroup && !ReadView(*ViewGroup, Result)) { return false; }
+		if (SpaceGroup && !ReadSpace(*SpaceGroup, Result)) { return false; }
 		return !Rig || ReadRig(*Rig, Result);
 	}
 }

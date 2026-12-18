@@ -252,6 +252,7 @@ namespace UE::DreamSkill::Compiler
 		Out.bInstant = Result.bInstant;
 		Out.Markers = MoveTemp(Result.Markers);
 		Out.View = Result.View;
+		Out.Space = Result.Space;
 		Out.CameraRig = MoveTemp(Result.CameraRig);
 		Out.Windows = MoveTemp(Result.Windows);
 		Out.HitEvents = MoveTemp(Result.HitEvents);
