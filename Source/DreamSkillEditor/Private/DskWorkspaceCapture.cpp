@@ -36,7 +36,27 @@ namespace UE::DreamSkill::Editor
 				bRoles = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"));
 				bPaired = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired"));
 				bStarfall = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"));
-				if (bStarfall)
+				bRig = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig"));
+				if (bRig)
+				{
+					Panel = SNew(SDskWorkspace);
+					if (!Test->TestTrue(TEXT("Open camera rig and template actor"), Panel->OpenCameraRig()))
+					{
+						Test->AddError(Panel->Status);
+						return true;
+					}
+					TArray<UObject*> Assets;
+					for (const auto& Pair : Panel->Preview->Resources) { Assets.Add(Pair.Value.Get()); }
+					FAssetCompilingManager::Get().FinishCompilationForObjects(Assets);
+					if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRigFrames")))
+					{
+						FrameFolder = FPaths::ProjectSavedDir() / (TEXT("DreamSkillRig-") + FGuid::NewGuid().ToString());
+						if (!IFileManager::Get().MakeDirectory(*FrameFolder, true)) { Test->AddError(TEXT("Cannot create rig capture folder.")); return true; }
+						Test->AddInfo(TEXT("Rig frames 50 fps: ") + FrameFolder);
+						Panel->Seek(0);
+					}
+				}
+				else if (bStarfall)
 				{
 					Panel = SNew(SDskWorkspace);
 					if (!Test->TestTrue(TEXT("Open Starfall with a real preview camera"), Panel->OpenStarfall()))
@@ -178,7 +198,32 @@ namespace UE::DreamSkill::Editor
 			}
 			if (Settle > 0) { --Settle; return false; }
 			if ((FrameFolder.IsEmpty() || SampleIndex == 0) && FPlatformTime::Seconds() - Started < (Pass == 0 ? 4.0 : 0.75)) { return false; }
-			if (bStarfall)
+			if (bRig)
+			{
+				FMinimalViewInfo Lens;
+				int32 SampleMs = INDEX_NONE;
+				const auto* Action = Panel->Document->FindAction(Panel->Selected);
+				const auto& Preview = *Panel->Preview;
+				const bool bInset = !bRigFollow && Action && Panel->PositionMs < Action->View.RecoverMs;
+				if (!Test->TestTrue(TEXT("Separate live render, matching lens sample and source"),
+					Action && Preview.RigFrame(Lens, SampleMs) && SampleMs == Panel->PositionMs &&
+					Preview.RigPointCount() == Action->CameraRig.Keys.Num() &&
+					(!bInset || (Preview.RigVisible() && Preview.RigDrawn())) &&
+					!Panel->Document->Dirty() && Lens.PostProcessSettings.bOverride_DepthOfFieldFocalDistance))
+				{
+					Test->AddError(FString::Printf(TEXT("At %d, got %d, %d points, inset visible=%d rendered=%d"),
+						Panel->PositionMs, SampleMs, Preview.RigPointCount(), Preview.RigVisible(), Preview.RigDrawn()));
+					Window->RequestDestroyWindow();
+					return true;
+				}
+				if (FrameFolder.IsEmpty() || SampleIndex % 10 == 0)
+				{
+					Test->AddInfo(FString::Printf(TEXT("Rig %s ms=%d pip=%d follow=%d xyz=%.2f,%.2f,%.2f roll=%.2f fov=%.2f focus=%.2f fstop=%.2f"),
+						*Panel->Selected.ToString(), SampleMs, Preview.RigDrawn(), bRigFollow, Lens.Location.X, Lens.Location.Y, Lens.Location.Z,
+						Lens.Rotation.Roll, Lens.FOV, Lens.PostProcessSettings.DepthOfFieldFocalDistance, Lens.PostProcessSettings.DepthOfFieldFstop));
+				}
+			}
+			else if (bStarfall)
 			{
 				const auto& Preview = *Panel->Preview;
 				const auto& Sample = Preview.ViewerSample();
@@ -250,6 +295,43 @@ namespace UE::DreamSkill::Editor
 					: FrameFolder / FString::Printf(TEXT("%d-%04d.png"), Pass, SampleIndex);
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				if (FrameFolder.IsEmpty()) { Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File)); }
+			}
+			if (bRig)
+			{
+				if (!FrameFolder.IsEmpty())
+				{
+					if (++SampleIndex * 20 >= 3400)
+					{
+						if (++Pass >= 2) { Window->RequestDestroyWindow(); return true; }
+						SampleIndex = 0;
+						bRigFollow = true;
+						Panel->Preview->FollowCamera(true);
+						Started = FPlatformTime::Seconds();
+					}
+					Panel->Seek(SampleIndex * 20);
+				}
+				else
+				{
+					struct FCapture { const TCHAR* Name; int32 Time; bool bFollow; };
+					const FCapture Steps[] = {
+						{TEXT("Orbit.Cast"),1250,false}, {TEXT("Orbit.Cast"),650,false},
+						{TEXT("Orbit.Cast"),1900,false}, {TEXT("Orbit.Cast"),2600,true},
+						{TEXT("Dolly.Cast"),1000,false}, {TEXT("Dolly.Cast"),2000,true}
+					};
+					if (++Pass >= int32(UE_ARRAY_COUNT(Steps))) { Window->RequestDestroyWindow(); return true; }
+					const auto& Step = Steps[Pass];
+					if (Panel->Selected != FName(Step.Name)) { Panel->Visit(FName(Step.Name)); }
+					const auto* Action = Panel->Document->FindAction(Panel->Selected);
+					if (!Action) { Test->AddError(TEXT("Missing camera sample")); Window->RequestDestroyWindow(); return true; }
+					const auto* Key = Action->CameraRig.Keys.FindByPredicate([&](const auto& Item) { return Item.TimeMs == Step.Time; });
+					if (Key) { Panel->JumpToRigKey(Key->Id, Step.Time); }
+					else { Panel->Seek(Step.Time); }
+					bRigFollow = Step.bFollow;
+					Panel->Preview->FollowCamera(bRigFollow);
+					Started = FPlatformTime::Seconds();
+				}
+				Settle = 2;
+				return false;
 			}
 			if (bStarfall)
 			{
@@ -518,6 +600,7 @@ namespace UE::DreamSkill::Editor
 		TArray<float> ViewFovs;
 		FString FrameFolder;
 		int32 SampleIndex = 0, Settle = 0;
+		bool bRig = false, bRigFollow = false;
 		bool bStarfall = false;
 		float WorldFov = 0.f, WorldEV = 0.f;
 		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false, bRoles = false, bPaired = false;
@@ -530,7 +613,8 @@ namespace UE::DreamSkill::Editor
 	bool FSkillWorkspaceShot::RunTest(const FString& Parameters)
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"))
-			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall")))
+			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"))
+			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig")))
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWorkspaceCapture(this));
 		}
