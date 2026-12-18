@@ -8,6 +8,25 @@ namespace UE::DreamSkill::Tests::Parsing
 {
 	using namespace Lang;
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkillCameraArrows, "DreamSkill.Lang.Parse.CameraArrows",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+	bool FSkillCameraArrows::RunTest(const FString& Parameters)
+	{
+		FDocument Doc;
+		TArray<FDiagnostic> Errors;
+		const FString Prefix = TEXT("Skill S {\n Action A {\n  Timeline {\n   camera\n    1ms ");
+		const FString Suffix = TEXT("\n  }\n }\n}");
+		for (const auto* Verb : { TEXT("cut -> Wide hard"), TEXT("whip -> Close"), TEXT("blend -> Hero 0.2s"), TEXT("blend back 0.2s") })
+		{
+			if (!TestTrue(Verb, Parse(Prefix + Verb + Suffix, Doc, Errors))) { return false; }
+			const auto& Timed = Doc.Nodes.Last();
+			TestEqual(TEXT("Preserve raw arguments"), Timed.Name + TEXT(" ") + Doc.Slice(Timed.ValueSpan), FString(Verb));
+		}
+		TestFalse(TEXT("Missing shot"), Parse(Prefix + TEXT("cut ->") + Suffix, Doc, Errors));
+		TestFalse(TEXT("No arrow in other tracks"), Parse(Prefix.Replace(TEXT("camera"), TEXT("hit")) + TEXT("detect -> Name") + Suffix, Doc, Errors));
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkillParseStructure, "DreamSkill.Lang.Parse.Structure",
 		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

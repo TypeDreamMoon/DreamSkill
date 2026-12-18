@@ -118,6 +118,14 @@ namespace UE::DreamSkill::Lang
 						if (!Identifier(Node.Name, &Node.NameSpan)) return false;
 						Node.Keyword = Node.Name;
 						const FSpan Args = Peek().Span;
+						// DreamStage names a shot after an arrow. Keep the arrow in the original argument span.
+						if (Doc.Nodes[Track].Name == TEXT("camera") &&
+							(Node.Name == TEXT("cut") || Node.Name == TEXT("whip") || Node.Name == TEXT("blend")) &&
+							Accept(TEXT("->")))
+						{
+							FString Shot;
+							if (!Identifier(Shot)) return false;
+						}
 						while (!End() && !At(TEXT("}")) && !Peek().Is(ETokenKind::Newline))
 						{
 							if (!Expression()) return false;
