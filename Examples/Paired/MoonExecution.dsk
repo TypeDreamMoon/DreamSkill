@@ -1,0 +1,33 @@
+Skill MoonExecution
+{
+    Name = "月影处决"
+    Entry = PairUp
+
+    Action PairUp {
+        Duration = 1800ms
+        Roles {
+            Hero = Object(Self, Timing = Cast, Access = Write, Loss = Abort)
+            Partner = Object(Target, Timing = Cast, Access = Write, Loss = Abort)
+        }
+        Markers {
+            Align = 200ms
+            Contact = 450ms
+            Commit = 800ms
+            Release = 1500ms
+        }
+        Interaction {
+            Initiator = Hero
+            Receiver = Partner
+            // 接触时仍可中断。到 Commit 才由项目决定目标的结局。
+            Effect = Execution
+            InitiatorPose = MoonStrike
+            ReceiverPose = MoonStagger
+            FromBone = hand_r
+            ToBone = spine_03
+            Distance = 85cm
+            MaxDistance = 220cm
+            MaxHeight = 60cm
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

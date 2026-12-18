@@ -1,0 +1,34 @@
+Skill NonlethalChase
+{
+    Name = "非致死追击"
+    Entry = PairUp
+
+    Action PairUp {
+        Duration = 1250ms
+        Roles {
+            Hero = Object(Self, Timing = Cast, Access = Write, Loss = Abort)
+            Partner = Object(Target, Timing = Cast, Access = Write, Loss = Abort)
+        }
+        Markers {
+            Align = 160ms
+            Contact = 360ms
+            Commit = 640ms
+            Release = 1050ms
+        }
+        Interaction {
+            Initiator = Hero
+            Receiver = Partner
+            Effect = Capture
+            InitiatorPose = ChaseReach
+            ReceiverPose = ChasePull
+            FromBone = hand_r
+            ToBone = spine_03
+            Distance = 80cm
+            MaxDistance = 280cm
+            MaxHeight = 60cm
+            // 接触后拉拽，交由同一会话检查路径。
+            Travel = 60cm
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

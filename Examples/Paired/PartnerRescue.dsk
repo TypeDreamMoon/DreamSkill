@@ -1,0 +1,34 @@
+Skill PartnerRescue
+{
+    Name = "双人救援"
+    Entry = PairUp
+
+    Action PairUp {
+        Duration = 1650ms
+        Roles {
+            Hero = Object(Self, Timing = Cast, Access = Write, Loss = Abort)
+            Partner = Object(Target, Timing = Cast, Access = Write, Loss = Abort)
+        }
+        Markers {
+            Align = 250ms
+            Contact = 500ms
+            Commit = 900ms
+            Release = 1400ms
+        }
+        Interaction {
+            Initiator = Hero
+            Receiver = Partner
+            Effect = Rescue
+            InitiatorPose = RescueLift
+            ReceiverPose = RescueRise
+            FromBone = hand_r
+            ToBone = hand_l
+            Distance = 75cm
+            MaxDistance = 200cm
+            MaxHeight = 60cm
+            // 双方均可提前退出收尾，已提交的救援结果保留。
+            InterruptAfterCommit = true
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

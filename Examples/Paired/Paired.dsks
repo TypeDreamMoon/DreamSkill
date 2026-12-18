@@ -1,0 +1,9 @@
+SkillSet Paired
+{
+    Backend = Minimal
+    Skills {
+        Moon = MoonExecution
+        Chase = NonlethalChase
+        Rescue = PartnerRescue
+    }
+}
