@@ -2,6 +2,7 @@
 
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
+#include "DskLaneEdit.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "SDskPreview.h"
@@ -73,6 +74,16 @@ namespace UE::DreamSkill::Editor
 			])
 		];
 		Timeline->OnError = [this](FString Error) { Status = MoveTemp(Error); };
+		Timeline->OnChannelAsset = [this](const FAssetData& Data, int32 Time, FName Channel) { DropAsset(Data, Time, Channel); };
+		Timeline->OnChangeChannel = [this](FGuid Id, FName Target)
+		{
+			bPlaying = false;
+			FString Error;
+			if (!ChangeAnimationChannel(*Document, Selected, Id, Target, Error)) { Status = Error; return; }
+			Refresh();
+			Pick(Id);
+			Status = TEXT("已切换动画通道    ·    ") + Target.ToString() + TEXT("    ·    Ctrl+Z 撤销");
+		};
 		Timeline->OnAsset = [this](const FAssetData& Data, int32 Time) { DropAsset(Data, Time); };
 		Timeline->OnMenu = [this](int32 Time) { return InsertMenu(Time); };
 		Timeline->OnSeek = [this](int32 Time) { bPlaying = false; Seek(Time); };
@@ -138,6 +149,7 @@ namespace UE::DreamSkill::Editor
 		else if (!bPersistPanes) { FocusPane(EPane::Preview); FocusPane(EPane::Details); }
 		Filter->SetText(FText::GetEmpty());
 		SourceFilter->SetText(FText::GetEmpty());
+		Timeline->ClearLaneOrders();
 		Timeline->Zoom(0);
 		Horizontal->ScrollToStart();
 		Refresh();

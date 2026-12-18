@@ -14,13 +14,18 @@
 
 namespace UE::DreamSkill::Editor
 {
-	void SDskTimeline::Populate(const FDreamSkillAction* Action, int32 Rate, TConstArrayView<FDskCameraMarker> Shots)
+	void SDskTimeline::Populate(const FDreamSkillAction* Action, int32 Rate, TConstArrayView<FDskCameraMarker> Shots,
+		const TMap<FName, FName>& Channels)
 	{
-		HoverMs = INDEX_NONE;
+		AssetLane = HoverMs = INDEX_NONE;
 		CancelGesture();
 		Selection.Reset();
 		Before.Reset();
 		Cameras = Shots;
+		ActionId = Action ? Action->StableId : FGuid();
+		ChannelsByName.Reset();
+		Channels.GetKeys(ChannelsByName);
+		ChannelsByName.Sort(FNameLexicalLess());
 		Rows.Reset();
 		Markers.Reset();
 		Drag = INDEX_NONE;
@@ -91,8 +96,13 @@ namespace UE::DreamSkill::Editor
 			return Layer + 5;
 		}
 		Box(1, 0, 0, Size.X, Ruler - 1, FStyleColors::Panel);
-		Label(14, 6, FString::Printf(TEXT("%d 个片段   ·   已选 %d"), Rows.Num(), Selection.Num()), FStyleColors::ForegroundHeader, true);
-		Label(14, 23, FString::Printf(TEXT("%d fps     /     %d ms"), FrameRate, Duration), FStyleColors::Foreground);
+		const bool bAnimation = Rows.IsValidIndex(Drag) && Rows[Drag].Track == TEXT("anim") && !bTrim && Selection.Num() == 1;
+		Label(9, 5, FString::Printf(TEXT("%d 片段   ·   已选 %d"), Rows.Num(), Selection.Num()), FStyleColors::ForegroundHeader, true);
+		if (TrackCounts.Num() > 1) { Label(105, 5, TEXT("拖柄排序"), FStyleColors::AccentBlue); }
+		if (!MovingTrack.IsNone()) { Label(9, 23, TEXT("移动轨道组   /   ") + MovingTrack.ToString(), FStyleColors::AccentBlue); }
+		else if (!DropIssue.IsEmpty()) { Label(9, 23, DropIssue, FStyleColors::Warning); }
+		else if (bAnimation) { Label(9, 23, TEXT("纵向改通道，横向调时间"), FStyleColors::AccentBlue); }
+		else { Label(9, 23, FString::Printf(TEXT("%d fps     /     %d ms"), FrameRate, Duration), FStyleColors::Foreground); }
 		// Use integral, evenly spaced ticks at every zoom level.
 		const double Ideal = double(Span) * 70 / PlotWidth(Geo);
 		int32 Step = 1;
@@ -145,15 +155,31 @@ namespace UE::DreamSkill::Editor
 				}
 			}
 		}
+		const auto Fonts = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		auto Fit = [&](const FString& Value, int32 Pixels, bool Bold)
+		{
+			const auto Font = Studio::Font(9, Bold);
+			if (Fonts->Measure(Value, Font).X <= Pixels) { return Value; }
+			const int32 Last = Fonts->FindLastWholeCharacterIndexBeforeOffset(FStringView(Value), Font, Pixels - 14);
+			return Value.Left(Last + 1) + TEXT("…");
+		};
 		for (int32 Index = 0; Index < Lanes.Num(); ++Index)
 		{
 			const auto& Lane = Lanes[Index];
-			const auto& First = Rows[Lane.Members[0]];
 			const float Y = Top() + Index * RowHeight;
-			const auto Tint = Studio::Tint(First.Track);
+			const auto Tint = Studio::Tint(Lane.Track);
 			const bool bPicked = Lane.Members.ContainsByPredicate([this](int32 Id) { return Selection.Contains(Rows[Id].StableId); });
 			Box(1, 0, Y, Size.X, RowHeight - 1, bPicked ? FStyleColors::SelectParent : (Index % 2 ? FStyleColors::Recessed : FStyleColors::Panel));
-			Box(2, 0, Y, Header - 1, RowHeight - 1, bPicked ? FStyleColors::SelectInactive : FStyleColors::Header);
+			Box(2, 0, Y, Header - 1, RowHeight - 1, MovingTrack == Lane.Track ? FStyleColors::SelectParent
+				: bPicked ? FStyleColors::SelectInactive : FStyleColors::Header);
+			if (Lane.bHead && TrackCounts.Num() > 1)
+			{
+				for (int32 Dot = 0; Dot < 6; ++Dot)
+				{
+					Box(3, Grip + 5 + Dot % 2 * 5, Y + 7 + Dot / 2 * 5, 2.5f, 2.5f,
+						MovingTrack == Lane.Track ? FStyleColors::AccentBlue : FStyleColors::Foreground);
+				}
+			}
 			if (Lane.bToggle)
 			{
 				FSlateDrawElement::MakeBox(Out, Layer + 3, Geo.ToPaintGeometry(FVector2f(12, 12),
@@ -161,9 +187,29 @@ namespace UE::DreamSkill::Editor
 					ESlateDrawEffect::None, FStyleColors::Foreground.GetColor(Style));
 			}
 			FSlateDrawElement::MakeBox(Out, Layer + 3, Geo.ToPaintGeometry(FVector2f(16, 16),
-				FSlateLayoutTransform(FVector2f(19, Y + 5))), Icons::Brush(Icons::Track(First.Track)), ESlateDrawEffect::None, Tint.GetColor(Style));
-			Label(40, Y + 5, First.Track.ToString().Left(9), bPicked ? Tint : FStyleColors::ForegroundHeader, true);
-			Label(102, Y + 5, Lane.Folded() ? FString::Printf(TEXT("× %d"), Lane.Members.Num()) : First.Verb.ToString().Left(9), FStyleColors::Foreground);
+				FSlateLayoutTransform(FVector2f(19, Y + 5))), Icons::Brush(Icons::Track(Lane.Track)), ESlateDrawEffect::None, Tint.GetColor(Style));
+			if (Lane.Track == TEXT("anim") && !Lane.Channel.IsNone())
+			{
+				Label(40, Y + 5, Fit(Lane.Channel.ToString(), 104, true), bPicked ? Tint : FStyleColors::ForegroundHeader, true);
+				if (Lane.Members.IsEmpty()) { Label(Header + 10, Y + 5, TEXT("空通道   ·   拖入动画片段"), FStyleColors::Foreground); }
+			}
+			else
+			{
+				Label(40, Y + 5, Fit(Lane.Track.ToString(), 56, true), bPicked ? Tint : FStyleColors::ForegroundHeader, true);
+				const FString Verb = Lane.Folded() ? FString::Printf(TEXT("× %d"), Lane.Members.Num()) : Rows[Lane.Members[0]].Verb.ToString();
+				Label(100, Y + 5, Fit(Verb, 45, false), FStyleColors::Foreground);
+			}
+			if (TargetLane == Index || AssetLane == Index)
+			{
+				const auto Color = DropIssue.IsEmpty() ? FStyleColors::AccentBlue : FStyleColors::Warning;
+				Box(6, 0, Y, Size.X, 2, Color);
+				Box(6, 0, Y + RowHeight - 2, Size.X, 2, Color);
+				Box(6, Header + 2, Y + 2, Size.X - Header - 2, RowHeight - 4, FStyleColors::Header);
+				const FString Prompt = AssetLane == Index ? TEXT("添加到  ") + Lane.Channel.ToString()
+					: DropIssue.IsEmpty() ? TEXT("松开改到  ") + Lane.Channel.ToString() + TEXT("    ·    保持时间") : DropIssue;
+				FSlateDrawElement::MakeText(Out, Layer + 7, Geo.ToPaintGeometry(FVector2f(Size.X - Header, RowHeight),
+					FSlateLayoutTransform(FVector2f(Header + 10, Y + 5))), Prompt, Studio::Font(9, true), ESlateDrawEffect::None, Color.GetColor(Style));
+			}
 			for (const int32 I : Lane.Members)
 			{
 				const auto& Clip = Rows[I];
@@ -194,6 +240,12 @@ namespace UE::DreamSkill::Editor
 				if (TextX + Info.Len() * 7 > Size.X) { TextX = FMath::Max(Header + 4, Left - 8 - Info.Len() * 7); }
 				Label(TextX, Y + 5, Info, FStyleColors::ForegroundHover);
 			}
+		}
+		if (InsertLine != INDEX_NONE)
+		{
+			const float Y = FMath::Min(float(Size.Y) - 3.f, Top() + InsertLine * RowHeight - 1.f);
+			Box(7, 0, Y, Size.X, 2.5f, FStyleColors::AccentBlue);
+			Box(7, 1, Y - 3, 9, 8, FStyleColors::AccentBlue, true);
 		}
 		if (bSelecting)
 		{
@@ -234,6 +286,9 @@ namespace UE::DreamSkill::Editor
 		const bool bSupported = Duration > 0 && Items.Num() == 1 && (Items[0].IsInstanceOf(UAnimSequence::StaticClass())
 			|| Items[0].IsInstanceOf(UNiagaraSystem::StaticClass()) || Items[0].IsInstanceOf(USoundBase::StaticClass()));
 		HoverMs = bSupported ? DropTime(Geo, Event) : INDEX_NONE;
+		const int32 Row = LaneAt(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).Y);
+		AssetLane = bSupported && OnChannelAsset && Items[0].IsInstanceOf(UAnimSequence::StaticClass())
+			&& Lanes.IsValidIndex(Row) && !Lanes[Row].Channel.IsNone() ? Row : INDEX_NONE;
 		Op->SetCursorOverride(bSupported ? EMouseCursor::GrabHandClosed : EMouseCursor::SlashedCircle);
 		Invalidate(EInvalidateWidgetReason::Paint);
 		return FReply::Handled();
@@ -241,7 +296,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskTimeline::OnDragLeave(const FDragDropEvent& Event)
 	{
-		HoverMs = INDEX_NONE;
+		AssetLane = HoverMs = INDEX_NONE;
 		if (auto Op = Event.GetOperationAs<FAssetDragDropOp>()) { Op->SetCursorOverride(TOptional<EMouseCursor::Type>()); }
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
@@ -253,7 +308,14 @@ namespace UE::DreamSkill::Editor
 		OnDragLeave(Event);
 		if (Duration > 0 && Op->GetAssets().Num() == 1 && OnAsset)
 		{
-			OnAsset(Op->GetAssets()[0], DropTime(Geo, Event));
+			const auto& Asset = Op->GetAssets()[0];
+			const int32 Row = LaneAt(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).Y);
+			const int32 Time = DropTime(Geo, Event);
+			if (OnChannelAsset && Asset.IsInstanceOf(UAnimSequence::StaticClass()) && Lanes.IsValidIndex(Row) && !Lanes[Row].Channel.IsNone())
+			{
+				OnChannelAsset(Asset, Time, Lanes[Row].Channel);
+			}
+			else { OnAsset(Asset, Time); }
 		}
 		else if (OnError) { OnError(TEXT("请选中有时长的动作，每次只拖入一个资产。")); }
 		return FReply::Handled();
@@ -262,6 +324,7 @@ namespace UE::DreamSkill::Editor
 	FReply SDskTimeline::OnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event)
 	{
 		if (!Duration) { return FReply::Unhandled(); }
+		if (!MovingTrack.IsNone() || Drag != INDEX_NONE || bSelecting || bScrub) { return FReply::Handled(); }
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
 		const int32 I = HitClip(Geo, Point);
 		if (OnMenu && Event.GetEffectingButton() == EKeys::RightMouseButton)
@@ -301,6 +364,12 @@ namespace UE::DreamSkill::Editor
 		{
 			const auto& Clip = Rows[I];
 			const int32 Row = FMath::FloorToInt((Point.Y - Top()) / RowHeight);
+			if (Point.X >= Grip && Point.X < Header && Lanes[Row].bHead && TrackCounts.Num() > 1 && !Event.IsControlDown())
+			{
+				MovingTrack = Clip.Track;
+				Invalidate(EInvalidateWidgetReason::Paint);
+				return Focus().CaptureMouse(SharedThis(this));
+			}
 			if (Lanes[Row].bToggle && (Point.X < 18 || (Lanes[Row].Folded() && Point.X < Header)))
 			{
 				ToggleFold(Clip.Track);
@@ -322,6 +391,7 @@ namespace UE::DreamSkill::Editor
 			Drag = I;
 			bTrim = Selection.Num() == 1 && Clip.EndMs >= 0 && Point.X >= X(Geo, Clip.EndMs) - 6;
 		}
+		else if (Point.X < Header) { return Focus(); }
 		else
 		{
 			bSelecting = true;
@@ -333,14 +403,21 @@ namespace UE::DreamSkill::Editor
 
 	FReply SDskTimeline::OnMouseMove(const FGeometry& Geo, const FPointerEvent& Event)
 	{
-		if (Drag == INDEX_NONE && !bScrub && !bSelecting) { return FReply::Unhandled(); }
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		if (!MovingTrack.IsNone())
+		{
+			InsertLine = Insertion(Point.Y);
+			Invalidate(EInvalidateWidgetReason::Paint);
+			return FReply::Handled();
+		}
+		if (Drag == INDEX_NONE && !bScrub && !bSelecting) { return FReply::Unhandled(); }
 		const int32 Now = ToTime(Geo, Point.X, Event.IsShiftDown());
 		if (bSelecting) { BoxSelect(Geo, Point); }
 		else if (Rows.IsValidIndex(Drag))
 		{
 			const int32 Base = ToTime(Geo, StartPoint.X, Event.IsShiftDown());
-			Offset = Snapped(Geo, Now - Base, Event.IsShiftDown());
+			if (ChannelDrop(Point, Drag)) { Offset = 0; Magnet = INDEX_NONE; }
+			else { Offset = Snapped(Geo, Now - Base, Event.IsShiftDown()); }
 			Invalidate(EInvalidateWidgetReason::Paint);
 		}
 		else if (bScrub && OnSeek) { OnSeek(Now); }
@@ -349,6 +426,13 @@ namespace UE::DreamSkill::Editor
 
 	FReply SDskTimeline::OnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event)
 	{
+		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		if (!MovingTrack.IsNone() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+		{
+			if (FMath::Abs(Point.Y - StartPoint.Y) >= 4.f) { FinishReorder(Point.Y); }
+			else { CancelGesture(); }
+			return FReply::Handled().ReleaseMouseCapture();
+		}
 		if ((Drag == INDEX_NONE && !bScrub && !bSelecting) || Event.GetEffectingButton() != EKeys::LeftMouseButton)
 		{
 			return FReply::Unhandled();
@@ -359,7 +443,6 @@ namespace UE::DreamSkill::Editor
 		if (bSelecting)
 		{
 			bSelecting = false;
-			const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
 			if ((Point - StartPoint).SizeSquared() < 9)
 			{
 				Selection = Before;
@@ -370,7 +453,16 @@ namespace UE::DreamSkill::Editor
 		else if (Rows.IsValidIndex(Index))
 		{
 			const auto Clip = Rows[Index];
-			if (Offset && Selection.Num() > 1 && OnBatchMove) { OnBatchMove(Selection, Offset); }
+			if (ChannelDrop(Point, Index))
+			{
+				const FName Target = Lanes.IsValidIndex(TargetLane) ? Lanes[TargetLane].Channel : NAME_None;
+				FString Issue = MoveTemp(DropIssue);
+				TargetLane = INDEX_NONE;
+				Selection = Before;
+				if (Issue.IsEmpty() && !Target.IsNone()) { OnChangeChannel(Clip.StableId, Target); }
+				else if (OnError) { OnError(MoveTemp(Issue)); }
+			}
+			else if (Offset && Selection.Num() > 1 && OnBatchMove) { OnBatchMove(Selection, Offset); }
 			else if (Offset && OnCommit)
 			{
 				OnCommit(Clip.StableId, bTrim ? Clip.StartMs : Clip.StartMs + Offset, Clip.EndMs < 0 ? INDEX_NONE : Clip.EndMs + Offset);

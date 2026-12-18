@@ -10,22 +10,124 @@ namespace UE::DreamSkill::Editor
 	{
 		Lanes.Reset();
 		TrackCounts.Reset();
-		TMap<FName, int32> First;
+		TArray<FName> Tracks;
+		TMap<FName, TArray<int32>> Groups;
 		for (int32 I = 0; I < Rows.Num(); ++I)
 		{
 			const FName Track = Rows[I].Track;
+			if (!Groups.Contains(Track)) { Tracks.Add(Track); }
+			Groups.FindOrAdd(Track).Add(I);
 			++TrackCounts.FindOrAdd(Track);
-			if (FoldedTracks.Contains(Track) && First.Contains(Track))
+		}
+		// Keep Rows in compiler order for ID lookup, copy/paste and animation binding.
+		if (const auto* Order = Orders.Find(ActionId))
+		{
+			Tracks.StableSort([Order](FName A, FName B)
 			{
-				Lanes[First[Track]].Members.Add(I);
+				const int32 Left = Order->IndexOfByKey(A), Right = Order->IndexOfByKey(B);
+				return Left != INDEX_NONE && (Right == INDEX_NONE || Left < Right);
+			});
+		}
+		for (FName Track : Tracks)
+		{
+			const auto& Members = Groups.FindChecked(Track);
+			const int32 Head = Lanes.Num();
+			if (Members.Num() > 1 && FoldedTracks.Contains(Track))
+			{
+				Lanes.Add(FLane{Track, NAME_None, Members, true, true});
 				continue;
 			}
-			const int32 Index = Lanes.AddDefaulted();
-			Lanes[Index].Members.Add(I);
-			First.FindOrAdd(Track, Index);
+			TArray<FName> Vacant;
+			if (Track == TEXT("anim")) { Vacant = ChannelsByName; }
+			for (int32 I : Members)
+			{
+				Lanes.Add(FLane{Track, Rows[I].Channel, {I}});
+				Vacant.Remove(Rows[I].Channel);
+			}
+			Lanes[Head].bHead = true;
+			Lanes[Head].bToggle = Members.Num() > 1;
+			for (FName Name : Vacant) { Lanes.Add(FLane{Track, Name, {}}); }
 		}
-		for (const auto& Pair : First) { Lanes[Pair.Value].bToggle = TrackCounts[Pair.Key] > 1; }
 		Invalidate(EInvalidateWidgetReason::Layout);
+	}
+
+	void SDskTimeline::ResetLaneOrder()
+	{
+		Orders.Remove(ActionId);
+		RebuildLanes();
+	}
+
+	void SDskTimeline::ClearLaneOrders()
+	{
+		Orders.Reset();
+		RebuildLanes();
+	}
+
+	int32 SDskTimeline::Insertion(float Y) const
+	{
+		const int32 At = LaneAt(Y);
+		if (!Lanes.IsValidIndex(At)) { return At < 0 ? 0 : Lanes.Num(); }
+		int32 Begin = At, End = At + 1;
+		while (Begin > 0 && !Lanes[Begin].bHead) { --Begin; }
+		while (End < Lanes.Num() && !Lanes[End].bHead) { ++End; }
+		return Y < Top() + (Begin + End) * RowHeight * .5f ? Begin : End;
+	}
+
+	void SDskTimeline::FinishReorder(float Y)
+	{
+		const int32 At = Insertion(Y);
+		TArray<FName> Order;
+		for (int32 I = 0; I <= Lanes.Num(); ++I)
+		{
+			if (I == At) { Order.Add(MovingTrack); }
+			if (I < Lanes.Num() && Lanes[I].bHead && Lanes[I].Track != MovingTrack) { Order.Add(Lanes[I].Track); }
+		}
+		Orders.Add(ActionId, MoveTemp(Order));
+		MovingTrack = NAME_None;
+		InsertLine = INDEX_NONE;
+		RebuildLanes();
+	}
+
+	bool SDskTimeline::ChannelDrop(FVector2f Point, int32 ClipIndex)
+	{
+		TargetLane = INDEX_NONE;
+		DropIssue.Reset();
+		if (!OnChangeChannel || bTrim || Selection.Num() != 1 || !Rows.IsValidIndex(ClipIndex)
+			|| Rows[ClipIndex].Track != TEXT("anim") || FMath::Abs(Point.Y - StartPoint.Y) < 6.f) { return false; }
+		const int32 To = LaneAt(Point.Y);
+		if (To == LaneAt(StartPoint.Y)) { return false; }
+		const auto& Clip = Rows[ClipIndex];
+		if (!Lanes.IsValidIndex(To) || Lanes[To].Track != TEXT("anim") || Lanes[To].Channel.IsNone())
+		{
+			DropIssue = TEXT("请拖到展开的动画通道");
+			return true;
+		}
+		const FName Target = Lanes[To].Channel;
+		if (Target == Clip.Channel) { return false; }
+		TargetLane = To;
+		for (const auto& Other : Rows)
+		{
+			if (Other.Track != TEXT("anim") || Other.Channel != Target) { continue; }
+			if (Clip.StartMs < (Other.EndMs < 0 ? Duration : Other.EndMs) && Other.StartMs < (Clip.EndMs < 0 ? Duration : Clip.EndMs))
+			{
+				DropIssue = TEXT("该通道在此时段已被占用");
+				break;
+			}
+		}
+		return true;
+	}
+
+	FCursorReply SDskTimeline::OnCursorQuery(const FGeometry& Geo, const FPointerEvent& Event) const
+	{
+		if (!MovingTrack.IsNone()) { return FCursorReply::Cursor(EMouseCursor::GrabHandClosed); }
+		if (!DropIssue.IsEmpty()) { return FCursorReply::Cursor(EMouseCursor::SlashedCircle); }
+		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		const int32 Row = LaneAt(Point.Y);
+		if (Point.X >= Grip && Point.X < Header && Lanes.IsValidIndex(Row) && Lanes[Row].bHead && TrackCounts.Num() > 1)
+		{
+			return FCursorReply::Cursor(EMouseCursor::GrabHand);
+		}
+		return FCursorReply::Unhandled();
 	}
 
 	void SDskTimeline::ToggleFold(FName Track)
@@ -154,6 +256,9 @@ namespace UE::DreamSkill::Editor
 	void SDskTimeline::CancelGesture()
 	{
 		if (bSelecting || Drag != INDEX_NONE) { Selection = Before; }
+		MovingTrack = NAME_None;
+		InsertLine = TargetLane = INDEX_NONE;
+		DropIssue.Reset();
 		Drag = Magnet = INDEX_NONE;
 		bSelecting = bScrub = false;
 		Offset = 0;
@@ -165,7 +270,7 @@ namespace UE::DreamSkill::Editor
 		const FKey Key = Event.GetKey();
 		if (Key == EKeys::Escape)
 		{
-			const bool bGesture = Drag != INDEX_NONE || bSelecting || bScrub;
+			const bool bGesture = Drag != INDEX_NONE || bSelecting || bScrub || !MovingTrack.IsNone();
 			CancelGesture();
 			if (!bGesture) { SetSelection({}); NotifySelection(); }
 			return FReply::Handled().ReleaseMouseCapture();

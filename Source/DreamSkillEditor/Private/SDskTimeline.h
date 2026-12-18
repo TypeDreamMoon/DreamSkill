@@ -10,7 +10,7 @@ struct FAssetData;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FTimelineSelectionTest; }
+	namespace Tests { class FTimelineSelectionTest; class FLaneGestureTest; }
 
 	enum class EClipCommand : uint8 { Copy, Paste, Duplicate, Remove, Undo, Redo, Save, Play, Back, Forward };
 
@@ -20,7 +20,10 @@ namespace UE::DreamSkill::Editor
 		SLATE_BEGIN_ARGS(SDskTimeline) {}
 		SLATE_END_ARGS()
 		void Construct(const FArguments&) { SetClipping(EWidgetClipping::ClipToBounds); }
-		void Populate(const FDreamSkillAction* Action, int32 Rate, TConstArrayView<FDskCameraMarker> Shots = {});
+		void Populate(const FDreamSkillAction* Action, int32 Rate, TConstArrayView<FDskCameraMarker> Shots = {},
+			const TMap<FName, FName>& Channels = {});
+		void ResetLaneOrder();
+		void ClearLaneOrders();
 		void Zoom(float Factor);
 		void FocusClip(FGuid Id);
 		void SetSelection(TArray<FGuid> Ids);
@@ -35,22 +38,32 @@ namespace UE::DreamSkill::Editor
 		TFunction<void(FGuid, int32, int32)> OnCommit;
 		TFunction<void(FGuid)> OnPick;
 		TFunction<void(TArray<FGuid>, int32)> OnBatchMove;
+		TFunction<void(FGuid, FName)> OnChangeChannel;
 		TFunction<void(EClipCommand)> OnCommand;
 		TFunction<void(FDskCameraMarker)> OnShot;
 		TFunction<TSharedRef<SWidget>(int32)> OnMenu;
 		TFunction<void(const FAssetData&, int32)> OnAsset;
+		TFunction<void(const FAssetData&, int32, FName)> OnChannelAsset;
 		TFunction<void(FString)> OnError;
 
 	private:
 		friend class Tests::FTimelineSelectionTest;
+		friend class Tests::FLaneGestureTest;
 		static constexpr float Header = 166.f, Ruler = 43.f, RowHeight = 27.f;
+		static constexpr float Grip = Header - 20.f;
 		struct FLane
 		{
+			FName Track, Channel;
 			TArray<int32> Members;
-			bool bToggle = false;
+			bool bHead = false, bToggle = false;
 			bool Folded() const { return Members.Num() > 1; }
 		};
 		void RebuildLanes();
+		int32 LaneAt(float Y) const { return FMath::FloorToInt((Y - Top()) / RowHeight); }
+		int32 Insertion(float Y) const;
+		void FinishReorder(float Y);
+		bool ChannelDrop(FVector2f Point, int32 ClipIndex);
+		virtual FCursorReply OnCursorQuery(const FGeometry&, const FPointerEvent&) const override;
 		void ToggleFold(FName Track);
 		int32 HitClip(const FGeometry& Geo, FVector2f Point) const;
 		void BoxSelect(const FGeometry& Geo, FVector2f Point);
@@ -76,6 +89,12 @@ namespace UE::DreamSkill::Editor
 		TArray<FDreamSkillClip> Rows;
 		TArray<FDskCameraMarker> Cameras;
 		TArray<FLane> Lanes;
+		FGuid ActionId;
+		TMap<FGuid, TArray<FName>> Orders;
+		TArray<FName> ChannelsByName;
+		FName MovingTrack;
+		int32 InsertLine = INDEX_NONE, TargetLane = INDEX_NONE, AssetLane = INDEX_NONE;
+		FString DropIssue;
 		TMap<FName, int32> TrackCounts;
 		TSet<FName> FoldedTracks;
 		TArray<FGuid> Selection, Before;

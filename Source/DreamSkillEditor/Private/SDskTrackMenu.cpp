@@ -37,6 +37,8 @@ namespace UE::DreamSkill::Editor
 			if (Clipboard.Num()) { Entry(TEXT("粘贴到播放头    Ctrl+V"), EClipCommand::Paste); }
 			Menu.EndSection();
 		}
+		Menu.AddMenuEntry(INVTEXT("还原轨道顺序"), INVTEXT("只恢复当前动作的轨道显示顺序，不修改文件。"), Icons::Get("Timeline"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { Timeline->ResetLaneOrder(); })));
 		Menu.BeginSection(NAME_None, FText::FromString(FString::Printf(TEXT("添加轨道片段    /    %d ms"), Time)));
 		auto Add = [this, Time, &Menu](const TCHAR* Label, EInsertClip Kind, FString Resource = {})
 		{

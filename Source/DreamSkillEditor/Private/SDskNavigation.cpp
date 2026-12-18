@@ -41,7 +41,7 @@ namespace UE::DreamSkill::Editor
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
 				SNew(SComboButton).ButtonStyle(&Studio::Flat()).ContentPadding(FMargin(5, 2))
-				.ToolTipText(INVTEXT("在播放头处插入片段。也可以右键点击时间轴，或从内容浏览器拖入动画、Niagara 和声音。"))
+				.ToolTipText(INVTEXT("拖动轨道名旁的六点手柄调整顺序，纵向拖动动画可切换通道。也可以右键点击时间轴，或从内容浏览器拖入动画、Niagara 和声音。"))
 				.IsEnabled_Lambda([this] { const auto* A = Document->FindAction(Selected); return A && A->DurationMs > 0; })
 				.OnGetMenuContent_Lambda([this] { bPlaying = false; return InsertMenu(PositionMs); })
 				.ButtonContent()[Studio::Label(TEXT("+ 轨道"), FStyleColors::AccentBlue, 10, true)]
@@ -183,7 +183,7 @@ namespace UE::DreamSkill::Editor
 		FString Slot, Action;
 		if (State.ToString().Split(TEXT("."), &Slot, &Action)) { Expanded.Add(FName(*Slot)); }
 		Preview->Configure(*Document, State);
-		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers());
+		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers(), Document->Set().Channels);
 		BuildLibrary();
 		BuildDetails();
 		Seek(AtMs);
