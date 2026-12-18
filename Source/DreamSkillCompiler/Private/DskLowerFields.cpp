@@ -150,7 +150,7 @@ namespace UE::DreamSkill::Compiler::Lowering
 				}
 			}
 			else if (&Member == SpaceGroup || Member.Kind == ENodeKind::Timeline || (Member.Kind == ENodeKind::Group
-				&& (K.Equals(TEXT("Markers")) || K.Equals(TEXT("View")) || K.Equals(TEXT("CameraRig"))))) { continue; }
+				&& (K.Equals(TEXT("Markers")) || K.Equals(TEXT("View")) || K.Equals(TEXT("CameraRig")) || K.Equals(TEXT("Effects"))))) { continue; }
 			else if (Member.Kind == ENodeKind::Handler || (Member.Kind == ENodeKind::Group && K.Equals(TEXT("Execute"))))
 			{
 				auto& Handler = Out.Handlers.AddDefaulted_GetRef();

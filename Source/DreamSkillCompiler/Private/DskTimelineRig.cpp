@@ -1,38 +1,14 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskTimelineClock.h"
+#include "DskTimelineNumbers.h"
 
 namespace UE::DreamSkill::Compiler::Timeline
 {
 	namespace RigSyntax
 	{
-		static bool Scalar(const FWords& Words, int32& I, const TCHAR* Unit, double& Out)
-		{
-			const bool bNegative = Words.Symbol(I, TEXT("-"));
-			if (bNegative) { ++I; }
-			if (I >= Words.Num() || !Words[I].Is(ETokenKind::Number) || !Words[I].Unit.Equals(Unit, ESearchCase::CaseSensitive)
-				|| !FMath::IsFinite(Words[I].Number) || Words[I].Number > MAX_flt) { return false; }
-			Out = (bNegative ? -1. : 1.) * Words[I++].Number;
-			return true;
-		}
-
-		static bool Number(const FWords& Words, const TCHAR* Unit, float& Out)
-		{
-			int32 I = 0;
-			double Value;
-			if (!Scalar(Words, I, Unit, Value) || I != Words.Num()) { return false; }
-			Out = float(Value);
-			return true;
-		}
-
-		static bool Triple(const FWords& Words, const TCHAR* Unit, double& X, double& Y, double& Z)
-		{
-			int32 I = 0;
-			return Words.Symbol(I++, TEXT("(")) && Scalar(Words, I, Unit, X)
-				&& Words.Symbol(I++, TEXT(",")) && Scalar(Words, I, Unit, Y)
-				&& Words.Symbol(I++, TEXT(",")) && Scalar(Words, I, Unit, Z)
-				&& Words.Symbol(I++, TEXT(")")) && I == Words.Num();
-		}
+		using Numbers::Number;
+		using Numbers::Triple;
 
 		static bool ReadSetting(const FWords& Words, FStringView Field, FDreamSkillCameraKey& Key)
 		{
@@ -74,7 +50,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 			const FWords W(Doc, Node.ValueSpan);
 			if (Name.Equals(TEXT("Pivot")))
 			{
-				if (!RigSyntax::Triple(W, TEXT("cm"), Rig.Pivot.X, Rig.Pivot.Y, Rig.Pivot.Z))
+				if (!Numbers::Triple(W, TEXT("cm"), Rig.Pivot.X, Rig.Pivot.Y, Rig.Pivot.Z))
 				{
 					return Reject(Node, TEXT("CameraRig.Pivot needs three distances in cm."));
 				}

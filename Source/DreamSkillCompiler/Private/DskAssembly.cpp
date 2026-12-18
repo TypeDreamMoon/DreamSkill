@@ -304,6 +304,7 @@ namespace UE::DreamSkill::Compiler
 					return Fail(Issues, Expanded, Expanded.Nodes[Expanded.Root], TEXT("DSK1101"), TEXT("Action path is too long."));
 				}
 				for (const auto& Motion : Action.Motions) { Defer(Motion.Curve); }
+				for (const auto& Effect : Action.Effects) { Defer(Effect.Asset); Defer(Effect.Socket); }
 				Input.IndexAction(Slot, Action, Candidate);
 				if (!Assembly::BindAction(Input, Expanded, Slot, Action, Candidate, Issues)) { return false; }
 			}
