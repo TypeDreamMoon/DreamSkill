@@ -100,6 +100,7 @@ namespace UE::DreamSkill::Editor
 			}
 		}
 		SetResource(Key, Asset);
+		Arena->Invalidate();
 		Message = FText::GetEmpty();
 		Sample(TimeMs);
 		return true;

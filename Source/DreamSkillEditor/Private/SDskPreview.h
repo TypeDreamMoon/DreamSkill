@@ -5,6 +5,7 @@
 #include "DreamSkillAnimPlan.h"
 #include "DskShapeEditor.h"
 #include "DskCameraPreview.h"
+#include "DskSparring.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SBox;
@@ -30,6 +31,10 @@ namespace UE::DreamSkill::Editor
 		void ClearBindings();
 		bool LoadMannequin();
 		TSharedRef<SWidget> BindingPanel();
+		TSharedRef<SWidget> SparringPanel();
+		void UpdatePartners(int32 Count, bool Arrange = false, bool Reframe = true);
+		TFunction<void()> ShowPartners;
+		TSharedRef<FDskSparring> Arena = MakeShared<FDskSparring>();
 		void InvalidateShape();
 		bool BindAsset(FGuid Id, UObject* Asset, FString& Error);
 		bool CanBind(UObject* Asset, FString& Error) const;

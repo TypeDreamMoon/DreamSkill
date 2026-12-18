@@ -129,7 +129,7 @@ namespace UE::DreamSkill::Editor
 	}
 
 	bool FDskCameraPreview::Sample(const USkinnedMeshComponent* Body, int32 AtMs,
-		const FMinimalViewInfo& Base, FMinimalViewInfo& Out) const
+		const FMinimalViewInfo& Base, FMinimalViewInfo& Out, const USkinnedMeshComponent* Opponent) const
 	{
 		Out = Base;
 #if DSK_WITH_STAGE
@@ -138,19 +138,20 @@ namespace UE::DreamSkill::Editor
 		const auto Camera = ::DreamStage::SampleDnaStage(*Stage, Time).Camera;
 		if (!Camera.bActive) { return false; }
 
-		// Resolve only the two live shots into world space. No temporary actor, level lookup or gameplay cue.
-		const FTransform Subject = Body->GetComponentTransform();
+		// Resolve each live shot against the two preview bodies, without spawning gameplay actors.
 		auto Resolve = [&](FName Name, bool bLook)
 		{
 			if (const FName* Alias = Roles.Find(Name)) { Name = *Alias; }
+			const bool bTarget = Name == TEXT("Target") || Name == TEXT("TargetOrSelf") || Name == TEXT("Focus") || Name == TEXT("Enemy");
+			const auto* Subject = bTarget && IsValid(Opponent) ? Opponent : Body;
 			FString Socket = Name.ToString();
 			if (Socket.RemoveFromStart(TEXT("Socket(Self,")) && Socket.RemoveFromEnd(TEXT(")")))
 			{
 				Name = FName(*Socket.TrimStartAndEnd());
 			}
-			if (Body->GetSkinnedAsset() && !Name.IsNone() && Body->DoesSocketExist(Name)) { return Body->GetSocketTransform(Name); }
-			FTransform Result = Subject;
-			if (bLook && Body->GetSkinnedAsset()) { Result.SetLocation(Body->GetBounds().Origin); }
+			if (Subject->GetSkinnedAsset() && !Name.IsNone() && Subject->DoesSocketExist(Name)) { return Subject->GetSocketTransform(Name); }
+			FTransform Result = Subject->GetComponentTransform();
+			if (bLook && Subject->GetSkinnedAsset()) { Result.SetLocation(Subject->GetBounds().Origin); }
 			return Result;
 		};
 		FDnaStageData Placed;

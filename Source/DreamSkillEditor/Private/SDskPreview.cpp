@@ -42,6 +42,7 @@ namespace UE::DreamSkill::Editor
 			FEditorViewportClient::Draw(InView, PDI);
 			if (Shapes) { Shapes->Draw(PDI, Target.Get()); }
 			Gizmo.Draw(InView, PDI, Target.Get(), Shapes);
+			if (Arena) { Arena->Draw(PDI); }
 			if (!bFloor) { return; }
 			const auto Grid = FStyleColors::Panel.GetSpecifiedColor();
 			const auto Axis = FStyleColors::Secondary.GetSpecifiedColor();
@@ -63,6 +64,7 @@ namespace UE::DreamSkill::Editor
 		}
 
 		FShapeGizmo Gizmo;
+		TSharedPtr<FDskSparring> Arena;
 		bool bFloor = true;
 		TSharedPtr<FShapeEditor> Shapes;
 		TWeakObjectPtr<UPoseableMeshComponent> Target;
@@ -74,18 +76,20 @@ namespace UE::DreamSkill::Editor
 		SLATE_BEGIN_ARGS(SDskPreviewViewport) {}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments& Args, TSharedPtr<FShapeEditor> Shapes = nullptr)
+		void Construct(const FArguments& Args, TSharedPtr<FShapeEditor> Shapes = nullptr, TSharedPtr<FDskSparring> Partners = nullptr)
 		{
 			SEditorViewport::Construct(SEditorViewport::FArguments());
 			Body = NewObject<UPoseableMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			auto& Camera = static_cast<FSkillViewportClient&>(*Client);
 			Camera.Shapes = Shapes;
+			Arena = Partners;
+			Camera.Arena = Arena;
 			Camera.Target = Body;
 			Scene->AddComponent(Body, FTransform::Identity);
 			// Fill the unlit side of the pose without touching the level's lighting or exposure.
 			Scene->DirectionalLight->SetForwardShadingPriority(1);
-			auto* Fill = NewObject<UDirectionalLightComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			Fill = NewObject<UDirectionalLightComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			Fill->SetIntensity(1.05f);
 			Fill->SetCastShadows(false);
 			Scene->AddComponent(Fill, FTransform(FRotator(-16, -146, 0)));
@@ -196,10 +200,19 @@ namespace UE::DreamSkill::Editor
 			// Asset binding can precede the first layout pass. Fit the height using the actual viewport aspect.
 			const auto Box = Mesh()->GetBounds();
 			const double Aspect = FMath::Max(1.f, LastSize.X / FMath::Max(1.f, LastSize.Y));
-			const double Radius = FMath::Max(double(Box.BoxExtent.Z) * 1.32, Box.SphereRadius / Aspect);
+			FVector Center = Box.Origin;
+			double Radius = FMath::Max(double(Box.BoxExtent.Z) * 1.32, Box.SphereRadius / Aspect);
+			if (Arena && Arena->HasBodies())
+			{
+				FBox Floor(ForceInit);
+				Floor += FVector::ZeroVector;
+				for (int32 I = 0; I < Arena->Count; ++I) { Floor += Arena->Location(I); }
+				Center += Floor.GetCenter();
+				Radius = FMath::Max(Radius, (Floor.GetExtent().Size() + 105.) / Aspect);
+			}
 			const double Distance = Radius * Aspect / FMath::Tan(FMath::DegreesToRadians(Client->ViewFOV * 0.5));
-			Client->SetLookAtLocation(Box.Origin);
-			Client->SetViewLocation(Box.Origin - Client->GetViewRotation().Vector() * Distance);
+			Client->SetLookAtLocation(Center);
+			Client->SetViewLocation(Center - Client->GetViewRotation().Vector() * Distance);
 			Client->Invalidate();
 		}
 
@@ -230,14 +243,26 @@ namespace UE::DreamSkill::Editor
 				Base.FOV = Client->ViewFOV;
 			}
 			FMinimalViewInfo Desired;
-			Camera.Sample(Body, Ms, FreeCamera.GetValue(), Desired);
+			Camera.Sample(Body, Ms, FreeCamera.GetValue(), Desired, Arena ? Arena->Target() : nullptr);
 			PositionCamera(Desired);
 		}
 
 		void ResetView()
 		{
 			ReleaseCamera();
-			Client->SetViewRotation(FRotator(-9.f, 135.f, 0.f));
+			if (Arena && Arena->HasBodies())
+			{
+				const double Heading = Arena->Location(0).Rotation().Yaw - 82.;
+				Client->SetViewRotation(FRotator(-7.f, Heading, 0));
+				Scene->SetLightDirection(FRotator(-39., Heading - 32., 0));
+				Fill->SetWorldRotation(FRotator(-14., Heading + 54., 0));
+			}
+			else
+			{
+				Client->SetViewRotation(FRotator(-9.f, 135.f, 0.f));
+				Scene->SetLightDirection(FRotator(-32.f, 112.f, 0.f));
+				Fill->SetWorldRotation(FRotator(-16, -146, 0));
+			}
 			Frame();
 		}
 
@@ -252,6 +277,11 @@ namespace UE::DreamSkill::Editor
 		{
 			ReleaseCamera();
 			Effects.Reset();
+			if (Arena)
+			{
+				if (!Asset) { Arena->Reset(); }
+				Arena->Invalidate(true);
+			}
 			Body->SetSkinnedAssetAndUpdate(Asset);
 			if (Asset) { ResetView(); }
 			Client->Invalidate();
@@ -262,7 +292,15 @@ namespace UE::DreamSkill::Editor
 		{
 			if (Mesh())
 			{
-				SamplePoseLayers(*Body, FMath::Min(AtMs, FMath::Max(0, Action.DurationMs - 1)), Input, Error, Count);
+				if (Arena) { Arena->Update(Scene.Get(), *Body, Action, Input, AtMs); }
+				const int32 Local = FMath::Min(AtMs, FMath::Max(0, Action.DurationMs - 1));
+				if (Arena && Arena->Received.bReacting && Local == AtMs)
+				{
+					TArray<FDskPoseLayer> Pose(Input);
+					Arena->AddHeroReaction(*Body, Pose, AtMs);
+					SamplePoseLayers(*Body, Local, Pose, Error, Count);
+				}
+				else { SamplePoseLayers(*Body, Local, Input, Error, Count); }
 				Body->UpdateBounds();
 				Body->MarkRenderDynamicDataDirty();
 				Effects.Sample(Scene.Get(), Body, State, &Action, AtMs);
@@ -291,8 +329,10 @@ namespace UE::DreamSkill::Editor
 		TSharedRef<FPreviewScene> Scene = MakeShared<FPreviewScene>(FPreviewScene::ConstructionValues()
 			.SetLightRotation(FRotator(-32.f, 112.f, 0.f)).SetLightBrightness(2.55f)
 			.SetCreatePhysicsScene(false).SetTransactional(false));
+		UDirectionalLightComponent* Fill = nullptr;
 		UPoseableMeshComponent* Body = nullptr; // Referenced by Scene.
 		FDskEffectPreview Effects;
+		TSharedPtr<FDskSparring> Arena;
 		TSharedPtr<FShapeDraft> Resizing;
 		FDreamSkillHitDefinition OriginalShape;
 		double GrabX = 0;
@@ -371,6 +411,7 @@ namespace UE::DreamSkill::Editor
 								[this] { FollowCamera(!bFollowCamera); }, TEXT("按当前动作时间采样 DreamStage 机位，关闭后恢复自由视角。"), FMargin(8, 5)), 0, true)
 						]
 					]
+					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Blueprint", TEXT("对战"), [this] { if (ShowPartners) { ShowPartners(); } }, TEXT("打开多角色对战预览"))]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Visible", TEXT("网格"), [this] { View->ToggleFloor(); }, TEXT("切换地面参考线，间距 50 cm"))]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Refresh", TEXT("复位"), [this] { FollowCamera(false); View->ResetView(); }, TEXT("重置预览相机"))]
 				]
@@ -385,6 +426,11 @@ namespace UE::DreamSkill::Editor
 							if (!PlanError.IsEmpty()) { return FText::FromString(PlanError); }
 							if (!PoseError.IsEmpty()) { return FText::FromString(PoseError); }
 							FString Summary = FString::Printf(TEXT("动画 %d 层    ·    特效 %d"), LayerCount, ActiveEffects());
+							if (Arena->bEnabled)
+							{
+								return FText::FromString(FString::Printf(TEXT("主角 + %d 名对手    ·    命中 %d    ·    受击 %d"),
+									Arena->Count, Arena->Hits(), Arena->Received.Count));
+							}
 							const FString Hint = Shapes->Hint(View->Body);
 							if (!Hint.IsEmpty()) { Summary += TEXT("    /    ") + Hint; }
 							return FText::FromString(Summary);
@@ -396,7 +442,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::SetMesh(USkeletalMesh* Asset)
 	{
-		if (!View && Asset) { Host->SetContent(SAssignNew(View, SDskPreviewViewport, Shapes)); }
+		if (!View && Asset) { Host->SetContent(SAssignNew(View, SDskPreviewViewport, Shapes, Arena)); }
 		if (View)
 		{
 			View->SetBody(Asset);
@@ -417,6 +463,9 @@ namespace UE::DreamSkill::Editor
 	void SDskPreview::Configure(const FWorkspace& Document, FName State)
 	{
 		StageCamera.Configure(Document, State);
+		FString Slot, Local;
+		State.ToString().Split(TEXT("."), &Slot, &Local);
+		Arena->Configure(Document.Set().Slots.Find(FName(*Slot)));
 		if (State != Current || !StageCamera.HasCamera()) { FollowCamera(false); }
 		Current = State;
 		Plan = {};
@@ -517,12 +566,19 @@ namespace UE::DreamSkill::Editor
 		auto* Mesh = LoadObject<USkeletalMesh>(nullptr, *(BodyPath + TEXT(".SKM_Manny_Simple")));
 		auto* Sequence = LoadObject<UAnimSequence>(nullptr, *(PosePath + TEXT(".MM_Attack_01")));
 		if (!Mesh || !Sequence || !Mesh->GetSkeleton() || Mesh->GetSkeleton() != Sequence->GetSkeleton()) { return false; }
+		auto LoadTemplate = [&Root](const TCHAR* Name, UClass* Type) -> UObject*
+		{
+			const FString Path = Root + TEXT("Mannequins/") + Name;
+			return FPackageName::DoesPackageExist(Path) ? StaticLoadObject(Type, nullptr, *(Path + TEXT(".") + FPaths::GetBaseFilename(Path))) : nullptr;
+		};
+		auto* Opponent = Cast<USkeletalMesh>(LoadTemplate(TEXT("Meshes/SKM_Quinn_Simple"), USkeletalMesh::StaticClass()));
+		auto* Stand = Cast<UAnimSequence>(LoadTemplate(TEXT("Anims/Unarmed/MM_Idle"), UAnimSequence::StaticClass()));
+		auto* Flinch = Cast<UAnimSequence>(LoadTemplate(TEXT("Anims/Rifle/HitReact/MM_HitReact_Front_Med_01"), UAnimSequence::StaticClass()));
+		Arena->Defaults(Opponent, Stand, Flinch);
 		SetMesh(Mesh);
 		if (!Bound(PrimaryKey())) { SetResource(PrimaryKey(), Sequence); }
 		if (Plan.Layers.Num() > 1)
 		{
-			const FString Idle = Root + TEXT("Mannequins/Anims/Unarmed/MM_Idle");
-			auto* Stand = FPackageName::DoesPackageExist(Idle) ? LoadObject<UAnimSequence>(nullptr, *(Idle + TEXT(".MM_Idle"))) : nullptr;
 			for (const auto& Layer : Plan.Layers)
 			{
 				const FName Key(*Layer.Source);
@@ -544,9 +600,22 @@ namespace UE::DreamSkill::Editor
 		return true;
 	}
 
+	void SDskPreview::UpdatePartners(int32 Count, bool Arrange, bool Reframe)
+	{
+		if (Count > 0 && (!View || !View->Mesh()) && !LoadMannequin()) { return; }
+		if (Reframe) { FollowCamera(false); }
+		Arena->bEnabled = Count > 0;
+		Arena->Count = FMath::Clamp(Count, 1, FDskSparring::Capacity);
+		Arena->Active = FMath::Clamp(Arena->Active, 0, Arena->Count - 1);
+		Arena->Invalidate(Arrange);
+		Sample(TimeMs);
+		if (View && Reframe) { View->ResetView(); }
+	}
+
 	void SDskPreview::ClearBindings()
 	{
 		FollowCamera(false);
+		Arena->Reset();
 		Resources.Reset();
 		if (View) { View->Effects.ClearBindings(); }
 		Message = FText::GetEmpty();
