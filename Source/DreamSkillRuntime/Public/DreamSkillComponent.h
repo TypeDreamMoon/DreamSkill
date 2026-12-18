@@ -6,8 +6,10 @@
 #include "DreamSkillBackend.h"
 #include "DreamSkillEligibility.h"
 #include "DreamSkillControls.h"
+#include "DreamSkillSession.h"
 #include "DreamSkillComponent.generated.h"
 
+struct FDreamSkillSession;
 class UStateTree;
 class UDreamSkillTreeBridge;
 class UDreamSkillCombatDriver;
@@ -38,6 +40,16 @@ public:
 	UDreamSkillComponent();
 	bool Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error);
 	void Unequip();
+	/** Install an authoritative resolver after Equip. Share the same table for all competing writers. */
+	bool BindRoles(FDreamSkillRoleProvider Provider, TSharedPtr<FDreamSkillLeaseTable> Shared = {});
+	FDreamSkillSessionSnapshot SessionSnapshot() const;
+	bool ReadRole(const FDreamSkillActionHandle& Expected, FName Name, TArray<FDreamSkillRoleValue>& Values) const;
+	/** For gameplay signals outside the action timeline. Hit requires a unique authoritative occurrence ID. */
+	bool ResolveRoles(const FDreamSkillActionHandle& Expected, EDreamSkillRoleTiming Timing, FGuid Occurrence);
+	bool TransferTemporary(const FDreamSkillActionHandle& Expected, FName Name, uint64 Id, uint32 Generation);
+	bool MapClock(const FDreamSkillActionHandle& Expected, EDreamSkillClock Domain, EDreamSkillClock Source, int32 RatePermille, FString& Error);
+	bool PauseClock(const FDreamSkillActionHandle& Expected, EDreamSkillClock Domain, bool bPaused);
+	bool SampleClocks(const FDreamSkillActionHandle& Expected, int64 AtUs, FDreamSkillClockSample& Out, FString& Error) const;
 	/** Stage a complete compatible publication. Routed casts change versions only on returning to Idle. */
 	bool QueueRevision(const UDreamSkillSet& NewSet, UStateTree* Tree, FString& Error);
 	bool IsRouted() const { return ClockOwner.IsValid(); }
@@ -107,9 +119,14 @@ private:
 	FDreamSkillControls Controls;
 	FDreamSkillReply RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context);
 
+	TMap<FName, FDreamSkillRoleDeclaration> SetRoles;
+	FDreamSkillRoleProvider RoleProvider;
+	TSharedPtr<FDreamSkillLeaseTable> RoleLeases;
+	TSharedPtr<FDreamSkillSession> Session;
 	struct FAttempt
 	{
 		FDreamSkillRequest Data;
+		TSharedPtr<FDreamSkillSession> CandidateSession;
 		TSharedPtr<FDreamSkillPreparedAnimation> Animation;
 		TSharedPtr<FDreamSkillPreparedCombat> Combat;
 		TUniquePtr<FDreamSkillExecution> Candidate;
@@ -147,6 +164,7 @@ private:
 	TOptional<bool> DeferredEnd;
 
 	FName Prepare(FAttempt& Attempt, FName Slot, const FDreamSkillContext& Context, bool bPassive, FName InitialAction = NAME_None) const;
+	FName OpenSession(FAttempt& Attempt) const;
 	FName Check(FAttempt& Attempt) const;
 	FDreamSkillReply Submit(FAttempt&& Attempt);
 	FDreamSkillReply Resolve(FAttempt&& Attempt, FDreamSkillReply Reply);

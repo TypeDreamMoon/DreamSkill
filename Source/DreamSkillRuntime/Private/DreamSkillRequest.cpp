@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillSessionPrivate.h"
 #include "DreamSkillAnimationDriver.h"
 #include "DreamSkillCombatDriver.h"
 #include "DreamSkillPresentationDriver.h"
@@ -63,6 +64,9 @@ FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 			}
 		}
 	}
+	const FName Binding = OpenSession(Attempt);
+	if (!Binding.IsNone()) { return Binding; }
+	if (bResetRequested) { return TEXT("Unequipped"); }
 	const FName Reason = Backend->Query(Data);
 	if (!Reason.IsNone() || Data.Action()->bInstant) { return Reason; }
 	if (AnimationDriver)
@@ -81,6 +85,10 @@ FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context) const
 {
 	if (bBusy) { return TEXT("Busy"); }
+	// A project resolver can synchronously call back into the host, even in a preview.
+	// Use the normal transaction guard so teardown is deferred until the candidate is gone.
+	TOptional<FScope> Guard;
+	if (RoleProvider) { Guard.Emplace(*const_cast<UDreamSkillComponent*>(this)); }
 	FAttempt Attempt;
 	const FName Reason = Prepare(Attempt, Slot, Context, false);
 	return Reason.IsNone() ? Check(Attempt) : Reason;
@@ -138,7 +146,13 @@ FDreamSkillReply UDreamSkillComponent::EnterAction(const FDreamSkillActionHandle
 FDreamSkillReply UDreamSkillComponent::Submit(FAttempt&& Attempt)
 {
 	Attempt.Data.Sequence = Backend->NextSequence++;
-	const FName Reason = Check(Attempt);
+	FName Reason = Check(Attempt);
+	FString Error;
+	if (Reason.IsNone() && !bResetRequested && Attempt.CandidateSession && !Attempt.CandidateSession->Reserve(Error, Attempt.Data.bInternal ? Session.Get() : nullptr))
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("DreamSkill reservation failed: %s"), *Error);
+		Reason = TEXT("RoleReservation");
+	}
 	FDreamSkillReply Reply = Reason.IsNone() && !bResetRequested ? Backend->Request(Attempt.Data) : Reject(Reason);
 	if (Reply.Result == EDreamSkillResult::Pending)
 	{
@@ -156,6 +170,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 	const auto& Handle = Data.Handle;
 	const bool bRunning = Reply.Result == E::CommittedRunning;
 	const bool bPassive = Data.Definition->bPassive;
+	FString Error;
 	const bool bLost = Active && (DeferredEnd.IsSet() || !Backend->IsLive(Current()));
 	if (!Reply.Committed() && Reply.Result != E::Faulted)
 	{
@@ -163,6 +178,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		Reply = Reject(Reply.Reason);
 	}
 	else if (!Reply.Committed() || bResetRequested || bRunning == Data.Action()->bInstant ||
+		(Attempt.CandidateSession && !Attempt.CandidateSession->Step(0, Error)) ||
 		(bRunning && !Backend->IsLive(Handle)) || (Data.bInternal && (!Active || DeferredEnd.IsSet())))
 	{
 		// A committed fault cannot be retried as a free rejection.
@@ -186,6 +202,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 			bPlayingAnimation = false;
 			AnimationDriver->Stop(Attempt.Previous);
 		}
+		if (!bPassive) { Session = MoveTemp(Attempt.CandidateSession); }
 		if (Data.bInternal)
 		{
 			// Only the backend's generation changed during commit. Keep the original pinned definition.
@@ -247,6 +264,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		if (bPassive)
 		{
 			Attempt.Candidate->Finish(Handle);
+			Attempt.CandidateSession.Reset();
 			OnFinished.Broadcast(Handle);
 		}
 		else if (!bRunning || Reply.Result == E::Faulted)
@@ -254,6 +272,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 			Close(Reply.Result == E::Faulted, bRunning);
 		}
 	}
+	Attempt.CandidateSession.Reset();
 	OnDecision.Broadcast(Data.RequestId, Handle, Reply);
 	return Reply;
 }

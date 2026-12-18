@@ -102,6 +102,7 @@ void UDreamSkillComponent::TryInstallRevision()
 		Router->Routes = NextSet->Routes;
 		Router->Grants.Reset();
 	}
+	SetRoles = NextSet->RoleDeclarations;
 	Equipped = MoveTemp(NextDefinitions);
 	EquippedFingerprint = NextSet->Fingerprint;
 	EquippedFrameRate = NextSet->FrameRate;

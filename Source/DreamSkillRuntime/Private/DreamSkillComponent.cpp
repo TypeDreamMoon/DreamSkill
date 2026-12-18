@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillSessionPrivate.h"
 #include "DreamSkillAnimationDriver.h"
 #include "DreamSkillCombatDriver.h"
 #include "DreamSkillPresentationDriver.h"
@@ -59,6 +60,7 @@ bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapte
 	Backend->OnResolved.BindUObject(this, &UDreamSkillComponent::Receive);
 	OwnerId = FGuid::NewGuid();
 	Controls = MoveTemp(Ranges);
+	SetRoles = Set->RoleDeclarations;
 	Equipped = MoveTemp(Loaded);
 	EquippedFingerprint = Set->Fingerprint;
 	EquippedFrameRate = Set->FrameRate;
@@ -129,6 +131,9 @@ void UDreamSkillComponent::ResetHost()
 	Presentation = nullptr;
 	CombatDriver = nullptr;
 	Eligibility = {};
+	SetRoles.Reset();
+	RoleProvider = nullptr;
+	RoleLeases.Reset();
 	Equipped.Reset();
 	Controls = {};
 	DropRevision();
@@ -178,6 +183,7 @@ void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
 	}
 	Active->Finish(Handle);
 	Active.Reset();
+	Session.Reset();
 	Foreground = NAME_None;
 	DeferredEnd.Reset();
 	bRecovering = bCancelled;
@@ -247,9 +253,17 @@ bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, in
 bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs)
 {
 	if (bBusy || !Active || !Active->IsCurrent(Expected)) { return false; }
-	if (!CombatDriver && !IsValid(Presentation)) { return true; }
+	if (!Session && !CombatDriver && !IsValid(Presentation)) { return true; }
 	FScope Guard(*this);
 	const int32 Local = Active->GetLocalTimeMs();
+	// An interruption at t excludes t, even when the next sample is later.
+	const int32 VisibleMs = ExclusiveCutoffMs > Local ? Local : FMath::CeilToInt(ExclusiveCutoffMs) - 1;
+	FString Error;
+	if (Session && VisibleMs >= 0 && (!Session->Step(VisibleMs, Error) || bResetRequested || DeferredEnd.IsSet()))
+	{
+		Close(true, true);
+		return false;
+	}
 	if (CombatDriver && (!IsValid(CombatDriver) || !CombatDriver->Advance(Expected, Local, ExclusiveCutoffMs)))
 	{
 		Close(true, true);
@@ -257,8 +271,6 @@ bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expecte
 	}
 	if (IsValid(Presentation) && !DeferredEnd.IsSet() && !bResetRequested)
 	{
-		// An interruption at t excludes t, even when the next sample is later.
-		const int32 VisibleMs = ExclusiveCutoffMs > Local ? Local : FMath::CeilToInt(ExclusiveCutoffMs) - 1;
 		if (VisibleMs >= 0) { Presentation->Sample(Expected, VisibleMs); }
 	}
 	return true;

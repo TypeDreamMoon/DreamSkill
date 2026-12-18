@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamSkillExecution.h"
+#include "DreamSkillRoles.h"
 #include "DreamSkillBackend.generated.h"
 
 enum class EDreamSkillResult : uint8
@@ -36,6 +37,14 @@ struct DREAMSKILLRUNTIME_API FDreamSkillRequest
 	TSharedPtr<const FDreamSkillDefinition> Definition;
 	bool bInternal = false;
 	FDreamSkillContext Context;
+	/** A retained request cannot prolong a snapshot, a temporary object or a lease. */
+	TWeakPtr<const FDreamSkillRoleBindings> Roles;
+	bool ReadRole(FName Name, TArray<FDreamSkillRoleValue>& Out) const
+	{
+		Out.Reset();
+		const auto View = Roles.Pin();
+		return View && View->Read(Handle, Name, Out);
+	}
 	const FDreamSkillAction* Action() const { return Definition ? Definition->FindAction(Handle.ActionId) : nullptr; }
 };
 
