@@ -21,6 +21,7 @@
 		{ "Name": "DreamStage", "Enabled": true, "Optional": true }
 	],
 	"Modules": [
+		{ "Name": "DreamSkillShaders", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
 		{ "Name": "DreamSkillCore", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillRuntime", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillGAS", "Type": "Runtime", "LoadingPhase": "Default" },

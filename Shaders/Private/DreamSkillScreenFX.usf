@@ -1,0 +1,79 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+Texture2D SkillScene;
+SamplerState SkillSampler;
+float2 SkillInvExtent;
+float4 SkillInputRect;
+float4 SkillOutputRect;
+float4 SkillRadial;
+float4 SkillDistort;
+float4 SkillKeep;
+float4 SkillKeepTint;
+float4 SkillImpactTint;
+float SkillPhase;
+
+float4 ReadSkillColor(float2 LocalUV)
+{
+	// Clamp every bilinear tap to this player's half-texel inset, including distorted samples.
+	float2 Pixel = clamp(LocalUV * SkillInputRect.zw, 0.5, SkillInputRect.zw - 0.5);
+	return SkillScene.SampleLevel(SkillSampler, (SkillInputRect.xy + Pixel) * SkillInvExtent, 0);
+}
+
+float3 HueDirection(float3 RGB)
+{
+	float3 Chroma = RGB - dot(RGB, float3(1, 1, 1) / 3.0);
+	return Chroma * rsqrt(max(dot(Chroma, Chroma), 0.00001));
+}
+
+void MainPS(float4 Position : SV_Position, out float4 OutColor : SV_Target0)
+{
+	float2 UV = (Position.xy - SkillOutputRect.xy) / SkillOutputRect.zw;
+	float2 Scale = SkillOutputRect.zw / min(SkillOutputRect.z, SkillOutputRect.w);
+	float2 SampleUV = UV;
+
+	if (SkillDistort.w > 0)
+	{
+		float2 Delta = UV - SkillDistort.xy;
+		float R = length(Delta * Scale) / SkillDistort.z;
+		float Wave = sin(18.849556 * R - SkillPhase) * (1 - smoothstep(0.25, 1.0, R));
+		SampleUV += Delta * (SkillDistort.w * 0.16 * Wave);
+	}
+
+	OutColor = ReadSkillColor(SampleUV);
+	if (SkillRadial.w > 0)
+	{
+		float2 Delta = UV - SkillRadial.xy;
+		float R = length(Delta * Scale) / SkillRadial.z;
+		float2 StepUV = Delta * (0.026 * SkillRadial.w * smoothstep(0.4, 1.6, R));
+		[unroll]
+		for (int Tap = 1; Tap < 8; ++Tap)
+		{
+			OutColor.rgb += ReadSkillColor(SampleUV - StepUV * Tap).rgb;
+		}
+		OutColor.rgb *= 0.125;
+	}
+
+	float Luma = dot(OutColor.rgb, float3(0.2126, 0.7152, 0.0722));
+	if (SkillKeep.w > 0)
+	{
+		float R = length((UV - SkillKeep.xy) * Scale) / SkillKeep.z;
+		float Keep = 1 - smoothstep(0.8, 1.0, R);
+		float3 Hue = HueDirection(SkillKeepTint.rgb);
+		// An achromatic key keeps every hue inside the selected disc.
+		if (dot(Hue, Hue) > 0.5)
+		{
+			Keep *= smoothstep(0.65, 0.95, dot(Hue, HueDirection(OutColor.rgb)));
+		}
+		OutColor.rgb = lerp(OutColor.rgb, Luma.xxx, SkillKeep.w * (1 - Keep));
+	}
+
+	if (SkillImpactTint.w > 0)
+	{
+		float Ink = smoothstep(0.40, 0.48, Luma);
+		float Edge = smoothstep(0.04, 0.2, fwidth(Luma));
+		float3 Print = SkillImpactTint.rgb * lerp(Ink, 1 - Ink, Edge);
+		OutColor.rgb = lerp(OutColor.rgb, Print, SkillImpactTint.w);
+	}
+}
