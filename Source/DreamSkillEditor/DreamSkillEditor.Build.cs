@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 using UnrealBuildTool;
+using System.IO;
 
 public class DreamSkillEditor : ModuleRules
 {
@@ -12,5 +13,8 @@ public class DreamSkillEditor : ModuleRules
 			"UnrealEd", "ContentBrowser", "DesktopPlatform", "WorkspaceMenuStructure", "PropertyEditor", "AssetRegistry",
 			"Niagara", "AnimationCore", "DreamSkillAnimation", "GameplayAbilities", "GameplayTasks", "DreamSkillGAS", "DreamSkillCore", "DreamSkillRuntime", "DreamSkillLang", "DreamSkillCompiler"
 		});
+		bool bStage = File.Exists(Path.Combine(PluginDirectory, "..", "DreamStage", "DreamStage.uplugin"));
+		PrivateDefinitions.Add("DSK_WITH_STAGE=" + (bStage ? "1" : "0"));
+		if (bStage) { PrivateDependencyModuleNames.Add("DreamStageTypes"); }
 	}
 }
