@@ -5,6 +5,8 @@
   "version": "0.1.0",
   "publisher": "DreamMoon",
   "private": true,
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Snippets"],
   "scripts": { "test": "node --test" },
