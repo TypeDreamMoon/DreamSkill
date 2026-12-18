@@ -72,6 +72,21 @@ FName UDreamSkillCombatComponent::Prepare(const FDreamSkillRequest& Request, int
 	}
 	for (const auto& Clip : Action->Clips)
 	{
+		if (Clip.Track == TEXT("event"))
+		{
+			if (!ApplyTimedEffect) { return TEXT("TimedEffectBinding"); }
+			TArray<FString> Words;
+			Clip.Arguments.ParseIntoArrayWS(Words);
+			if (Clip.Verb != TEXT("apply") || Words.Num() < 6 || Words[1] != TEXT("to") ||
+				Words[3] != TEXT("then") || Words[4] != TEXT("emit")) { return TEXT("TimedEffectSyntax"); }
+			FString Signal;
+			for (int32 I = 5; I < Words.Num(); ++I) { Signal += Words[I]; }
+			if (Words[0].Len() >= NAME_SIZE || Words[2].Len() >= NAME_SIZE || Signal.Len() >= NAME_SIZE) { return TEXT("TimedEffectSyntax"); }
+			FRun::FEvent Event{Clip.StartMs, FName(*Words[0]), FName(*Words[2]), FName(*Signal)};
+			if (Event.Effect.IsNone() || Event.Role.IsNone() || Event.Signal.IsNone()) { return TEXT("TimedEffectSyntax"); }
+			Run->Events.Add(Event);
+			continue;
+		}
 		if (Clip.Track != TEXT("projectile")) { continue; }
 		TArray<FString> Args;
 		Clip.Arguments.ParseIntoArrayWS(Args);
@@ -98,6 +113,7 @@ FName UDreamSkillCombatComponent::Prepare(const FDreamSkillRequest& Request, int
 			Launch.Direction.ContainsNaN() || Launch.Direction.IsNearlyZero()) { return TEXT("ProjectileAim"); }
 		Launch.IsTarget = [Filter = Def->Filter, Accept = CanTarget](AActor& Target) { return !Accept || Accept(Filter, Target); };
 	}
+	Run->Events.StableSort([](const FRun::FEvent& A, const FRun::FEvent& B) { return A.AtMs < B.AtMs; });
 	Run->Shots.StableSort([](const FRun::FShot& A, const FRun::FShot& B) { return A.AtMs < B.AtMs; });
 
 	Run->bMotion = bEnableMotion && !Action->Motions.IsEmpty();
@@ -155,9 +171,19 @@ bool UDreamSkillCombatComponent::Advance(const FDreamSkillActionHandle& Handle, 
 	{
 		const double HitAt = Run->Schedule.IsValidIndex(Run->NextHit) ? Run->Schedule[Run->NextHit].AtMs : MAX_dbl;
 		const double FireAt = Run->Shots.IsValidIndex(Run->NextShot) ? Run->Shots[Run->NextShot].AtMs : MAX_dbl;
-		const double At = FMath::Min(HitAt, FireAt);
+		const double EventAt = Run->Events.IsValidIndex(Run->NextEvent) ? Run->Events[Run->NextEvent].AtMs : MAX_dbl;
+		const double At = FMath::Min3(HitAt, FireAt, EventAt);
 		if (At > LocalMs || At >= Cutoff) { break; }
-		if (HitAt <= FireAt)
+		if (EventAt == At)
+		{
+			const auto& Event = Run->Events[Run->NextEvent++];
+			if (!ApplyTimedEffect || !ApplyTimedEffect(Handle, Event.Effect, Event.Role))
+			{
+				return Fault(*Run, TEXT("TimedEffectFailed"));
+			}
+			if (Current == Run) { OnGameplayEvent.Broadcast(Handle, Event.Signal, Event.AtMs); }
+		}
+		else if (HitAt <= FireAt)
 		{
 			if (!DispatchHit(*Run, Run->NextHit++)) { return false; }
 		}

@@ -58,6 +58,10 @@ public:
 	TFunction<bool(const FString&, const TMap<FName, float>&, float&)> EvaluatePower;
 	/** Return true only on confirmed application, e.g. an accepted GameplayEffect. */
 	TFunction<bool(const FDreamSkillImpact&)> ApplyEffect;
+	/** event/apply is authoritative. Only a successful project effect may publish its signal. */
+	TFunction<bool(const FDreamSkillActionHandle&, FName /*Effect*/, FName /*Role*/)> ApplyTimedEffect;
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FGameplaySignal, FDreamSkillActionHandle, FName, int32);
+	FGameplaySignal OnGameplayEvent;
 	TFunction<bool(FName, FVector&)> ResolveMotion;
 	/** World origin and forward direction. Called at preflight and again at actual launch. */
 	TFunction<bool(FName, FName, double, FVector&, FVector&)> Aim;

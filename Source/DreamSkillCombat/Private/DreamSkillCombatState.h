@@ -8,6 +8,11 @@
 
 struct UDreamSkillCombatComponent::FRun final : FDreamSkillPreparedCombat
 {
+	struct FEvent
+	{
+		int32 AtMs;
+		FName Effect, Role, Signal;
+	};
 	struct FShot
 	{
 		int32 AtMs = 0;
@@ -27,6 +32,8 @@ struct UDreamSkillCombatComponent::FRun final : FDreamSkillPreparedCombat
 	FDreamSkillDefense Defense;
 	TArray<FDreamSkillHitSample> Schedule;
 	TArray<FShot> Shots;
+	TArray<FEvent> Events;
+	int32 NextEvent = 0;
 	TMap<FName, float> Snapshot, Powers;
 	TMap<int32, FPrevious> History;
 	TMap<FName, FTransform> Before, After;
