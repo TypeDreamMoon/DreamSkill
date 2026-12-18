@@ -7,6 +7,7 @@
 #include "SDskRoles.h"
 #include "SDskPair.h"
 #include "SDskTimeline.h"
+#include "SDskEffects.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -120,6 +121,7 @@ namespace UE::DreamSkill::Editor
 	{
 		PositionMs = FMath::Clamp(AtMs, 0, Timeline->EndTime());
 		Timeline->Seek(PositionMs);
+		Effects->Seek(PositionMs);
 		Preview->Sample(PositionMs);
 		Paired->Sample(PositionMs);
 		Rig->Sample(PositionMs);
@@ -192,6 +194,7 @@ namespace UE::DreamSkill::Editor
 		Roles->Configure(Document->Set(), Document->FindAction(State), State);
 		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers(), Document->Set().Channels);
 		Paired->Configure(Document->FindAction(State));
+		Effects->Populate(Document->FindAction(State));
 		Rig->Configure(Document, State);
 		BuildLibrary();
 		BuildDetails();

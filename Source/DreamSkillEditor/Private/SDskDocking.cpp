@@ -36,7 +36,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Timeline", TEXT("时间轴"), "Timeline" },
 			{ "DreamSkill.Roles", TEXT("角色与时钟"), "Action" },
 			{ "DreamSkill.Pair", TEXT("双人交互"), "Duel" },
-			{ "DreamSkill.Rig", TEXT("镜头"), "Preview" }
+			{ "DreamSkill.Rig", TEXT("镜头"), "Preview" },
+			{ "DreamSkill.Effects", TEXT("演出轨道"), "Timeline" }
 		};
 	}
 
@@ -74,6 +75,7 @@ namespace UE::DreamSkill::Editor
 			if (!Preview->Arena->bEnabled) { Preview->UpdatePartners(1, true); }
 		};
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
+		PaneContent[int32(EPane::Effects)] = EffectsPane();
 		PaneContent[int32(EPane::Rig)] = RigPane();
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
 		Paired->OnJump = [this](int32 Time) { bPlaying = false; Seek(Time); };
@@ -133,12 +135,14 @@ namespace UE::DreamSkill::Editor
 					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
 						->Split(Stack(0.60f, { EPane::Preview, EPane::Pair, EPane::Graph, EPane::Source, EPane::Roles }))
 						->Split(Stack(0.40f, { EPane::Details, EPane::Rig, EPane::Replay, EPane::Bindings, EPane::Duel })))
-					->Split(Stack(0.44f, { EPane::Timeline }))));
+					->Split(Stack(0.44f, { EPane::Timeline, EPane::Effects }))));
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
 		if (Layout != Default)
 		{
 			// Extend earlier layouts without replacing the user's dock arrangement.
 			FLayoutExtender Extender;
+			Extender.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId("DreamSkill.Effects"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Preview"), ELayoutExtensionPosition::After,
 				FTabManager::FTab(FTabId("DreamSkill.Pair"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Bindings"), ELayoutExtensionPosition::After,

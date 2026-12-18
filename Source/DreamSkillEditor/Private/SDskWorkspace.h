@@ -21,6 +21,7 @@ namespace UE::DreamSkill::Editor
 	enum class EInsertClip : uint8;
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
+	class SDskEffects;
 	class SDskGraph;
 	class SDskSkillProperties;
 	class SDskPreview;
@@ -29,7 +30,7 @@ namespace UE::DreamSkill::Editor
 	class SDskPair;
 	class SDskRigPanel;
 	namespace Tests { class FRigWorkflow; }
-	namespace Tests { class FPairWorkspace; class FStarfallPreview; }
+	namespace Tests { class FPairWorkspace; class FStarfallPreview; class FEffectsWorkspace; }
 
 	class SDskWorkspace final : public SCompoundWidget
 	{
@@ -50,6 +51,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FRoleDiagnostics;
 		friend class Tests::FPairWorkspace;
 		friend class Tests::FStarfallPreview;
+		friend class Tests::FEffectsWorkspace;
 		friend class Tests::FRigWorkflow;
 #endif
 
@@ -58,7 +60,7 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Count };
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -73,6 +75,8 @@ namespace UE::DreamSkill::Editor
 		void InspectSkill(bool Enable);
 		bool PendingProperties() const;
 		TSharedRef<SWidget> TimelinePane();
+		TSharedRef<SWidget> EffectsPane();
+		void InspectEffect(bool bSource);
 		TSharedRef<SWidget> Welcome();
 		TSharedRef<SWidget> Actions();
 		TSharedRef<SWidget> InsertMenu(int32 Time);
@@ -139,6 +143,7 @@ namespace UE::DreamSkill::Editor
 		bool bLoop = false;
 		float Speed = 1.f;
 		TSharedPtr<SDskTimeline> Timeline;
+		TSharedPtr<SDskEffects> Effects;
 		TSharedPtr<SDskPreview> Preview;
 		TSharedPtr<SDskReplay> Replay;
 		TSharedPtr<SDskRoles> Roles;
