@@ -4,6 +4,7 @@
 
 #include "DreamSkillAnimPlan.h"
 #include "DreamSkillViewer.h"
+#include "DreamSkillSpacePlayer.h"
 #include "DskShapeEditor.h"
 #include "DskCameraPreview.h"
 #include "DskSparring.h"
@@ -19,7 +20,7 @@ namespace UE::DreamSkill::Editor
 	class SDskPreviewViewport;
 	class SDskRigViewport;
 	class FDskRigViewport;
-	namespace Tests { class FStarfallPreview; class FRigViewportTest; }
+	namespace Tests { class FStarfallPreview; class FRigViewportTest; class FStarfallSpace; }
 
 	class SDskPreview final : public SCompoundWidget
 	{
@@ -32,6 +33,9 @@ namespace UE::DreamSkill::Editor
 		void FollowCamera(bool Enable);
 		void SetViewPolicy(EDreamSkillViewPolicy Choice);
 		EDreamSkillViewPolicy ViewPolicy() const { return Policy; }
+		FDreamSkillSpaceSample SpaceSample(int32 AtMs) const;
+		void SetSpaceReady(bool bReady);
+		void SkipLocalView(bool bSkip);
 		TFunction<void()> OnPolicyChanged;
 		const FDreamSkillViewSample& ViewerSample() const { return LocalView; }
 		TSharedRef<SWidget> ViewInspector(TFunction<void(int32)> Jump, TFunction<void()> Edit);
@@ -63,11 +67,14 @@ namespace UE::DreamSkill::Editor
 	private:
 		friend class FWorkspaceCapture;
 		friend class Tests::FStarfallPreview;
+		friend class Tests::FStarfallSpace;
 		friend class Tests::FRigViewportTest;
 		friend class SDskPreviewViewport;
 		TSharedRef<SWidget> RigOverlay();
 		float InsetWidth() const;
 		TSharedRef<SWidget> ViewerBar();
+		TSharedRef<SWidget> SpaceInspector();
+		FString SpaceStatus() const;
 		void ApplyViewer();
 		float ViewEV() const;
 		bool ViewerCamera() const;
@@ -90,6 +97,8 @@ namespace UE::DreamSkill::Editor
 		FDskCameraPreview StageCamera;
 		EDreamSkillViewPolicy Policy = EDreamSkillViewPolicy::Authored;
 		FDreamSkillViewSample LocalView{};
+		bool bSpaceReady = true;
+		int32 SkipMs = INDEX_NONE;
 		bool bFollowCamera = false;
 		FName Current;
 		int32 TimeMs = 0, LayerCount = 0;

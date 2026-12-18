@@ -25,6 +25,7 @@ namespace UE::DreamSkill::Editor
 		Cameras = Shots;
 		PairSpec = Action ? Action->Pair : FDreamSkillPairSpec{};
 		Viewer = Action ? Action->View : FDreamSkillViewSpec{};
+		Space = Action ? Action->Space : FDreamSkillSpaceSpec{};
 		Rig = Action ? Action->CameraRig : FDreamSkillCameraRig{};
 		RigSelection = NAME_None;
 		HeldA = HeldB = INDEX_NONE;
@@ -202,9 +203,14 @@ namespace UE::DreamSkill::Editor
 				if (Next - At > W + 20) { Label(At + 10, Y + 5, Name, Tint, true); }
 			}
 		}
+		const auto Requested = ReadViewPolicy ? ReadViewPolicy() : EDreamSkillViewPolicy::Authored;
+		auto AtSpace = [&](int32 Ms)
+		{
+			return ReadSpaceDemo ? ReadSpaceDemo(Ms) : FDreamSkillSpacePlayer::Evaluate(Space, Requested, Ms, true, false);
+		};
 		if (Viewer.bEnabled)
 		{
-			const auto Policy = ReadViewPolicy ? ReadViewPolicy() : EDreamSkillViewPolicy::Authored;
+			const auto Policy = Space.bEnabled ? AtSpace(CursorMs).LocalPolicy : Requested;
 			const auto Sample = FDreamSkillViewer::Evaluate(Viewer, Policy, Viewer.EnterMs);
 			const bool bOverride = Sample.Mode == EDreamSkillViewMode::Override;
 			const float Y = ViewTop();
@@ -222,7 +228,8 @@ namespace UE::DreamSkill::Editor
 			};
 			if (Policy == EDreamSkillViewPolicy::Off)
 			{
-				Label(Header + 8, Y + 5, TEXT("已关闭    ·    动作时间继续"), FStyleColors::Foreground);
+				Label(Header + 8, Y + 5, Space.bEnabled && AtSpace(CursorMs).bSkipped
+					? TEXT("已跳过本地显示    ·    动作时间继续") : TEXT("已关闭    ·    动作时间继续"), FStyleColors::Foreground);
 			}
 			else
 			{
@@ -246,6 +253,36 @@ namespace UE::DreamSkill::Editor
 							FStyleColors::AccentPurple.GetColor(Style), true, 1.5f);
 					}
 				}
+			}
+		}
+		if (Space.bEnabled)
+		{
+			const float Y = SpaceTop(), Enter = X(Geo, Space.EnterMs), Return = X(Geo, Space.ReturnMs);
+			const auto State = AtSpace(CursorMs);
+			const auto Color = State.bFallback || State.bSkipped ? FStyleColors::AccentOrange
+				: State.bInside ? FStyleColors::AccentPurple : FStyleColors::Foreground;
+			Box(1, 0, Y, Size.X, RowHeight - 1, FStyleColors::Recessed);
+			Label(12, Y + 5, TEXT("演出空间   /   Space"), FStyleColors::ForegroundHeader, true);
+			Box(3, Enter, Y + 3, FMath::Max(1.f, Return - Enter), RowHeight - 7,
+				FMath::Lerp(FStyleColors::Panel.GetColor(Style), Color.GetColor(Style), State.bInside ? .29f : .12f), true);
+			Box(4, Enter, Y + 2, 3, RowHeight - 5, FStyleColors::AccentPurple);
+			Box(4, Return, Y + 2, 3, RowHeight - 5, FStyleColors::AccentGreen);
+			const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+			const FString BeginText = FString::Printf(TEXT("切入  %d"), Space.EnterMs);
+			const FString EndText = FString::Printf(TEXT("交还  %d"), Space.ReturnMs);
+			const float BeginWidth = Measure->Measure(BeginText, Studio::Font(9, true)).X;
+			const float EndWidth = Measure->Measure(EndText, Studio::Font(9, true)).X;
+			if (Return - Enter > BeginWidth + 14.f) { Label(Enter + 8, Y + 5, BeginText, FStyleColors::AccentPurple, true); }
+			if (Size.X - Return > EndWidth + 12.f) { Label(Return + 8, Y + 5, EndText, FStyleColors::AccentGreen, true); }
+			const FString Text = State.bSkipped ? TEXT("跳过") : State.bFallback
+				? FString(State.LocalPolicy == EDreamSkillViewPolicy::Short ? TEXT("首帧失败 → 短版") : TEXT("首帧失败 → 原场景"))
+				: State.bRequested ? FString::Printf(TEXT("%s    ·    %d × %d"), *Space.Scene.ToString(), State.Size.X, State.Size.Y)
+				: FString(TEXT("无独立空间请求"));
+			const float Available = Return - Enter - BeginWidth - 20.f;
+			const float W = Measure->Measure(Text, Studio::Font(9, true)).X;
+			if (Available >= W)
+			{
+				Label(Enter + BeginWidth + 14.f + (Available - W) * .5f, Y + 5, Text, FStyleColors::ForegroundHeader, true);
 			}
 		}
 		if (PairSpec.bEnabled)
@@ -512,6 +549,14 @@ namespace UE::DreamSkill::Editor
 		{
 			if (Point.X < Header) { return Focus(); }
 			float Nearest = 7.f;
+			if (Space.bEnabled && Point.Y >= SpaceTop())
+			{
+				for (int32 Edge : { Space.EnterMs, Space.ReturnMs })
+				{
+					const float Gap = FMath::Abs(X(Geo, Edge) - Point.X);
+					if (Gap <= Nearest) { Anchor = Edge; Nearest = Gap; }
+				}
+			}
 			for (const auto& Marker : Markers)
 			{
 				const float Gap = FMath::Abs(X(Geo, Marker.Value) - Point.X);

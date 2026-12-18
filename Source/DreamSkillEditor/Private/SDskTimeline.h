@@ -5,6 +5,7 @@
 #include "DreamSkillDefinition.h"
 #include "DreamSkillPair.h"
 #include "DreamSkillViewer.h"
+#include "DreamSkillSpacePlayer.h"
 #include "DskCameraPreview.h"
 #include "Widgets/SLeafWidget.h"
 
@@ -13,7 +14,7 @@ struct FAssetData;
 namespace UE::DreamSkill::Editor
 {
 	namespace Tests { class FTimelineSelectionTest; class FLaneGestureTest; class FPairWorkspace; }
-	namespace Tests { class FStarfallPreview; class FRigViewportTest; }
+	namespace Tests { class FStarfallPreview; class FRigViewportTest; class FStarfallSpace; }
 
 	enum class EClipCommand : uint8 { Copy, Paste, Duplicate, Remove, Undo, Redo, Save, Play, Back, Forward };
 
@@ -42,6 +43,7 @@ namespace UE::DreamSkill::Editor
 		TFunction<void(FName, int32)> OnRigPick;
 		void SelectRigKey(FName Id) { RigSelection = Id; Invalidate(EInvalidateWidgetReason::Paint); }
 		TFunction<EDreamSkillViewPolicy()> ReadViewPolicy;
+		TFunction<FDreamSkillSpaceSample(int32)> ReadSpaceDemo;
 		TFunction<void(int32)> OnSeek;
 		TFunction<void(FGuid, int32, int32)> OnCommit;
 		TFunction<void(FGuid)> OnPick;
@@ -58,6 +60,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FTimelineSelectionTest;
 		friend class Tests::FPairWorkspace;
 		friend class Tests::FStarfallPreview;
+		friend class Tests::FStarfallSpace;
 		friend class Tests::FRigViewportTest;
 		friend class Tests::FLaneGestureTest;
 		friend class FWorkspaceCapture;
@@ -84,7 +87,8 @@ namespace UE::DreamSkill::Editor
 		int32 Snapped(const FGeometry& Geo, int32 Delta, bool bFree);
 		float RigTop() const { return Ruler + (Cameras.Num() ? RowHeight : 0.f); }
 		float ViewTop() const { return RigTop() + (Rig.bEnabled ? RowHeight * 2.f : 0.f); }
-		float PairTop() const { return ViewTop() + (Viewer.bEnabled ? RowHeight : 0.f); }
+		float SpaceTop() const { return ViewTop() + (Viewer.bEnabled ? RowHeight : 0.f); }
+		float PairTop() const { return SpaceTop() + (Space.bEnabled ? RowHeight : 0.f); }
 		float Top() const { return PairTop() + (PairSpec.bEnabled ? 3.f * RowHeight : 0.f); }
 		virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent&) override;
 		virtual bool SupportsKeyboardFocus() const override { return true; }
@@ -104,6 +108,7 @@ namespace UE::DreamSkill::Editor
 		TArray<FDreamSkillClip> Rows;
 		FDreamSkillPairSpec PairSpec;
 		FDreamSkillViewSpec Viewer;
+		FDreamSkillSpaceSpec Space;
 		FDreamSkillCameraRig Rig;
 		FName RigSelection;
 		int32 HeldA = INDEX_NONE, HeldB = INDEX_NONE;

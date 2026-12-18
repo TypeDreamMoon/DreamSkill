@@ -544,6 +544,10 @@ namespace UE::DreamSkill::Editor
 									: FText::FromString(TEXT("关键点    /    ") + Rig->Selected.ToString().Left(16));
 							}
 							FString Summary = FString::Printf(TEXT("动画 %d 层    ·    特效 %d"), LayerCount, ActiveEffects());
+							if (Action.Space.bEnabled)
+							{
+								Summary = TEXT("离线机位    ·    ") + SpaceStatus() + TEXT("    ·    未加载独立世界");
+							}
 							if (Arena->bEnabled)
 							{
 								return FText::FromString(FString::Printf(TEXT("主角 + %d 名对手    ·    命中 %d    ·    受击 %d"),
@@ -594,6 +598,12 @@ namespace UE::DreamSkill::Editor
 		const bool bHadRig = Rig->Enabled();
 		const auto* Selected = Document.FindAction(State);
 		const bool bNewRig = Selected && Selected->CameraRig.bEnabled;
+		if (bChanged || !Selected || Action.Space.bEnabled != Selected->Space.bEnabled || Selected->Space.Scene != Action.Space.Scene)
+		{
+			bSpaceReady = true;
+			SkipMs = INDEX_NONE;
+			Policy = EDreamSkillViewPolicy::Authored;
+		}
 		if (bChanged || bHadRig != bNewRig || (!bNewRig && !StageCamera.HasCamera()))
 		{
 			if (View) { View->ReleaseCamera(); View->SetExposure(0); }
@@ -710,9 +720,34 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::SetViewPolicy(EDreamSkillViewPolicy Choice)
 	{
+		if (!Action.Space.bEnabled && (Choice == EDreamSkillViewPolicy::Full || Choice == EDreamSkillViewPolicy::LowBudget)) { return; }
 		Policy = Choice;
+		SkipMs = INDEX_NONE;
 		bFollowCamera = Choice != EDreamSkillViewPolicy::Off && (Rig->Enabled() ? bFollowCamera : StageCamera.HasCamera());
 		Sample(TimeMs);
+		if (OnPolicyChanged) { OnPolicyChanged(); }
+	}
+
+	FDreamSkillSpaceSample SDskPreview::SpaceSample(int32 AtMs) const
+	{
+		return FDreamSkillSpacePlayer::Evaluate(Action.Space, Policy, AtMs, bSpaceReady, SkipMs >= 0 && AtMs >= SkipMs);
+	}
+
+	void SDskPreview::SetSpaceReady(bool bReady)
+	{
+		if (!Action.Space.bEnabled) { return; }
+		// Replay the selected readiness scenario from the start. No world or view is requested.
+		bSpaceReady = bReady;
+		SkipMs = INDEX_NONE;
+		ApplyViewer();
+		if (OnPolicyChanged) { OnPolicyChanged(); }
+	}
+
+	void SDskPreview::SkipLocalView(bool bSkip)
+	{
+		if (!Action.Space.bEnabled) { return; }
+		SkipMs = bSkip ? TimeMs : INDEX_NONE;
+		ApplyViewer();
 		if (OnPolicyChanged) { OnPolicyChanged(); }
 	}
 
@@ -728,7 +763,8 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ApplyViewer()
 	{
-		LocalView = FDreamSkillViewer::Evaluate(Action.View, Policy, TimeMs);
+		const auto Effective = Action.Space.bEnabled ? SpaceSample(TimeMs).LocalPolicy : Policy;
+		LocalView = FDreamSkillViewer::Evaluate(Action.View, Effective, TimeMs);
 		if (!View) { return; }
 		View->SetLocalRig(View->Mesh() && Action.View.bEnabled);
 		const bool bActive = !Action.View.bEnabled || LocalView.bActive;
@@ -877,6 +913,8 @@ namespace UE::DreamSkill::Editor
 		InsetHost->SetContent(SNullWidget::NullWidget);
 		Inset.Reset();
 		Policy = EDreamSkillViewPolicy::Authored;
+		bSpaceReady = true;
+		SkipMs = INDEX_NONE;
 		LocalView = {};
 		bFollowCamera = false;
 		if (View) { View->ReleaseCamera(); View->SetExposure(0); }
