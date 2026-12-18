@@ -47,3 +47,44 @@ if (Show->Bind(Host, Set) && Show->SetViewer(PC, EDreamSkillViewPolicy::Full)
 - Normal component ticks service prewarming. A manually driven host can call PumpSpaces and inspect SpaceStatus and SpaceOutput. CancelPrewarm when abandoning a pending cast. Do not delay gameplay while waiting. SkipViewer affects only that local presentation.
 
 The [network test](../../Source/DreamSkillTests/Private/DskStarfallWireProbe.cpp) drives two clients from a single server cast. Its test clock and preload window are local verification aids. Projects provide their own replication and preloading strategy.
+
+## Effect tracks
+
+A timed action with View can carry an Effects block. Each named event requires Kind, Start and End. Markers and offsets use the same action clock as the hit query. The end is exclusive and cannot exceed Recover. FadeIn and FadeOut use local durations. The normalized linear envelope multiplies Strength. All events are cosmetic and optional.
+
+~~~text
+Effects {
+    ChargeLight {
+        Kind = Light
+        Layer = Realm
+        Role = Hero
+        Socket = spine_03
+        Start = @Charge
+        End = @Release
+        FadeIn = 120ms
+        FadeOut = 150ms
+        Parameter = Rim
+        Color = (0.24, 0.55, 1)
+        Strength = 165
+        Budget = false
+    }
+}
+~~~
+
+| Kind | Project binding and ownership |
+|---|---|
+| Niagara | Bind a UNiagaraSystem. Attach to Role, an optional bone or Socket, or Weapon for one attached static prop. Offset and Radius are in cm. Rate changes the sampled age. Exposed float Strength, float Radius and linear Color user parameters can be driven. Parameter selects a different strength input. Without a strength input the envelope scales the local effect. |
+| Material | Realm only. Supply a UMaterialInterface or use the existing proxy materials. Parameter names a scalar or vector. Simultaneous tracks share one replacement per proxy. The first available replacement wins. Earlier materials return when the envelope ends. |
+| Light | Point, Spot or Rim use candelas, Radius and Offset. Environment grades only the independent camera's scene color, using Color and a clamped blend strength. |
+| Screen | Impact, Radial, Distort and KeepColor run after tone mapping on SM5 or higher. Radius is a fraction of the short axis. Offset uses normalized XY displacement from center. Rate sets distortion frequency. KeepColor preserves the chosen hue in the disc, or all hues for a white key. |
+| Sound, Music | Bind seekable USoundBase assets. SetMix(PC, Mix) changes that viewer's Sound and Music gains, Duck fraction during SFX, or bMuted. Split screen still shares the physical audio device. |
+
+Layer selects Battlefield, Realm or Both. Realm requires Space. For actor tracks visible in a realm, use Self or the copied Space.Role. Budget = false omits an event on LowBudget. Local screen and audio state follow the viewer. Battlefield lights and particles are shared, so they run once only when all local players are participating on the battlefield. The most restrictive viewer budget applies. A missing binding skips its event.
+
+### Reproduce the rendered example
+
+Copy the two DreamSource subfolders to your project's DreamSource directory. Generate [NS_StarBurst](DreamSource/FX/DreamSkill48/NS_StarBurst.dfs) using DreamFX and [M_StarMantle](DreamSource/Shader/DreamSkill48/M_StarMantle.dss) using DreamShader. Both outputs belong under /Game/DreamSkill48. The generated DreamShaderMaterialInstance needs DreamShader runtime support. The skill code accepts UMaterialInterface. It can also use an ordinary project material with the same parameters.
+
+Before starting the action, populate UDreamSkillPresentationComponent::Assets with loaded project objects. StarBurst, BladeTrail and StarMantle select the burst system, a trail system and the mantle material. StarTheme, ChargeSFX and ImpactSFX select three sounds. The [render fixture](../../Source/DreamSkillTests/Private/DskStarfallEffects.cpp) uses the Niagara AttributeReaderTrails template and [seekable demo sounds](../../Source/DreamSkillTests/Private/DskStarfallSound.cpp). The template and generated packages are external to this repository.
+
+In DreamStageTestHost, add -DreamSkillPerformance to the -DreamSkillRealmProbe game mode for the integrated test. Use -DreamSkillNoFilters to capture a control run. With -DreamSkillRealmFrames the test writes action-clock PNGs and a matching mono WAV in a new Saved/DreamSkillRealmProbe session folder. Audio device tests run separately with -AudioMixer -DeterministicAudio -EnableSound and the DreamSkillAudio. filter.
