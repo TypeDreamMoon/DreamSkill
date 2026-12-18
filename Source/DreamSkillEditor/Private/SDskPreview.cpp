@@ -13,6 +13,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -462,6 +463,46 @@ namespace UE::DreamSkill::Editor
 		Message = FText::GetEmpty();
 	}
 #if WITH_DEV_AUTOMATION_TESTS
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskShapeInput, "DreamSkill.Editor.Workspace.ViewportGesture",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FDskShapeInput::RunTest(const FString& Parameters)
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		FWorkspace Document;
+		FString Error;
+		if (!TestTrue(TEXT("Load authored shape"), Plugin && Document.Open(Plugin->GetBaseDir() / TEXT("Examples/Layered/Layered.dsks"), Error)
+			&& Document.Valid())) { return false; }
+		const FName State(TEXT("Strike.Cast"));
+		const auto* Action = Document.FindAction(State);
+		const auto Shapes = MakeShared<FShapeEditor>();
+		if (!Action) { AddError(TEXT("Strike.Cast missing")); return false; }
+		for (const auto& Clip : Action->Clips) { if (Clip.Track == TEXT("hit")) { Shapes->Select(Document, Clip.StableId); } }
+		const auto Selected = Shapes->Selection();
+		if (!TestTrue(TEXT("Local editable hit"), Selected && !Selected->bReadOnly)) { return false; }
+		auto Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+		if (!TestNotNull(TEXT("Engine preview mesh"), Body)) { return false; }
+		auto Viewport = SNew(SDskPreviewViewport, Shapes);
+		Viewport->SetBody(Body);
+		const FGeometry Geo = FGeometry::MakeRoot(FVector2f(640, 360), FSlateLayoutTransform());
+		const FModifierKeysState Shift(true, false, false, false, false, false, false, false, false);
+		const TSet<FKey> Buttons{ EKeys::LeftMouseButton };
+		const FPointerEvent Start(0, FVector2f(120, 90), FVector2f(120, 90), Buttons, EKeys::LeftMouseButton, 0, Shift);
+		const FPointerEvent Move(0, FVector2f(280, 90), FVector2f(120, 90), Buttons, EKeys::LeftMouseButton, 0, Shift);
+		const float Before = Selected->Hit.RadiusCm;
+		if (!TestTrue(TEXT("Resize interaction starts"), Viewport->OnPreviewMouseButtonDown(Geo, Start).IsEventHandled())) { return false; }
+		Viewport->OnMouseMove(Geo, Move);
+		TestTrue(TEXT("Resize changes preview only"), Selected->Hit.RadiusCm == 2 * Before && !Document.Dirty());
+		Viewport->OnKeyDown(Geo, FKeyEvent(EKeys::Escape, Shift, 0u, false, 0, 0));
+		TestEqual(TEXT("Escape reverts"), Selected->Hit.RadiusCm, Before);
+		Viewport->OnPreviewMouseButtonDown(Geo, Start);
+		Viewport->OnMouseMove(Geo, Move);
+		Viewport->OnMouseButtonUp(Geo, Move);
+		const auto Original = Document.Set().Fingerprint;
+		TestTrue(TEXT("Apply updates the source"), Selected->Apply(Document, Error) && Document.Set().Fingerprint != Original);
+		TestTrue(TEXT("Undo with no disk edits"), Document.Undo() && Document.Set().Fingerprint == Original && !Document.Dirty());
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskPreviewSample, "DreamSkill.Editor.Workspace.SkeletalPreview",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FDskPreviewSample::RunTest(const FString& Parameters)
