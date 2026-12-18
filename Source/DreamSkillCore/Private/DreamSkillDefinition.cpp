@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillDefinition.h"
+#include "DreamSkillIdentifier.h"
 
 namespace UE::DreamSkill::Definition
 {
@@ -14,21 +15,6 @@ namespace UE::DreamSkill::Definition
 				return false;
 			}
 			if (Pair.Value.bExplicit && !Pair.Value.Validate(Error)) { return false; }
-		}
-		return true;
-	}
-
-	static bool IsIdentifier(const FString& Text)
-	{
-		if (Text.IsEmpty() || Text.Equals(TEXT("None"), ESearchCase::IgnoreCase)) { return false; }
-		for (int32 Index = 0; Index < Text.Len(); ++Index)
-		{
-			const TCHAR C = Text[Index];
-			// iswalpha depends on the C locale. Keep Chinese IDs portable across hosts.
-			if (C != TEXT('_') && !FChar::IsAlpha(C) && !(C >= 0x3400 && C <= 0x9fff) && !(Index > 0 && FChar::IsDigit(C)))
-			{
-				return false;
-			}
 		}
 		return true;
 	}
@@ -208,6 +194,13 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 					return Fail(Error, Path, TEXT("View accepts camera presentation only."));
 				}
 			}
+		}
+		TSet<FName> EffectIds;
+		for (const FDreamSkillEffect& Effect : Action.Effects)
+		{
+			if (EffectIds.Contains(Effect.Id)) { return Fail(Error, Path + TEXT(".Effects.") + Effect.Id.ToString(), TEXT("Duplicate effect ID.")); }
+			if (!Effect.Validate(Action, Error)) { Error = Path + TEXT(".") + Error; return false; }
+			EffectIds.Add(Effect.Id);
 		}
 		if (Action.Pair.bEnabled && bPassive) { return Fail(Error, Path, TEXT("Interaction cannot be passive.")); }
 		if (Action.Pair.bEnabled && !Action.Pair.Validate(Action, Error))

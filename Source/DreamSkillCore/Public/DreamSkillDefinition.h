@@ -10,6 +10,7 @@
 #include "DreamSkillView.h"
 #include "DreamSkillCameraRig.h"
 #include "DreamSkillSpace.h"
+#include "DreamSkillEffects.h"
 #include "DreamSkillDefinition.generated.h"
 
 /** Compiled action-local interval [StartMs, EndMs). Window names are scoped to the action. */
@@ -337,6 +338,9 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	FDreamSkillSpaceSpec Space;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TArray<FDreamSkillEffect> Effects;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillTransition> Transitions;
