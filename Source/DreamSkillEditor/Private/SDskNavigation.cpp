@@ -125,43 +125,4 @@ namespace UE::DreamSkill::Editor
 		DrawRoutes(Via);
 	}
 
-	void SDskWorkspace::DrawRoutes(FGuid Via)
-	{
-		Routes->ClearChildren();
-		for (const auto& Route : Document->Set().Routes)
-		{
-			const bool bChosen = Via.IsValid() && Via == Route.StableId;
-			if (Route.From != Selected && !bChosen) { continue; }
-			const auto& Edge = Route.Edge;
-			const FString Caption = (bChosen ? TEXT("* ") : TEXT("")) + Edge.Id.ToString()
-				+ (Route.bOverride ? TEXT(" (override)") : TEXT(""));
-			FString Rule = Edge.Trigger.ToString();
-			if (!Edge.Window.IsNone()) { Rule += TEXT(" in ") + Edge.Window.ToString(); }
-			if (!Edge.Guard.IsEmpty()) { Rule += TEXT(" if ") + Edge.Guard; }
-			if (!Edge.Fallback.IsNone()) { Rule += TEXT(" else ") + Edge.Fallback.ToString(); }
-			Rule += TEXT("  /  ") + StaticEnum<EDreamSkillPriority>()->GetNameStringByValue(int64(Edge.Priority));
-			Routes->AddSlot().Padding(0, 2)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth()[Button(Route.From.ToString(), [this, From = Route.From] { Select(From, 0); })]
-					+ SHorizontalBox::Slot().FillWidth(1)
-					[
-						SNew(SButton).Text(FText::FromString(Caption))
-						.ToolTipText(FText::FromString(Edge.SourceFile + TEXT("  ") + FString::FromInt(Edge.SourceLine)))
-						.ButtonColorAndOpacity(bChosen ? FLinearColor(0.1f, 0.55f, 0.75f) : FLinearColor(0.37f, 0.44f, 0.52f))
-						.OnClicked_Lambda([this, Edge] { Show(Edge.SourceFile, Edge.SourceLine); return FReply::Handled(); })
-					]
-					+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("> ") + Edge.Target.ToString(), [this, Target = Edge.Target]
-					{
-						Select(Target == TEXT("End") ? FName(TEXT("Idle")) : Target, 0);
-					})]
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(4)[SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(Rule))]
-			];
-		}
-		Routes->ScrollToStart();
-	}
 }

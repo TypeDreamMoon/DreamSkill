@@ -81,7 +81,7 @@ namespace UE::DreamSkill::Editor
 				+ SSplitter::Slot().Value(0.46f)
 				[
 					SNew(SSplitter)
-					+ SSplitter::Slot().Value(0.45f)
+					+ SSplitter::Slot().Value(0.42f)
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight()[Transport()]
@@ -90,7 +90,8 @@ namespace UE::DreamSkill::Editor
 							SNew(SScrollBox) + SScrollBox::Slot()
 							[
 								SNew(SScrollBox).Orientation(Orient_Horizontal)
-								+ SScrollBox::Slot().FillSize(1)[SAssignNew(Timeline, SDskTimeline)]
+								+ SScrollBox::Slot().FillSize(1).MinSize(TAttribute<float>::CreateLambda([this]
+							{ return Timeline ? Timeline->MinimumWidth() : 480.f; }))[SAssignNew(Timeline, SDskTimeline)]
 							]
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(3)
@@ -98,12 +99,12 @@ namespace UE::DreamSkill::Editor
 							SNew(STextBlock).AutoWrapText(true).Text_Lambda([this] { return FText::FromString(Inspector); })
 						]
 					]
-					+ SSplitter::Slot().Value(0.26f)
+					+ SSplitter::Slot().Value(0.29f)
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight().Padding(2)
 						[
-							SNew(STextBlock).Text(INVTEXT("Routes   /   select an edge to open its source"))
+							SNew(STextBlock).Text(INVTEXT("Routes   /   Teal: current   Gold: attempted"))
 						]
 						+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(Routes, SScrollBox)]
 					]
