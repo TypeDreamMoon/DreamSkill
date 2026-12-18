@@ -120,6 +120,18 @@ namespace UE::DreamSkill::Compiler::Lowering
 	{
 		const FNode& Node = Doc.Nodes[Index];
 		Out.Id = FName(*Node.Name);
+		const FNode* PairGroup = nullptr;
+		const FNode* Instant = nullptr;
+		for (int32 Child : Node.Children)
+		{
+			const FNode& Member = Doc.Nodes[Child];
+			if (Member.Kind == ENodeKind::Group && Member.Name == TEXT("Interaction")) { PairGroup = &Member; }
+			if (Member.Kind == ENodeKind::Field && Member.Name == TEXT("Instant")) { Instant = &Member; }
+		}
+		if (PairGroup && Instant && Doc.Slice(Instant->ValueSpan) == TEXT("true"))
+		{
+			return Fail(Issues, Doc, *Instant, TEXT("DSK4102"), TEXT("Interaction cannot be instant."));
+		}
 		if (!LowerTimeline(Doc, Index, FrameRate, Out, Issues)) { return false; }
 		for (int32 Child : Node.Children)
 		{
@@ -155,6 +167,7 @@ namespace UE::DreamSkill::Compiler::Lowering
 				}
 			}
 			else if (Member.Kind != ENodeKind::Group) { return Invalid(Member, TEXT("Unexpected action member.")); }
+			else if (K.Equals(TEXT("Interaction"))) { continue; } // Resolve after roles and handlers, regardless of source order.
 			else if (K.Equals(TEXT("Cost")))
 			{
 				if (!Cost(Member, Out.Cost)) { return false; }
@@ -181,7 +194,7 @@ namespace UE::DreamSkill::Compiler::Lowering
 			}
 			else { return Invalid(Member, TEXT("Unknown action group.")); }
 		}
-		return true;
+		return !PairGroup || Interaction(Node, *PairGroup, Out);
 	}
 
 	bool FReader::Read(FDreamSkillDefinition& Out) const
@@ -222,6 +235,17 @@ namespace UE::DreamSkill::Compiler::Lowering
 			}
 			else if (Node.Kind != ENodeKind::Group) { return Invalid(Node, TEXT("Unexpected skill member.")); }
 			else if (!Group(Node, Out)) { return false; }
+		}
+		if (Out.bPassive && Out.Actions.ContainsByPredicate([](const FDreamSkillAction& A) { return A.Pair.bEnabled; }))
+		{
+			for (int32 Child : Root.Children)
+			{
+				const auto& Member = Doc.Nodes[Child];
+				if (Member.Kind == ENodeKind::Field && Member.Name == TEXT("Type"))
+				{
+					return Fail(Issues, Doc, Member, TEXT("DSK4102"), TEXT("Interaction cannot be passive."));
+				}
+			}
 		}
 		return true;
 	}

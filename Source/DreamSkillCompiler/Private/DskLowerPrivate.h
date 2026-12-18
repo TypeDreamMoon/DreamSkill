@@ -32,6 +32,7 @@ namespace UE::DreamSkill::Compiler::Lowering
 		bool Cost(const FNode& Group, TMap<FName, float>& Out) const;
 		bool Group(const FNode& Node, FDreamSkillDefinition& Out) const;
 		bool Action(int32 Index, FDreamSkillAction& Out) const;
+		bool Interaction(const FNode& ActionNode, const FNode& GroupNode, FDreamSkillAction& Out) const;
 		bool CheckReferences(const FDreamSkillDefinition& Skill) const;
 		bool Read(FDreamSkillDefinition& Out) const;
 	};

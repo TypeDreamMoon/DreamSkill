@@ -183,6 +183,12 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 		}
 		ActionIds.Add(Action.Id);
 		if (!ValidRoles(Action.RoleDeclarations, Error)) { return false; }
+		if (Action.Pair.bEnabled && bPassive) { return Fail(Error, Path, TEXT("Interaction cannot be passive.")); }
+		if (Action.Pair.bEnabled && !Action.Pair.Validate(Action, Error))
+		{
+			Error = Path + TEXT(".") + Error;
+			return false;
+		}
 		if (Action.bInstant ? Action.DurationMs != 0 || !Action.Windows.IsEmpty() : Action.DurationMs <= 0)
 		{
 			return Fail(Error, Path, TEXT("Expected a positive duration in ms or an instant action with no timeline."));

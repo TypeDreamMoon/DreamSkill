@@ -6,6 +6,7 @@
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
 #include "DreamSkillRoles.h"
+#include "DreamSkillPair.h"
 #include "DreamSkillDefinition.generated.h"
 
 /** Compiled action-local interval [StartMs, EndMs). Window names are scoped to the action. */
@@ -321,6 +322,9 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 	/** Authored anchors after frame, percent and offset resolution. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TMap<FName, int32> Markers;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FDreamSkillPairSpec Pair;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillTransition> Transitions;
