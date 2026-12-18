@@ -106,10 +106,15 @@ namespace UE::DreamSkill::Editor
 		];
 	}
 
-	void SDskReplay::LoadExample()
+	void SDskReplay::LoadExample(FName Input)
 	{
 		ClearTrace();
 		const auto& Set = Document->Set();
+		if (!Input.IsNone() && Set.Inputs.Contains(Input))
+		{
+			Script->SetText(FText::FromString(TEXT("0 ") + Input.ToString() + TEXT("\n100")));
+			return;
+		}
 		if (Set.SetId == TEXT("Training") && Set.Inputs.Contains(TEXT("IA_Step")))
 		{
 			Script->SetText(INVTEXT("0 IA_Step\n120 IA_Step\n200\n550"));

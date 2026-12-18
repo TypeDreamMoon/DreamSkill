@@ -2,6 +2,7 @@
 
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
+#include "DskSkillWizard.h"
 #include "DskSourceText.h"
 #include "DskLivePreview.h"
 #include "SDskPreview.h"
@@ -23,6 +24,20 @@ namespace UE::DreamSkill::Editor
 			const auto& Issue = Document->Diagnostics()[0];
 			Reveal(Issue.File, Issue.Diagnostic.Span.Line, Issue.Diagnostic.Span.Column);
 		}
+	}
+
+	void SDskWorkspace::NewSkill(bool Append)
+	{
+		FString SetPath;
+		FName State;
+		if (!ShowSkillWizard(*Document, Append, SetPath, State) || !Open(SetPath)) { return; }
+		Visit(State);
+		FString Slot, Action;
+		if (State.ToString().Split(TEXT("."), &Slot, &Action))
+		{
+			Replay->LoadExample(FName(*(TEXT("IA_") + Slot)));
+		}
+		Status = TEXT("已创建并校验  ") + State.ToString() + TEXT("    ·    在输入回放中运行新技能");
 	}
 
 	void SDskWorkspace::OpenExample()
@@ -51,6 +66,10 @@ namespace UE::DreamSkill::Editor
 				SNew(SComboButton).ButtonStyle(&Studio::Flat()).OnGetMenuContent(this, &SDskWorkspace::WindowMenu)
 					.IsEnabled_Lambda([this] { return bPanesReady; }).ButtonContent()[Studio::Label(TEXT("窗口"))]
 			]
+			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); })]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[SNew(SBox).IsEnabled_Lambda([this] { return Document->Valid(); })
+				[Studio::Tool("Icons.AddCircle", TEXT("添加技能"), [this] { NewSkill(true); }, TEXT("添加到当前技能集并配置路由与输入"))]]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.FolderOpen", TEXT("打开"), [this] { Browse(); }, TEXT("打开技能集  Ctrl+O"))]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
@@ -77,10 +96,11 @@ namespace UE::DreamSkill::Editor
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Studio::Icon("Icons.EditHierarchy", FStyleColors::AccentBlue, 38)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 6)[Studio::Label(TEXT("技能工作区"), FStyleColors::ForegroundHeader, 21, true)]
-			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("打开 .dsks 技能集，编排动作、调整窗口并回放输入。"), FStyleColors::Foreground, 11)]
+			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("创建或打开 .dsks 技能集，编排动作、调整窗口并回放输入。"), FStyleColors::Foreground, 11)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 24, 0, 0)
 			[
 				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); }, {}, FStyleColors::ForegroundHover), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("Ctrl+O"), FStyleColors::AccentBlue), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("打开两段连招示例"), [this] { OpenExample(); }), 4, true)]
 			]

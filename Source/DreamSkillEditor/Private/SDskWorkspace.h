@@ -58,6 +58,7 @@ namespace UE::DreamSkill::Editor
 		void Reveal(FString File, int32 Line = 1, int32 Column = 1);
 		void CheckSet();
 		void OpenExample();
+		void NewSkill(bool Append);
 		void Visit(FName State);
 		void StepFrame(int32 Direction);
 		TSharedRef<SWidget> Transport();

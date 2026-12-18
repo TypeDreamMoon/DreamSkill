@@ -20,7 +20,7 @@ namespace UE::DreamSkill::Editor
 		SLATE_END_ARGS()
 		void Construct(const FArguments&, TSharedRef<FWorkspace> Workspace);
 		void ClearTrace();
-		void LoadExample();
+		void LoadExample(FName Input = NAME_None);
 		void RunExample() { Run(false); if (Frames.Num() > 1) { Jump(1); } }
 		TFunction<void(const FDreamSkillSimFrame&)> OnFrame;
 
