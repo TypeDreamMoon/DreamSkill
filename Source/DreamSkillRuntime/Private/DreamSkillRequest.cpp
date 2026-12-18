@@ -38,6 +38,7 @@ FName UDreamSkillComponent::Prepare(FAttempt& Attempt, FName Slot, const FDreamS
 	Data.Handle = Attempt.Candidate->GetHandle();
 	Data.Slot = Slot;
 	Data.RequestId = FGuid::NewGuid();
+	Data.FrameRate = EquippedFrameRate;
 	Data.Definition = Attempt.Candidate->GetDefinition();
 	Data.Context = Context;
 	if (bPassive && !Data.Action()->bInstant) { return TEXT("UnsupportedPassiveDuration"); }
@@ -125,6 +126,7 @@ FDreamSkillReply UDreamSkillComponent::EnterAction(const FDreamSkillActionHandle
 	auto& Data = Attempt.Data;
 	Data.Definition = Active->GetDefinition();
 	Data.RequestId = FGuid::NewGuid();
+	Data.FrameRate = EquippedFrameRate;
 	Data.Handle = Expected;
 	++Data.Handle.Generation;
 	Data.Handle.ActionId = Action;

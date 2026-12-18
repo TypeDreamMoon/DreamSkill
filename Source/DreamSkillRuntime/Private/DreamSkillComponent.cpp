@@ -60,6 +60,7 @@ bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapte
 	Controls = MoveTemp(Ranges);
 	Equipped = MoveTemp(Loaded);
 	EquippedFingerprint = Set->Fingerprint;
+	EquippedFrameRate = Set->FrameRate;
 	return !bResetRequested;
 }
 

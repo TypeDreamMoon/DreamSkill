@@ -83,6 +83,7 @@ private:
 	// A running router is the sole clock source, including pending deadlines.
 	TWeakObjectPtr<UActorComponent> ClockOwner;
 	FString EquippedFingerprint;
+	int32 EquippedFrameRate = 60;
 	FDreamSkillControls Controls;
 	FDreamSkillReply RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context);
 

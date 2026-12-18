@@ -9,6 +9,7 @@
 #include "DreamSkillCombatComponent.generated.h"
 
 class UCurveFloat;
+class UDreamSkillNumbers;
 class USceneComponent;
 class UDreamSkillComponent;
 class UDreamSkillRouter;
@@ -55,7 +56,10 @@ public:
 	TFunction<uint64(AActor&)> TargetId;
 	/** Capture extra attributes at action entry. ElapsedMs includes all prior phases of this cast. */
 	TFunction<bool(const FDreamSkillRequest&, int64, TMap<FName, float>&)> Capture;
+	/** Optional legacy override. Without this override, evaluate authored parameters, snapshots and powers. */
 	TFunction<bool(const FString&, const TMap<FName, float>&, float&)> EvaluatePower;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="DreamSkill")
+	TObjectPtr<UDreamSkillNumbers> Numbers;
 	/** Return true only on confirmed application, e.g. an accepted GameplayEffect. */
 	TFunction<bool(const FDreamSkillImpact&)> ApplyEffect;
 	/** event/apply is authoritative. Only a successful project effect may publish its signal. */

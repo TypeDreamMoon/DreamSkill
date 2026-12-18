@@ -30,6 +30,7 @@ struct DREAMSKILLRUNTIME_API FDreamSkillRequest
 	FGuid RequestId;
 	/** Increasing per backend. Unlike RequestId this also orders rejected or delayed submissions. */
 	uint64 Sequence = 0;
+	int32 FrameRate = 60;
 	FName Slot;
 	FDreamSkillActionHandle Handle;
 	TSharedPtr<const FDreamSkillDefinition> Definition;

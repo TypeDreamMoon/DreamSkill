@@ -3,6 +3,7 @@
 #include "DreamSkillCombatComponent.h"
 #include "DreamSkillCombatState.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillNumbers.h"
 #include "DreamSkillRouter.h"
 #include "Components/SceneComponent.h"
 #include "Curves/CurveFloat.h"
@@ -48,10 +49,12 @@ FName UDreamSkillCombatComponent::Prepare(const FDreamSkillRequest& Request, int
 	{
 		if (Pair.Key.IsNone() || !FMath::IsFinite(Pair.Value)) { return TEXT("Snapshot"); }
 	}
+	FDreamSkillCalculation Calculation(Request, Numbers, Run->Snapshot, ExecutionMs, Request.FrameRate);
+	if (!EvaluatePower && !Calculation.CaptureAction(Run->Snapshot, Failure)) { return TEXT("Snapshot"); }
 	auto Power = [&](const FString& Formula, float& Value)
 	{
 		if (Formula.IsEmpty()) { Value = 0.f; return true; }
-		bool bOk = EvaluatePower ? EvaluatePower(Formula, Run->Snapshot, Value) : LexTryParseString(Value, *Formula);
+		const bool bOk = EvaluatePower ? EvaluatePower(Formula, Run->Snapshot, Value) : Calculation.Power(Formula, Value, Failure);
 		return bOk && FMath::IsFinite(Value);
 	};
 	auto Anchor = [&](FName Name)
