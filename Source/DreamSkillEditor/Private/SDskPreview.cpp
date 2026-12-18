@@ -7,6 +7,10 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/Package.h"
 #include "PreviewScene.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SEditorViewport.h"
@@ -179,11 +183,24 @@ namespace UE::DreamSkill::Editor
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FDskPreviewSample::RunTest(const FString& Parameters)
 	{
-		auto* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
-		if (!TestTrue(TEXT("Engine reference mesh"), Mesh && Mesh->GetSkeleton())) { return false; }
-		auto* Sequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);
-		Sequence->SetSkeleton(Mesh->GetSkeleton());
-		if (!TestTrue(TEXT("Transient sequence"), Sequence->CreateAnimation(Mesh) && Sequence->GetPlayLength() > 0.f)) { return false; }
+		// Reuse the template's compatible mesh and animation without importing or modifying project assets.
+		TRefCountPtr<UE::PackageName::IMountPoint> Mount;
+		const FString Root = TEXT("/Game/Characters/");
+		if (!FPackageName::MountPointExists(Root) && !FPaths::DirectoryExists(FPaths::ProjectContentDir() / TEXT("Characters")))
+		{
+			const FString Content = FPaths::ConvertRelativePathToFull(FPaths::RootDir() / TEXT("Templates/TemplateResources/High/Characters/Content/"));
+			if (!TestTrue(TEXT("UE template installed"), FPaths::FileExists(Content / TEXT("Mannequins/Anims/Unarmed/MM_Idle.uasset"))
+				&& FPaths::FileExists(Content / TEXT("Mannequins/Meshes/SKM_Manny_Simple.uasset")))) { return false; }
+			Mount = FPackageName::RegisterMountPoint(Root, Content);
+			if (!TestTrue(TEXT("Temporary template mount"), Mount.IsValid())) { return false; }
+		}
+		ON_SCOPE_EXIT { if (Mount.IsValid()) { FPackageName::UnRegisterMountPoint(Mount); } };
+		auto* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		auto* Sequence = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"));
+		if (!TestTrue(TEXT("Template mannequin and idle"), Mesh && Sequence && Mesh->GetSkeleton() &&
+			Sequence->GetSkeleton() == Mesh->GetSkeleton() && Sequence->GetPlayLength() > 0.f)) { return false; }
+		const bool bMeshDirty = Mesh->GetPackage()->IsDirty();
+		const bool bSequenceDirty = Sequence->GetPackage()->IsDirty();
 		const auto Viewport = SNew(SDskPreviewViewport);
 		Viewport->SetBody(Mesh);
 		const auto* Body = Viewport->Body;
@@ -196,6 +213,7 @@ namespace UE::DreamSkill::Editor
 		TestFalse(TEXT("Sampling leaves player stopped"), Body->IsPlaying());
 		Viewport->ResetClips();
 		TestNull(TEXT("Clear action binding"), Viewport->Clip(TEXT("Sword.A1")));
+		TestTrue(TEXT("Source packages unchanged"), Mesh->GetPackage()->IsDirty() == bMeshDirty && Sequence->GetPackage()->IsDirty() == bSequenceDirty);
 		return !HasAnyErrors();
 	}
 #endif
