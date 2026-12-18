@@ -1,6 +1,6 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Common.ush"
 
 Texture2D SkillScene;
 SamplerState SkillSampler;
@@ -27,9 +27,9 @@ float3 HueDirection(float3 RGB)
 	return Chroma * rsqrt(max(dot(Chroma, Chroma), 0.00001));
 }
 
-void MainPS(float4 Position : SV_Position, out float4 OutColor : SV_Target0)
+void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, in FStereoPSInput StereoInput, out float4 OutColor : SV_Target0)
 {
-	float2 UV = (Position.xy - SkillOutputRect.xy) / SkillOutputRect.zw;
+	float2 UV = (UVAndScreenPos.xy / SkillInvExtent - SkillInputRect.xy) / SkillInputRect.zw;
 	float2 Scale = SkillOutputRect.zw / min(SkillOutputRect.z, SkillOutputRect.w);
 	float2 SampleUV = UV;
 
@@ -46,13 +46,13 @@ void MainPS(float4 Position : SV_Position, out float4 OutColor : SV_Target0)
 	{
 		float2 Delta = UV - SkillRadial.xy;
 		float R = length(Delta * Scale) / SkillRadial.z;
-		float2 StepUV = Delta * (0.026 * SkillRadial.w * smoothstep(0.4, 1.6, R));
+		float2 StepUV = Delta * (0.008 * SkillRadial.w * smoothstep(0.4, 1.6, R));
 		[unroll]
-		for (int Tap = 1; Tap < 8; ++Tap)
+		for (int Tap = 1; Tap < 12; ++Tap)
 		{
 			OutColor.rgb += ReadSkillColor(SampleUV - StepUV * Tap).rgb;
 		}
-		OutColor.rgb *= 0.125;
+		OutColor.rgb *= 1.0 / 12.0;
 	}
 
 	float Luma = dot(OutColor.rgb, float3(0.2126, 0.7152, 0.0722));
@@ -71,7 +71,7 @@ void MainPS(float4 Position : SV_Position, out float4 OutColor : SV_Target0)
 
 	if (SkillImpactTint.w > 0)
 	{
-		float Ink = smoothstep(0.40, 0.48, Luma);
+		float Ink = smoothstep(0.47, 0.54, Luma);
 		float Edge = smoothstep(0.04, 0.2, fwidth(Luma));
 		float3 Print = SkillImpactTint.rgb * lerp(Ink, 1 - Ink, Edge);
 		OutColor.rgb = lerp(OutColor.rgb, Print, SkillImpactTint.w);
