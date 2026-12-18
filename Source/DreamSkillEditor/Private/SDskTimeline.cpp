@@ -135,9 +135,10 @@ namespace UE::DreamSkill::Editor
 			const auto Tint = Studio::Tint(Clip.Track);
 			Box(1, 0, Y, Size.X, RowHeight - 1, bSelected ? FStyleColors::SelectParent : (I % 2 ? FStyleColors::Recessed : FStyleColors::Panel));
 			Box(2, 0, Y, Header - 1, RowHeight - 1, bSelected ? FStyleColors::SelectInactive : FStyleColors::Header);
-			Box(3, 12, Y + 9, 4, 10, Tint, true);
-			Label(24, Y + 6, Clip.Track.ToString().Left(10), bSelected ? Tint : FStyleColors::ForegroundHeader, true);
-			Label(89, Y + 6, Clip.Verb.ToString().Left(10), FStyleColors::Foreground);
+			FSlateDrawElement::MakeBox(Out, Layer + 3, Geo.ToPaintGeometry(FVector2f(16, 16),
+				FSlateLayoutTransform(FVector2f(9, Y + 6))), Icons::Brush(Icons::Track(Clip.Track)), ESlateDrawEffect::None, Tint.GetColor(Style));
+			Label(32, Y + 6, Clip.Track.ToString().Left(10), bSelected ? Tint : FStyleColors::ForegroundHeader, true);
+			Label(99, Y + 6, Clip.Verb.ToString().Left(10), FStyleColors::Foreground);
 			if (bRange)
 			{
 				if (bSelected) { Box(3, Left - 1, Y + 2, W + 2, RowHeight - 4, FStyleColors::ForegroundHeader, true); }

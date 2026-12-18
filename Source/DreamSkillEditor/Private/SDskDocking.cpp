@@ -20,15 +20,15 @@ namespace UE::DreamSkill::Editor
 			FName Icon;
 		};
 		const FPanel Panes[] = {
-			{ "DreamSkill.Skills", TEXT("技能"), "Icons.TagCollection" },
-			{ "DreamSkill.Files", TEXT("文件"), "Icons.FolderClosed" },
-			{ "DreamSkill.Preview", TEXT("角色预览"), "Icons.box-perspective" },
-			{ "DreamSkill.Graph", TEXT("状态图"), "Icons.Blueprint" },
-			{ "DreamSkill.Source", TEXT("源码"), "Icons.C++" },
-			{ "DreamSkill.Details", TEXT("属性"), "Icons.Settings" },
-			{ "DreamSkill.Replay", TEXT("输入回放"), "Icons.Play" },
-			{ "DreamSkill.Bindings", TEXT("资源"), "Icons.Link" },
-			{ "DreamSkill.Timeline", TEXT("时间轴"), "Icons.EditHierarchy" }
+			{ "DreamSkill.Skills", TEXT("技能"), "Skills" },
+			{ "DreamSkill.Files", TEXT("文件"), "Files" },
+			{ "DreamSkill.Preview", TEXT("角色预览"), "Preview" },
+			{ "DreamSkill.Graph", TEXT("状态图"), "Graph" },
+			{ "DreamSkill.Source", TEXT("源码"), "Source" },
+			{ "DreamSkill.Details", TEXT("属性"), "Details" },
+			{ "DreamSkill.Replay", TEXT("输入回放"), "Replay" },
+			{ "DreamSkill.Bindings", TEXT("资源"), "Bindings" },
+			{ "DreamSkill.Timeline", TEXT("时间轴"), "Timeline" }
 		};
 	}
 
@@ -71,7 +71,7 @@ namespace UE::DreamSkill::Editor
 					Tab->SetOnTabActivated(SDockTab::FOnTabActivatedCallback::CreateSPLambda(SharedThis(this),
 						[this, I](TSharedRef<SDockTab>, ETabActivationCause) { Activated(EPane(I)); }));
 					return Tab;
-				})).SetDisplayName(FText::FromString(Spec.Title)).SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), Spec.Icon));
+				})).SetDisplayName(FText::FromString(Spec.Title)).SetIcon(Icons::Get(Spec.Icon));
 		}
 	}
 
@@ -145,7 +145,7 @@ namespace UE::DreamSkill::Editor
 		for (int32 I = 0; I < PaneContent.Num(); ++I)
 		{
 			const auto& Spec = Docking::Panes[I];
-			Menu.AddMenuEntry(FText::FromString(Spec.Title), {}, FSlateIcon(FAppStyle::GetAppStyleSetName(), Spec.Icon),
+			Menu.AddMenuEntry(FText::FromString(Spec.Title), {}, Icons::Get(Spec.Icon),
 				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
 		}
 		Menu.AddMenuSeparator();

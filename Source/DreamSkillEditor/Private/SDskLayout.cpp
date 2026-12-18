@@ -81,7 +81,7 @@ namespace UE::DreamSkill::Editor
 	TSharedRef<SWidget> SDskWorkspace::HeaderBar()
 	{
 		return Studio::Surface(FStyleColors::Panel, SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0, 8, 0).VAlign(VAlign_Center)[Studio::Icon("Icons.EditHierarchy", FStyleColors::AccentBlue, 21)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0, 8, 0).VAlign(VAlign_Center)[Studio::Glyph("DreamSkill", FStyleColors::AccentBlue, 21)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(TEXT("DreamSkill"), FStyleColors::ForegroundHeader, 13, true)]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(14, 0)
 			[
@@ -122,7 +122,7 @@ namespace UE::DreamSkill::Editor
 		return SNew(SBox).VAlign(VAlign_Center).HAlign(HAlign_Center)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Studio::Icon("Icons.EditHierarchy", FStyleColors::AccentBlue, 38)]
+			+ SVerticalBox::Slot().AutoHeight()[Studio::Glyph("DreamSkill", FStyleColors::AccentBlue, 38)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 6)[Studio::Label(TEXT("技能工作区"), FStyleColors::ForegroundHeader, 21, true)]
 			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("创建或打开 .dsks 技能集，编排动作、调整窗口并回放输入。"), FStyleColors::Foreground, 11)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 24, 0, 0)

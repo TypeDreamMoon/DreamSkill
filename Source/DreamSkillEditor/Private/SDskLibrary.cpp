@@ -59,7 +59,7 @@ namespace UE::DreamSkill::Editor
 				[
 					Studio::Surface(bCurrent ? FStyleColors::SelectParent : FStyleColors::Panel,
 						Studio::Click(SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)[Studio::Icon("Icons.C++", Color, 14)]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)[Studio::Glyph(File.EndsWith(TEXT(".dtr")) ? "Graph" : File.EndsWith(TEXT(".dsk")) ? "Skills" : "Source", Color, 14)]
 						+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(File, bCurrent ? FStyleColors::AccentBlue : FStyleColors::ForegroundHeader)]
 						+ SHorizontalBox::Slot().AutoWidth()
 						[SNew(STextBlock).ColorAndOpacity(FStyleColors::AccentOrange).Text_Lambda([this, File] { return Document->Dirty(File) ? INVTEXT("*") : FText::GetEmpty(); })],
@@ -112,7 +112,7 @@ namespace UE::DreamSkill::Editor
 					[
 						Studio::Surface(bHere ? FStyleColors::SelectInactive : FStyleColors::Panel, Studio::Click(SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
-							[Studio::Icon("Icons.Play", bHere ? FStyleColors::ForegroundHover : FStyleColors::Foreground, 11)]
+							[Studio::Glyph("Action", bHere ? FStyleColors::ForegroundHover : FStyleColors::Foreground, 11)]
 							+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Action->Id.ToString(), bHere ? FStyleColors::ForegroundHover : FStyleColors::ForegroundHeader)]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(Length, FStyleColors::Foreground, 9)],
 							[this, State] { Visit(State); }, State.ToString(), FMargin(12, 5, 6, 5)), 0, true)

@@ -127,7 +127,7 @@ namespace UE::DreamSkill::Editor
 			[
 				Studio::Click(SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
-					[Studio::Icon("Icons.FilledCircle", Studio::Tint(Event.Track), 7)]
+					[Studio::Glyph(Icons::Track(Event.Track), Studio::Tint(Event.Track), 14)]
 					+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Event.Arguments.IsEmpty() ? Event.Verb.ToString() : Event.Arguments, FStyleColors::ForegroundHeader, 9)]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::Printf(TEXT("%d ms"), Event.StartMs), FStyleColors::Foreground, 9)],
 					[this, Id = Event.StableId] { Pick(Id); }, Event.Arguments, FMargin(5, 4))

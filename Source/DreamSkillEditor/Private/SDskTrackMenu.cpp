@@ -2,6 +2,7 @@
 
 #include "SDskWorkspace.h"
 #include "DskInsertClip.h"
+#include "DskIcons.h"
 #include "SDskPreview.h"
 #include "Animation/AnimSequence.h"
 #include "ContentBrowserModule.h"
@@ -21,7 +22,9 @@ namespace UE::DreamSkill::Editor
 		Menu.BeginSection(NAME_None, FText::FromString(FString::Printf(TEXT("添加轨道片段    /    %d ms"), Time)));
 		auto Add = [this, Time, &Menu](const TCHAR* Label, EInsertClip Kind, FString Resource = {})
 		{
-			Menu.AddMenuEntry(FText::FromString(Label), {}, FSlateIcon(), FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this),
+			const FName Glyph = Kind == EInsertClip::Animation ? "Animation" : Kind == EInsertClip::Niagara ? "Effects" :
+				Kind == EInsertClip::Sound ? "Sound" : Kind == EInsertClip::Combo ? "Combo" : Kind == EInsertClip::Cancel ? "Cancel" : "Hit";
+			Menu.AddMenuEntry(FText::FromString(Label), {}, Icons::Get(Glyph), FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this),
 				[this, Time, Kind, Resource]
 				{
 					if (Kind == EInsertClip::Sound || Kind == EInsertClip::Niagara || Kind == EInsertClip::Animation)

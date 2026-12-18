@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DskIcons.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
@@ -48,6 +49,12 @@ namespace UE::DreamSkill::Editor::Studio
 	{
 		return SNew(SBox).WidthOverride(Size).HeightOverride(Size)
 			[SNew(SImage).Image(FAppStyle::GetBrush(Name)).ColorAndOpacity(Color)];
+	}
+
+	inline TSharedRef<SWidget> Glyph(FName Name, FSlateColor Color = FStyleColors::Foreground, float Size = 16.f)
+	{
+		return SNew(SBox).WidthOverride(Size).HeightOverride(Size)
+			[SNew(SImage).Image(Icons::Brush(Name)).ColorAndOpacity(Color)];
 	}
 
 	inline const FButtonStyle& Flat()
