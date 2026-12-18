@@ -101,8 +101,8 @@ namespace UE::DreamSkill::Editor
 			const auto Outline = FStyleColors::Background.GetSpecifiedColor();
 			PDI->DrawLine(Center, Handle.Position, Outline, SDPG_Foreground, 3.5f, 0.f, true);
 			PDI->DrawLine(Center, Handle.Position, Color, SDPG_Foreground, 1.6f, 0.f, true);
-			PDI->DrawPoint(Handle.Position, Outline, bActive ? 17.f : 14.f, SDPG_Foreground);
-			PDI->DrawPoint(Handle.Position, Color, bActive ? 13.f : 10.f, SDPG_Foreground);
+			PDI->DrawPoint(Handle.Position, Outline, bActive ? 11.f : 9.f, SDPG_Foreground);
+			PDI->DrawPoint(Handle.Position, Color, bActive ? 8.f : 6.f, SDPG_Foreground);
 		}
 	}
 

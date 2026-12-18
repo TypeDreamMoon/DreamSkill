@@ -19,7 +19,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::BuildDetails()
 	{
-		Preview->Shapes->Select(*Document, Clip);
+		Preview->Shapes->Select(*Document, Timeline->GetSelection().Num() > 1 ? FGuid() : Clip);
 		Preview->InvalidateShape();
 		Details->ClearChildren();
 		Details->ScrollToStart();
