@@ -183,10 +183,8 @@ namespace UE::DreamSkill::Editor
 		{
 			Details += FString::Printf(TEXT("%s  /  %s    %s:%d\n"), *Row.Edge.ToString(), *Row.Reason.ToString(), *Row.SourceFile, Row.SourceLine);
 		}
-		if (Index >= 0 && Index < Events->GetChildren()->Num())
-		{
-			Events->ScrollDescendantIntoView(Events->GetChildren()->GetChildAt(Index), false, EDescendantScrollDestination::IntoView);
-		}
+		// One scroll slot per frame. The scroll box's direct child is the panel, not the event row.
+		Events->ScrollDescendantIntoView(Events->GetSlot(Index).GetWidget(), false, EDescendantScrollDestination::IntoView);
 		for (int32 I = 0; I < Row.Submitted.Num(); ++I)
 		{
 			Details += FString::Printf(TEXT("%s #%llu   "), *Row.Commands[I].ToString(), Row.Submitted[I]);

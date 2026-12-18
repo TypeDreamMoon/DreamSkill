@@ -183,12 +183,12 @@ namespace UE::DreamSkill::Editor
 					bTrim = Clip.EndMs >= 0 && Point.X >= Right - 6;
 				}
 				Invalidate(EInvalidateWidgetReason::Paint);
-				if (Drag == INDEX_NONE) { if (OnPick) { OnPick(Selected); } return FReply::Handled(); }
-				return FReply::Handled().CaptureMouse(SharedThis(this));
+				if (Drag == INDEX_NONE) { if (OnPick) { OnPick(Selected); } return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse); }
+				return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse).CaptureMouse(SharedThis(this));
 			}
 		}
 		if (OnSeek) { OnSeek(Anchor); }
-		return FReply::Handled().CaptureMouse(SharedThis(this));
+		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Mouse).CaptureMouse(SharedThis(this));
 	}
 
 	FReply SDskTimeline::OnMouseMove(const FGeometry& Geo, const FPointerEvent& Event)

@@ -57,7 +57,7 @@ namespace UE::DreamSkill::Editor
 			[
 				Studio::Surface(FStyleColors::SelectParent, Studio::Click(SNew(SBox).WidthOverride(17).HeightOverride(17)
 				[SNew(SImage).ColorAndOpacity(FStyleColors::AccentBlue).Image_Lambda([this] { return FAppStyle::GetBrush(bPlaying ? "Animation.Pause" : "Animation.Forward"); })],
-					[this] { TogglePlay(); }, TEXT("播放 / 暂停"), FMargin(11, 5)), 0, true)
+					[this] { TogglePlay(); }, TEXT("播放 / 暂停    空格"), FMargin(11, 5)), 0, true)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Animation.Forward_Step", {}, [this] { StepFrame(1); }, TEXT("下一帧"))]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Animation.Forward_End", {}, [this] { bPlaying = false; Seek(MAX_int32); }, TEXT("跳到末尾"))]
@@ -141,6 +141,7 @@ namespace UE::DreamSkill::Editor
 		Side = ESide::Details;
 		BuildDetails();
 		if (bDefinition) { ViewMode = EView::Source; }
+		if (bFiles) { BuildLibrary(); }
 		if (const auto* Action = Document->FindAction(Selected))
 		{
 			for (const auto& Item : Action->Clips)

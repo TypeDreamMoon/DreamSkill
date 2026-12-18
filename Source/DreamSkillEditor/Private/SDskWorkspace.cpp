@@ -89,7 +89,7 @@ namespace UE::DreamSkill::Editor
 		{
 			Side = ESide::Replay;
 			Select(Row.State, Row.LocalMs, Row.RouteId);
-			if (!Row.SourceFile.IsEmpty()) { Show(Row.SourceFile, Row.SourceLine); }
+			if (!Row.SourceFile.IsEmpty()) { Show(Row.SourceFile, Row.SourceLine); if (bFiles) { BuildLibrary(); } }
 		};
 	}
 
@@ -138,7 +138,15 @@ namespace UE::DreamSkill::Editor
 
 	FReply SDskWorkspace::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
 	{
-		if (!Event.IsControlDown()) { return FReply::Unhandled(); }
+		if (!Event.IsControlDown())
+		{
+			if (!Document->Valid() || !Timeline->HasKeyboardFocus()) { return FReply::Unhandled(); }
+			if (Event.GetKey() == EKeys::SpaceBar) { if (!Event.IsRepeat()) { TogglePlay(); } }
+			else if (Event.GetKey() == EKeys::Left) { StepFrame(-1); }
+			else if (Event.GetKey() == EKeys::Right) { StepFrame(1); }
+			else { return FReply::Unhandled(); }
+			return FReply::Handled();
+		}
 		if (Event.GetKey() == EKeys::Enter) { CheckSet(); return FReply::Handled(); }
 		const auto Key = Event.GetKey();
 		if (Key == EKeys::S) { Save(); }

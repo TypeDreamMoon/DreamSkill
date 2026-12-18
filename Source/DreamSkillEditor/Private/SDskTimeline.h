@@ -24,6 +24,7 @@ namespace UE::DreamSkill::Editor
 		TFunction<void(FGuid)> OnPick;
 
 	private:
+		virtual bool SupportsKeyboardFocus() const override { return true; }
 		virtual FVector2D ComputeDesiredSize(float) const override;
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&,
 			int32, const FWidgetStyle&, bool) const override;
