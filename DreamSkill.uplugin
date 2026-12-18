@@ -17,6 +17,7 @@
 		{ "Name": "GameplayStateTree", "Enabled": true },
 		{ "Name": "DreamAnim", "Enabled": true, "Optional": true },
 		{ "Name": "DreamStateTree", "Enabled": true, "Optional": true },
+		{ "Name": "DreamRealm", "Enabled": true, "Optional": true },
 		{ "Name": "DreamStage", "Enabled": true, "Optional": true }
 	],
 	"Modules": [
@@ -26,6 +27,7 @@
 		{ "Name": "DreamSkillLang", "Type": "UncookedOnly", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillAnimation", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillCombat", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "DreamSkillRealm", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillPresentation", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillCompiler", "Type": "UncookedOnly", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillEditor", "Type": "Editor", "LoadingPhase": "Default" },
