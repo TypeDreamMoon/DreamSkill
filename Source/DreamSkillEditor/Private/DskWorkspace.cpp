@@ -153,7 +153,7 @@ namespace UE::DreamSkill::Editor
 			&& Disk.Saved.Equals(Buffer->Saved, ESearchCase::CaseSensitive);
 	}
 
-	bool FWorkspace::ApplyDraft(const FString& File, FString Value, FString& Error)
+	bool FWorkspace::ApplyDraft(const FString& File, FString Value, FString& Error, TFunction<bool(const FWorkspace&)> Check)
 	{
 		Error.Reset();
 		const FString Key = File; // File may refer to the old compiled source map.
@@ -162,12 +162,13 @@ namespace UE::DreamSkill::Editor
 			Error = TEXT("请先校验当前技能集并选择有效的源文件。");
 			return false;
 		}
-		if (Buffers[Key].Draft.Equals(Value, ESearchCase::CaseSensitive)) { return true; }
+		if (Buffers[Key].Draft.Equals(Value, ESearchCase::CaseSensitive)) { return !Check || Check(*this); }
 		// Resolve any new dependencies in isolation. A failed structured edit must leave
 		// the current buffer, selection, diagnostics and both history stacks untouched.
 		FWorkspace Candidate;
 		Candidate.Folder = Folder;
 		Candidate.Entry = Entry;
+		Candidate.Active = Key;
 		Candidate.Buffers = Buffers;
 		Candidate.Buffers[Key].Draft = MoveTemp(Value);
 		if (!Candidate.Validate())
@@ -175,6 +176,7 @@ namespace UE::DreamSkill::Editor
 			Error = Candidate.Issues.Num() ? Candidate.Issues[0].Diagnostic.Message : TEXT("草稿校验失败。");
 			return false;
 		}
+		if (Check && !Check(Candidate)) { return false; }
 		FString Before = MoveTemp(Buffers[Key].Draft);
 		Buffers = MoveTemp(Candidate.Buffers);
 		Result = MoveTemp(Candidate.Result);

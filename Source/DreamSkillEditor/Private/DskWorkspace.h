@@ -25,7 +25,7 @@ namespace UE::DreamSkill::Editor
 		const FString& Text() const;
 		FString Draft(const FString& File) const;
 		bool MatchesDisk(const FString& File) const;
-		bool ApplyDraft(const FString& File, FString Value, FString& Error);
+		bool ApplyDraft(const FString& File, FString Value, FString& Error, TFunction<bool(const FWorkspace&)> Check = {});
 		TArray<FString> Files() const;
 		const Compiler::FCompiledSet& Set() const { return Result; }
 		const TArray<Compiler::FIssue>& Diagnostics() const { return Issues; }
