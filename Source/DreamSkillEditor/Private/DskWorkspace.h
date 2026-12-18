@@ -13,6 +13,8 @@ namespace UE::DreamSkill::Editor
 		bool Open(const FString& SetPath, FString& Error);
 		bool Validate();
 		bool Save(FString& Error);
+		/** Commit the current validated draft as a unit, preserving selection and undo history. */
+		bool SaveAll(FString& Error);
 		bool Select(const FString& Relative);
 		void Edit(FString Text, bool bTyping = false);
 		bool Undo(bool bRedo = false);

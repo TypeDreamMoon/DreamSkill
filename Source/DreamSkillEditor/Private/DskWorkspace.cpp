@@ -91,8 +91,7 @@ namespace UE::DreamSkill::Editor
 			Error = TEXT("Cannot write beside ") + Path;
 			return false;
 		}
-		FBuffer Previous;
-		if (!Read(Path, Previous) || !Source.Saved.Equals(Previous.Saved, ESearchCase::CaseSensitive) || Source.bBom != Previous.bBom)
+		if (!MatchesDisk(Active))
 		{
 			Disk.DeleteFile(*Temp);
 			Error = TEXT("File changed outside the workspace. Draft kept. Copy your edits before reopening.");

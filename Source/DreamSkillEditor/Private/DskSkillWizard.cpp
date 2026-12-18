@@ -160,15 +160,15 @@ namespace UE::DreamSkill::Editor::Wizard
 	{
 		FString File, Source, Temp, Backup;
 		TArray<uint8> Before, After;
-		bool bInstalled = false;
+		bool bExisting = false, bInstalled = false;
 
 		FChange(FString InFile, FString InSource) : File(MoveTemp(InFile)), Source(MoveTemp(InSource)) {}
 
-		void Encode()
+		static void Encode(const FString& Text, bool bBom, TArray<uint8>& Bytes)
 		{
-			if (Before.Num() >= 3 && Before[0] == 0xef && Before[1] == 0xbb && Before[2] == 0xbf) { After.Append({ 0xef, 0xbb, 0xbf }); }
-			const FTCHARToUTF8 Encoded(*Source);
-			After.Append(reinterpret_cast<const uint8*>(Encoded.Get()), Encoded.Length());
+			if (bBom) { Bytes.Append({ 0xef, 0xbb, 0xbf }); }
+			const FTCHARToUTF8 Encoded(*Text);
+			Bytes.Append(reinterpret_cast<const uint8*>(Encoded.Get()), Encoded.Length());
 		}
 	};
 
@@ -178,7 +178,19 @@ namespace UE::DreamSkill::Editor::Wizard
 		return FFileHelper::LoadFileToArray(Actual, *File) && Actual == Expected;
 	}
 
-	static bool Install(const FString& Folder, TArray<FChange>& Changes, const FString& Fingerprint, FString& Error)
+	static bool SafePath(const FString& Folder, const FString& Path)
+	{
+		IPlatformFile& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		if (!FPaths::IsUnderDirectory(Path, Folder) || Disk.IsSymlink(*Path) == ESymlinkResult::Symlink) { return false; }
+		for (FString Dir = FPaths::GetPath(Path); FPaths::IsUnderDirectory(Dir, Folder) || Dir == Folder; Dir = FPaths::GetPath(Dir))
+		{
+			if (Disk.IsSymlink(*Dir) == ESymlinkResult::Symlink) { return false; }
+			if (Dir == Folder || Dir.IsEmpty()) { break; }
+		}
+		return true;
+	}
+
+	static bool Install(const FString& Folder, const FString& Entry, TArray<FChange>& Changes, const FString& Fingerprint, FString& Error)
 	{
 		IPlatformFile& Disk = FPlatformFileManager::Get().GetPlatformFile();
 		const bool bNewFolder = !Disk.DirectoryExists(*Folder);
@@ -188,7 +200,8 @@ namespace UE::DreamSkill::Editor::Wizard
 		{
 			for (auto& Change : Changes)
 			{
-				Change.Encode();
+				const auto& Old = Change.Before;
+				FChange::Encode(Change.Source, Old.Num() >= 3 && Old[0] == 0xef && Old[1] == 0xbb && Old[2] == 0xbf, Change.After);
 				const FString Path = Folder / Change.File;
 				const FString Temp = Path + Suffix;
 				TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*Temp, FILEWRITE_NoReplaceExisting));
@@ -205,7 +218,7 @@ namespace UE::DreamSkill::Editor::Wizard
 			for (auto& Change : Changes)
 			{
 				const FString Path = Folder / Change.File;
-				if (!Change.Before.IsEmpty())
+				if (Change.bExisting)
 				{
 					const FString Backup = Change.Temp + TEXT(".bak");
 					if (!Disk.MoveFile(*Backup, *Path)) { Error = TEXT("无法备份原文件  ") + Path; return false; }
@@ -221,10 +234,15 @@ namespace UE::DreamSkill::Editor::Wizard
 				Change.Temp.Reset();
 			}
 			FWorkspace Reload;
-			if (!Reload.Open(Folder / Changes.Last().File, Error) || !Reload.Valid() || Reload.Set().Fingerprint != Fingerprint)
+			if (!Reload.Open(Folder / Entry, Error) || !Reload.Valid() || Reload.Set().Fingerprint != Fingerprint)
 			{
 				Error = TEXT("写入后校验失败，请检查是否有其他程序在修改技能集。");
 				return false;
+			}
+			// The compiler fingerprint excludes BOMs and drafts outside the current dependency closure.
+			for (const auto& Change : Changes)
+			{
+				if (!SameBytes(Folder / Change.File, Change.After)) { Error = TEXT("写入后文件内容不符  ") + Change.File; return false; }
 			}
 			return true;
 		};
@@ -319,17 +337,10 @@ namespace UE::DreamSkill::Editor::Wizard
 		for (auto& Change : Changes)
 		{
 			const FString Path = Folder / Change.File;
-			if (!FPaths::IsUnderDirectory(Path, Folder) || Disk.IsSymlink(*Path) == ESymlinkResult::Symlink)
-			{
-				return Fail(TEXT("无法安全写入该路径  ") + Path);
-			}
-			for (FString Dir = FPaths::GetPath(Path); FPaths::IsUnderDirectory(Dir, Folder) || Dir == Folder; Dir = FPaths::GetPath(Dir))
-			{
-				if (Disk.IsSymlink(*Dir) == ESymlinkResult::Symlink) { return Fail(TEXT("请选择实际目录，避免通过链接写入  ") + Dir); }
-				if (Dir == Folder || Dir.IsEmpty()) { break; }
-			}
+			if (!SafePath(Folder, Path)) { return Fail(TEXT("无法安全写入该路径  ") + Path); }
 			if (bAddToCurrent && (Change.File == Target.Set || (!Target.bNewTree && Change.File == Target.Tree)))
 			{
+				Change.bExisting = true;
 				if (Disk.IsReadOnly(*Path) || !FFileHelper::LoadFileToArray(Change.Before, *Path))
 				{
 					return Fail(TEXT("请确认文件可读写  ") + Path);
@@ -383,7 +394,7 @@ namespace UE::DreamSkill::Editor::Wizard
 			Error = (Options.bLayered ? TEXT("动画通道不兼容，请关闭双臂分层或调整通道配置。\n") : TEXT("请检查 Body 动画通道配置。\n")) + Error;
 			return false;
 		}
-		if (!Install(Folder, Changes, Result.Fingerprint, Error)) { return false; }
+		if (!Install(Folder, Target.Set, Changes, Result.Fingerprint, Error)) { return false; }
 		OutSetPath = SetPath;
 		OutState = FName(*(Id + TEXT(".Cast")));
 		return true;
@@ -512,5 +523,44 @@ namespace UE::DreamSkill::Editor
 		Dialog->SetContent(SNew(SBox).WidthOverride(560)[Studio::Surface(FStyleColors::Panel, Form, 20)]);
 		FSlateApplication::Get().AddModalWindow(Dialog, FSlateApplication::Get().GetActiveTopLevelWindow());
 		return bCreated;
+	}
+
+	bool FWorkspace::SaveAll(FString& Error)
+	{
+		Error.Reset();
+		if (!Dirty()) { return true; }
+		if (!Valid()) { Error = TEXT("技能集尚未通过校验，所有草稿均已保留。"); return false; }
+
+		IPlatformFile& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		TArray<Wizard::FChange> Changes;
+		TArray<FString> Names = Files();
+		Names.Remove(Entry);
+		Names.Add(Entry); // When the set also changed, publish it after its dependencies.
+		for (const auto& File : Names)
+		{
+			const bool bWrite = Dirty(File);
+			if (!bWrite && !Result.Dependencies.Contains(File)) { continue; }
+			const FString Path = Folder / File;
+			if (!Wizard::SafePath(Folder, Path) || Disk.IsReadOnly(*Path))
+			{
+				Error = TEXT("文件只读或路径不安全，未保存任何草稿  ") + File;
+				return false;
+			}
+			if (!MatchesDisk(File))
+			{
+				Error = TEXT("文件已被外部修改或无法读取，未保存任何草稿  ") + File;
+				return false;
+			}
+			if (!bWrite) { continue; }
+			const FBuffer& Buffer = Buffers.FindChecked(File);
+			auto& Change = Changes.Emplace_GetRef(File, Buffer.Draft);
+			Change.bExisting = true;
+			// Use the original snapshot for the second check when the file is moved aside.
+			Wizard::FChange::Encode(Buffer.Saved, Buffer.bBom, Change.Before);
+		}
+		if (!Wizard::Install(Folder, Entry, Changes, Result.Fingerprint, Error)) { return false; }
+		for (auto& Change : Changes) { Buffers.FindChecked(Change.File).Saved = MoveTemp(Change.Source); }
+		LastTyped = 0;
+		return true;
 	}
 }
