@@ -1,0 +1,138 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "DreamSkillBackend.h"
+#include "DreamSkillNetComponent.generated.h"
+
+class UDreamSkillComponent;
+class UDreamSkillRouter;
+class UPlayer;
+class UStateTree;
+
+/** Fixed-size client payload. Binding indexes the server's sorted list of physical inputs.
+ * Neither arbitrary names nor actor references are deserialized from the client. */
+USTRUCT()
+struct DREAMSKILLRUNTIME_API FDreamSkillNetInput
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid Session;
+	UPROPERTY() FGuid Contract;
+	UPROPERTY() FGuid Execution;
+	UPROPERTY() uint32 Generation = 0;
+	UPROPERTY() uint32 Revision = 0;
+	UPROPERTY() uint32 Sequence = 0;
+	/** Zero on press, original press sequence on release. */
+	UPROPERTY() uint32 ReleaseOf = 0;
+	UPROPERTY() uint8 Binding = 0;
+	UPROPERTY() int64 SampleMs = 0;
+};
+
+/** Latest authoritative pose cursor for owners and simulated proxies. No one-shot effects. */
+USTRUCT()
+struct DREAMSKILLRUNTIME_API FDreamSkillNetState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FGuid Session;
+	UPROPERTY() FGuid Contract;
+	UPROPERTY() FGuid Execution;
+	UPROPERTY() uint32 Generation = 0;
+	UPROPERTY() uint32 Revision = 0;
+	UPROPERTY() int32 Version = 0;
+	UPROPERTY() FName Slot;
+	UPROPERTY() FName Action;
+	UPROPERTY() FName State;
+	UPROPERTY() int32 LocalMs = 0;
+	UPROPERTY() int64 ServerMs = 0;
+};
+
+/** Attach as a replicated subobject of the player-owned actor. This component drives its router.
+ * Predictions are revocable presentation only. The authoritative router owns all GAS decisions. */
+UCLASS(ClassGroup=(DreamSkill), meta=(BlueprintSpawnableComponent))
+class DREAMSKILLRUNTIME_API UDreamSkillNetComponent : public UActorComponent
+{
+	GENERATED_BODY()
+public:
+	UDreamSkillNetComponent();
+	/** After Equip and possession, pass an idle router. Call Shutdown before changing owners or sets. */
+	bool StartAuthority(UDreamSkillComponent* Host, UDreamSkillRouter* Router, UDreamSkillSet* Set, UStateTree* Tree, FString& Error);
+	/** May be called before initial replication. Rebinding retires old local predictions. */
+	bool BindClient(UDreamSkillSet* Set);
+	void Shutdown();
+	bool bAutoStep = true;
+	TFunction<FDreamSkillContext()> MakeContext;
+	bool StepAuthority(int64 NowMs, const FDreamSkillContext& Context = {});
+
+	/** Owner client or local listen player. Invalid GUID means no prediction was started. */
+	FGuid PredictInput(FName Input, bool bReleased = false);
+	FName LastRejection() const { return Rejection; }
+	const FDreamSkillNetState& Snapshot() const { return Visible; }
+
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FPrediction, FGuid, FName, bool);
+	/** A None reason confirms. Always release only the resources keyed by this prediction ID. */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FResolution, FGuid, FName, const FDreamSkillNetState&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FSnapshot, const FDreamSkillNetState&);
+	FPrediction OnPrediction;
+	FResolution OnResolution;
+	FSnapshot OnSnapshot;
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+protected:
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+
+private:
+	UFUNCTION(Server, Reliable)
+	void ServerInput(FDreamSkillNetInput Input);
+	UFUNCTION(Client, Reliable)
+	void ClientResult(uint32 Sequence, FName Reason, FDreamSkillNetState Result);
+	UPROPERTY(ReplicatedUsing=OnRep_State)
+	FDreamSkillNetState ReplicatedState;
+	UFUNCTION()
+	void OnRep_State();
+
+	struct FLocal
+	{
+		FGuid Id;
+		int64 At;
+	};
+	struct FQueued
+	{
+		FDreamSkillNetInput Input;
+		uint64 CommandId = 0;
+	};
+	struct FBudget
+	{
+		double Tokens = 16.;
+		int64 Last = 0;
+		bool Take(int64 Now);
+	};
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillRouter> Routes;
+	TWeakObjectPtr<UPlayer> Player;
+	TArray<FName> Bindings;
+	FGuid LocalContract;
+	FDreamSkillNetState Visible;
+	FName Rejection;
+	uint32 Sent = 0, Received = 0;
+	TMap<uint8, uint32> LocalHeld, ServerHeld;
+	TMap<uint32, FLocal> Pending;
+	TArray<FQueued> Queue;
+	FBudget Outbound, Inbound;
+	double FractionMs = 0.;
+	bool bStepping = false, bClosing = false;
+
+	bool SamePlayer() const;
+	int64 ServerTime() const;
+	void Retire(FName Reason);
+	void Resolve(uint32 Sequence, FName Reason);
+	void Publish();
+	void Accept(const FDreamSkillNetState& State);
+	void Reply(uint32 Sequence, FName Reason);
+	FName ValidateInput(const FDreamSkillNetInput& Input) const;
+};

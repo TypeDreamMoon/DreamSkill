@@ -1,0 +1,262 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamSkillNetComponent.h"
+
+#include "DreamSkillComponent.h"
+#include "DreamSkillRouter.h"
+#include "Engine/NetConnection.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/GameStateBase.h"
+#include "Net/UnrealNetwork.h"
+
+namespace UE::DreamSkill::Net
+{
+	static bool Contract(const UDreamSkillSet* Set, TArray<FName>& Keys, FGuid& Id)
+	{
+		if (!IsValid(Set) || Set->Fingerprint.IsEmpty() || Set->Version < 1 || Set->Inputs.Num() > 256
+			|| Set->Inputs.IsEmpty()) { return false; }
+		Set->Inputs.GetKeys(Keys);
+		Keys.Sort(FNameLexicalLess());
+		FString Schema = FString::Printf(TEXT("DreamSkill/1/%s/%d"), *Set->Fingerprint, Set->Version);
+		for (FName Key : Keys)
+		{
+			const FString IA = Key.ToString(), Trigger = Set->Inputs.FindChecked(Key).ToString();
+			if (Key.IsNone() || IA.EndsWith(TEXT(".Released")) || IA.Len() + 9 >= NAME_SIZE
+				|| !Trigger.StartsWith(TEXT("Input.")) || Trigger.EndsWith(TEXT(".Released"))
+				|| Trigger.EndsWith(TEXT(".")) || Trigger.Contains(TEXT("..")) || Trigger.Len() + 9 >= NAME_SIZE) { return false; }
+			Schema += TEXT("/") + IA.ToLower() + TEXT("=") + Trigger.ToLower();
+		}
+		Id = FGuid::NewDeterministicGuid(Schema);
+		return true;
+	}
+}
+
+UDreamSkillNetComponent::UDreamSkillNetComponent()
+{
+	SetIsReplicatedByDefault(true);
+	PrimaryComponentTick.bCanEverTick = true;
+}
+
+void UDreamSkillNetComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(UDreamSkillNetComponent, ReplicatedState);
+}
+
+bool UDreamSkillNetComponent::SamePlayer() const
+{
+	const AActor* Owner = GetOwner();
+	if (!IsValid(Owner) || !Owner->HasAuthority()) { return false; }
+	if (Owner->GetNetMode() == NM_Standalone) { return true; }
+	if (!Player.IsValid() || GetOwner()->GetNetOwningPlayerAnyRole() != Player.Get()) { return false; }
+	const auto* Connection = Cast<UNetConnection>(Player.Get());
+	return Connection ? Connection->GetConnectionState() == USOCK_Open : Owner->HasLocalNetOwner();
+}
+
+int64 UDreamSkillNetComponent::ServerTime() const
+{
+	const UWorld* World = GetWorld();
+	const auto* Clock = World->GetGameState();
+	return FMath::RoundToInt64(1000. * (Clock ? Clock->GetServerWorldTimeSeconds() : World->GetTimeSeconds()));
+}
+
+bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamSkillRouter* Router,
+	UDreamSkillSet* Set, UStateTree* Tree, FString& Error)
+{
+	AActor* Owner = GetOwner();
+	TArray<FName> Keys;
+	FGuid Id;
+	if (Routes || bClosing || bStepping || !IsValid(Owner) || !Owner->HasAuthority() || !IsValid(Router)
+		|| Router->GetOwner() != Owner || !UE::DreamSkill::Net::Contract(Set, Keys, Id))
+	{
+		Error = TEXT("Expected authority, an unused router on this actor and a compiled physical input map.");
+		return false;
+	}
+	Player = Owner->GetNetOwningPlayerAnyRole();
+	if (!SamePlayer() || (Owner->GetNetMode() != NM_Standalone && (!Owner->GetIsReplicated() || !GetIsReplicated())))
+	{
+		Error = TEXT("Start the replicated component after player ownership is established.");
+		return false;
+	}
+	if (!Router->Start(Host, Set, Tree, Error)) { return false; }
+	Routes = Router;
+	Bindings = MoveTemp(Keys);
+	LocalContract = Id;
+	Received = 0;
+	Inbound = {};
+	FractionMs = 0.;
+	ReplicatedState.Session = FGuid::NewGuid();
+	ReplicatedState.Contract = LocalContract;
+	Publish();
+	return Routes != nullptr;
+}
+
+bool UDreamSkillNetComponent::BindClient(UDreamSkillSet* Set)
+{
+	if (bClosing || !GetOwner() || GetOwner()->HasAuthority()) { return false; }
+	TArray<FName> Keys;
+	FGuid Id;
+	if (!UE::DreamSkill::Net::Contract(Set, Keys, Id)) { return false; }
+	if (Id != LocalContract)
+	{
+		LocalContract = Id;
+		Bindings = MoveTemp(Keys);
+		Retire(TEXT("SetChanged"));
+	}
+	return true;
+}
+
+void UDreamSkillNetComponent::Shutdown()
+{
+	if (bStepping) { bClosing = true; return; }
+	if (bClosing) { return; }
+	TGuardValue<bool> Closing(bClosing, true);
+	if (IsValid(Routes))
+	{
+		UDreamSkillComponent* Host = Routes->Skills;
+		Routes->Shutdown();
+		if (IsValid(Host) && Host->IsActiveSkill()) { Host->Stop(Host->Current()); }
+		if (IsValid(Host)) { Host->InterruptPresentation(); }
+	}
+	Routes = nullptr;
+	Queue.Reset();
+	ServerHeld.Reset();
+	Player.Reset();
+	Bindings.Reset();
+	LocalContract = {};
+	if (ReplicatedState.Session.IsValid() && GetOwner() && GetOwner()->HasAuthority())
+	{
+		ReplicatedState = {};
+		GetOwner()->ForceNetUpdate();
+		Accept(ReplicatedState);
+	}
+	Retire(TEXT("Disconnected"));
+}
+
+void UDreamSkillNetComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Shutdown();
+	Super::EndPlay(Reason);
+}
+
+void UDreamSkillNetComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
+{
+	Shutdown();
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
+}
+
+void UDreamSkillNetComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, TickFunction);
+	if (Routes)
+	{
+		if (!SamePlayer()) { Shutdown(); return; }
+		if (bAutoStep)
+		{
+			FractionMs += DeltaTime * 1000.;
+			const int64 Delta = FMath::FloorToInt64(FractionMs);
+			FractionMs -= Delta;
+			const int64 Now = Routes->NowMs + Delta;
+			StepAuthority(Now, MakeContext ? MakeContext() : FDreamSkillContext{});
+		}
+	}
+	if (Pending.IsEmpty()) { return; }
+	if (GetNetMode() != NM_Standalone && !GetOwner()->HasLocalNetOwner()) { Retire(TEXT("OwnerChanged")); return; }
+	const int64 Now = ServerTime();
+	TArray<uint32> Expired;
+	for (const auto& Pair : Pending)
+	{
+		if (Now - Pair.Value.At >= 2000) { Expired.Add(Pair.Key); }
+	}
+	for (uint32 Seq : Expired) { Resolve(Seq, TEXT("Timeout")); }
+}
+
+bool UDreamSkillNetComponent::FBudget::Take(int64 Now)
+{
+	if (Now > Last)
+	{
+		Tokens = FMath::Min(16., Tokens + (Now - Last) * 0.032);
+		Last = Now;
+	}
+	if (Tokens < 1.) { return false; }
+	Tokens -= 1.;
+	return true;
+}
+
+void UDreamSkillNetComponent::Retire(FName Reason)
+{
+	LocalHeld.Reset();
+	auto Removed = MoveTemp(Pending);
+	Pending.Reset();
+	for (const auto& Pair : Removed) { OnResolution.Broadcast(Pair.Value.Id, Reason, Visible); }
+}
+
+void UDreamSkillNetComponent::Resolve(uint32 Sequence, FName Reason)
+{
+	FLocal Local;
+	if (Pending.RemoveAndCopyValue(Sequence, Local))
+	{
+		OnResolution.Broadcast(Local.Id, Reason, Visible);
+	}
+}
+
+void UDreamSkillNetComponent::Accept(const FDreamSkillNetState& State)
+{
+	const bool bChanged = Visible.Session != State.Session;
+	if (!bChanged && (Visible.Revision > State.Revision ||
+		(Visible.Revision == State.Revision && Visible.ServerMs >= State.ServerMs && Visible.LocalMs >= State.LocalMs))) { return; }
+	Visible = State;
+	if (bChanged)
+	{
+		Sent = 0;
+		Outbound = {};
+		Retire(TEXT("SessionChanged"));
+	}
+	OnSnapshot.Broadcast(Visible);
+}
+
+void UDreamSkillNetComponent::OnRep_State()
+{
+	Accept(ReplicatedState);
+}
+
+FGuid UDreamSkillNetComponent::PredictInput(FName Input, bool bReleased)
+{
+	Rejection = NAME_None;
+	auto Refuse = [this](FName Why) { Rejection = Why; return FGuid(); };
+	if (bClosing || !GetOwner() || !Visible.Session.IsValid() ||
+		(GetNetMode() != NM_Standalone && !GetOwner()->HasLocalNetOwner())) { return Refuse(TEXT("NoOwner")); }
+	if (Visible.Contract != LocalContract) { return Refuse(TEXT("SetChanged")); }
+	const int32 Index = Bindings.IndexOfByKey(Input);
+	if (Index == INDEX_NONE) { return Refuse(TEXT("UnknownInput")); }
+	const uint8 Key = uint8(Index);
+	const uint32 Press = bReleased ? LocalHeld.FindRef(Key) : 0;
+	if (bReleased && !Press) { return Refuse(TEXT("NoPress")); }
+	FDreamSkillNetInput Packet;
+	Packet.SampleMs = ServerTime();
+	if (Sent == MAX_uint32 || Pending.Num() >= 32 || !Outbound.Take(Packet.SampleMs)) { return Refuse(TEXT("RateLimit")); }
+	Packet.Session = Visible.Session;
+	Packet.Contract = LocalContract;
+	Packet.Execution = Visible.Execution;
+	Packet.Generation = Visible.Generation;
+	Packet.Revision = Visible.Revision;
+	Packet.Sequence = ++Sent;
+	Packet.Binding = Key;
+	Packet.ReleaseOf = Press;
+	if (bReleased) { LocalHeld.Remove(Key); }
+	else { LocalHeld.Add(Key, Packet.Sequence); }
+	const FGuid Id = FGuid::NewGuid();
+	Pending.Add(Packet.Sequence, FLocal{Id, Packet.SampleMs});
+	if (GetOwner()->HasAuthority()) { ServerInput_Implementation(Packet); }
+	else { ServerInput(Packet); }
+	OnPrediction.Broadcast(Id, Input, bReleased);
+	return Id;
+}
+
+void UDreamSkillNetComponent::ClientResult_Implementation(uint32 Sequence, FName Reason, FDreamSkillNetState Result)
+{
+	if (Result.Session != Visible.Session || Result.Contract != LocalContract || !Pending.Contains(Sequence)) { return; }
+	Accept(Result);
+	Resolve(Sequence, Reason);
+}
