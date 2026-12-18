@@ -1,0 +1,211 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR && DSK_WITH_TREE
+
+#include "DreamSkillComponent.h"
+#include "DreamSkillGASBackend.h"
+#include "DreamSkillNetComponent.h"
+#include "DreamSkillRouter.h"
+#include "DskGasFixture.h"
+#include "DskNetFixture.h"
+#include "DskTreeCompiler.h"
+#include "Misc/AutomationTest.h"
+#include "StateTree.h"
+#include "UObject/StrongObjectPtr.h"
+
+namespace UE::DreamSkill::Tests::Net
+{
+	// Standalone world, real native StateTree and GAS. ProcessEvent injects the one-argument
+	// RPC payload locally to exercise protocol checks independently of a transport.
+	struct FFixture
+	{
+		FDskGasFixture World;
+		TStrongObjectPtr<UDreamSkillSet> Set;
+		TStrongObjectPtr<UStateTree> Tree;
+		UDreamSkillComponent* Host = nullptr;
+		UDreamSkillRouter* Router = nullptr;
+		UDreamSkillNetComponent* Link = nullptr;
+		TArray<FGuid> Previews, Resolutions;
+		TArray<FName> Reasons;
+
+		~FFixture()
+		{
+			if (Link)
+			{
+				Link->Shutdown();
+				Link->OnPrediction.Clear();
+				Link->OnResolution.Clear();
+			}
+			if (Host) { Host->Unequip(); }
+		}
+
+		bool Start(FAutomationTestBase& Test)
+		{
+			FString Error;
+			if (!Link->StartAuthority(Host, Router, Set.Get(), Tree.Get(), Error)) { Test.AddError(Error); return false; }
+			return true;
+		}
+
+		bool Open(FAutomationTestBase& Test)
+		{
+			if (!World.Open(Test)) { return false; }
+			Set.Reset(MakeDskNetSet(World.Fighter));
+			TArray<Compiler::FIssue> Issues;
+			UStateTree* Graph = nullptr;
+			if (!Compiler::BuildSkillTree(*Set, {}, false, Graph, Issues))
+			{
+				for (const auto& Issue : Issues) { Test.AddError(Issue.Diagnostic.Message); }
+				return false;
+			}
+			Tree.Reset(Graph);
+			Host = NewObject<UDreamSkillComponent>(World.Fighter);
+			Host->RegisterComponent();
+			Router = NewObject<UDreamSkillRouter>(World.Fighter);
+			Router->RegisterComponent();
+			FString Error;
+			if (!Host->Equip(Set.Get(), World.MakeBackend(), Error)) { Test.AddError(Error); return false; }
+			Link = NewObject<UDreamSkillNetComponent>(World.Fighter);
+			Link->RegisterComponent();
+			Link->bAutoStep = false;
+			Link->OnPrediction.AddLambda([this](FGuid Id, FName, bool) { Previews.Add(Id); });
+			Link->OnResolution.AddLambda([this](FGuid Id, FName Reason, const FDreamSkillNetState&)
+			{
+				Resolutions.Add(Id);
+				Reasons.Add(Reason);
+			});
+			return Start(Test);
+		}
+
+		FDreamSkillNetInput Packet(uint32 Sequence) const
+		{
+			const auto& State = Link->Snapshot();
+			FDreamSkillNetInput Input;
+			Input.Sequence = Sequence;
+			Input.Session = State.Session;
+			Input.Contract = State.Contract;
+			Input.Execution = State.Execution;
+			Input.Generation = State.Generation;
+			Input.Revision = State.Revision;
+			Input.SampleMs = State.ServerMs;
+			return Input;
+		}
+
+		void Inject(FDreamSkillNetInput Input)
+		{
+			Link->ProcessEvent(Link->FindFunctionChecked(TEXT("ServerInput")), &Input);
+		}
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetPrediction, "DreamSkill.Net.Authority.PredictAndRelease",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskNetPrediction::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) { return false; }
+		const auto* Send = F.Link->FindFunctionChecked(TEXT("ServerInput"));
+		const auto* Receive = F.Link->FindFunctionChecked(TEXT("ClientResult"));
+		TestTrue(TEXT("Replicated component with directed RPCs"), F.Link->GetIsReplicated()
+			&& Send->HasAllFunctionFlags(FUNC_Net | FUNC_NetServer | FUNC_NetReliable)
+			&& Receive->HasAllFunctionFlags(FUNC_Net | FUNC_NetClient | FUNC_NetReliable));
+		TestFalse(TEXT("An event cannot be used as an input"), F.Link->PredictInput(TEXT("Combat.Death")).IsValid());
+		TestFalse(TEXT("No release without a press"), F.Link->PredictInput(TEXT("IA_Light"), true).IsValid());
+		const FGuid Press = F.Link->PredictInput(TEXT("IA_Light"));
+		TestTrue(TEXT("Only reversible preview before arbitration"), Press.IsValid() && F.Previews.Num() == 1
+			&& F.Previews[0] == Press && F.Resolutions.IsEmpty() && F.World.Attributes->GetMana() == 100.f);
+		if (!TestTrue(TEXT("One charge and confirmation"), F.Link->StepAuthority(0)
+			&& F.Link->Snapshot().Action == TEXT("A1") && F.Link->Snapshot().Execution == F.Host->Current().ExecutionId
+			&& F.Link->Snapshot().Generation == 1 && F.Resolutions.Num() == 1 && F.Resolutions[0] == Press
+			&& F.Reasons[0].IsNone() && F.World.Attributes->GetMana() == 95.f)) { return false; }
+		auto Replay = F.Packet(1);
+		Replay.ReleaseOf = 1;
+		F.Inject(Replay);
+		TestTrue(TEXT("Duplicate sequence cannot release"), F.Link->StepAuthority(10) && F.Router->Consumed() == 1);
+		const FGuid Release = F.Link->PredictInput(TEXT("IA_Light"), true);
+		TestTrue(TEXT("Release references the accepted press across generations"), F.Link->StepAuthority(20)
+			&& F.Link->Snapshot().Execution == Replay.Execution && F.Link->Snapshot().Generation == 2
+			&& F.Link->Snapshot().Action == TEXT("A2") && F.Router->Consumed() == 2 && F.Resolutions.Num() == 2
+			&& F.Resolutions[1] == Release && F.Reasons[1].IsNone() && F.World.Attributes->GetMana() == 95.f);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetRefusal, "DreamSkill.Net.Authority.RefusalAndCleanup",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskNetRefusal::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) { return false; }
+		F.World.Attributes->SetMana(0.f);
+		const FGuid Denied = F.Link->PredictInput(TEXT("IA_Light"));
+		TestTrue(TEXT("Insufficient mana is retriable until buffer expiry"),
+			F.Link->StepAuthority(0) && F.Link->StepAuthority(179) && F.Resolutions.IsEmpty());
+		TestTrue(TEXT("Undo exactly one rejected preview"), F.Link->StepAuthority(180) && F.Resolutions.Num() == 1
+			&& F.Resolutions[0] == Denied && !F.Reasons[0].IsNone() && !F.Host->IsActiveSkill());
+		const FGuid Retry = F.Link->PredictInput(TEXT("IA_Light"));
+		if (!F.Link->StepAuthority(200)) { return false; }
+		F.World.Attributes->SetMana(20.f);
+		TestTrue(TEXT("Server retries buffered input after recovery"), F.Link->StepAuthority(250)
+			&& F.Resolutions.Num() == 2 && F.Resolutions[1] == Retry && F.Reasons[1].IsNone()
+			&& F.Host->IsActiveSkill() && F.World.Attributes->GetMana() == 15.f);
+		const FGuid Outstanding = F.Link->PredictInput(TEXT("IA_Light"));
+		F.Link->Shutdown();
+		TestTrue(TEXT("Disconnect retires preview, ability and router"), F.Resolutions.Num() == 3
+			&& F.Resolutions[2] == Outstanding && !F.Reasons[2].IsNone() && !F.Link->Snapshot().Session.IsValid()
+			&& !F.Host->IsActiveSkill() && F.Router->State().IsNone());
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetIngress, "DreamSkill.Net.Authority.Ingress",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskNetIngress::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) { return false; }
+		const auto Old = F.Packet(88);
+		F.Link->Shutdown();
+		if (!F.Start(*this)) { return false; }
+		F.Inject(Old);
+		auto Contract = F.Packet(1);
+		Contract.Contract = FGuid::NewGuid();
+		F.Inject(Contract);
+		auto Time = F.Packet(2);
+		Time.SampleMs = MAX_int64;
+		F.Inject(Time);
+		auto Binding = F.Packet(3);
+		Binding.Binding = 255;
+		F.Inject(Binding);
+		auto Stale = F.Packet(4);
+		++Stale.Revision;
+		F.Inject(Stale);
+		auto Generation = F.Packet(5);
+		++Generation.Generation;
+		F.Inject(Generation);
+		F.Inject(F.Packet(2));
+		TestTrue(TEXT("Old session, version, time, binding, source and reordered packet rejected"),
+			F.Link->StepAuthority(0) && F.Router->Consumed() == 0 && F.World.Attributes->GetMana() == 100.f);
+		F.Inject(F.Packet(6));
+		TestTrue(TEXT("Valid reflected packet still activates exactly once"),
+			F.Link->StepAuthority(1) && F.Router->Consumed() == 1 && F.World.Attributes->GetMana() == 95.f);
+		auto Late = F.Packet(7);
+		Late.ReleaseOf = 6;
+		F.Inject(Late);
+		TestTrue(TEXT("Server-only death wins over a valid release"), F.Router->Push(TEXT("Combat.Death"), 2)
+			&& F.Link->StepAuthority(2) && F.Link->Snapshot().State == TEXT("Dead") && !F.Host->IsActiveSkill()
+			&& F.World.Attributes->GetMana() == 95.f);
+		F.Link->Shutdown();
+		if (!F.Start(*this)) { return false; }
+		for (uint32 Seq = 1; Seq <= 16; ++Seq)
+		{
+			auto Invalid = F.Packet(Seq);
+			Invalid.Binding = 255;
+			F.Inject(Invalid);
+		}
+		F.Inject(F.Packet(17));
+		TestTrue(TEXT("Burst limit applies even to malformed packets"), F.Link->StepAuthority(0)
+			&& F.Router->Consumed() == 0 && F.World.Attributes->GetMana() == 95.f);
+		return !HasAnyErrors();
+	}
+}
+#endif
