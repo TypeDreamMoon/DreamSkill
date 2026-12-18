@@ -1,0 +1,70 @@
+// Starfall burst, adapted from the DreamFX CheatSheet Sparks example.
+System(Name="DreamSkill48/NS_StarBurst", Root="Game")
+{
+    Settings = {
+        WarmupTime  = 0.0;
+        FixedBounds = box(-200, -200, -50, 200, 200, 300);
+    }
+
+    Properties = {                                   // user parameters: User.SparkCount, …
+        Group("Burst") {
+            int   SparkCount = 52;                   // int: it drives an int32 input
+            float SparkSpeed = 450.0;
+        }
+        Color Tint = (4.0, 1.94, 0.48, 1.0) [ Group="Look" ];
+    }
+
+    Emitter Sparks
+    {
+        Settings = {
+            SimTarget          = CPU;
+            Determinism        = true;
+            RandomSeed         = 7;
+            AllocationMode     = Fixed;
+            PreAllocationCount = 64;
+        }
+
+        EmitterUpdate = {
+            EmitterState(
+                LifeCycleMode = Self,                // a static switch: written before what it gates
+                LoopBehavior  = Infinite,
+                LoopDuration  = 0.48
+            );
+            SpawnBurst_Instantaneous(SpawnCount = User.SparkCount, SpawnTime = 0.0);
+        }
+
+        ParticleSpawn = {
+            Spawn/Initialization/V2/InitializeParticle(  // a partial path picks one of two modules
+                LifetimeMode         = Random,
+                LifetimeMin          = 0.3,
+                LifetimeMax          = 0.6,
+                SpriteSizeMode       = RandomUniform,
+                UniformSpriteSizeMin = 3.0,
+                UniformSpriteSizeMax = 8.0
+            );
+            SystemLocation();
+            AddVelocityInCone(
+                ConeAngle        = 80.0,
+                VelocityStrength = RandomRangeFloat(Minimum = User.SparkSpeed * 0.6, Maximum = User.SparkSpeed)
+            );
+        }
+
+        ParticleUpdate = {
+            ParticleState();                         // advances NormalizedAge; age-driven inputs need it
+            GravityForce(Gravity = (0, 0, -680));
+            Drag(Drag = 1.4);
+            SolveForcesAndVelocity();
+            // An hlsl value carries no type, so annotate it. Its body is pasted verbatim: no comments inside.
+            Color Particles.Color = hlsl {
+                float4(User.Tint.rgb, saturate(1.0 - Particles.NormalizedAge))
+            };
+        }
+
+        SpriteRenderer Core
+        {
+            Alignment  = VelocityAligned;
+            FacingMode = FaceCamera;
+            SortMode   = ViewDepth;
+        }
+    }
+}
