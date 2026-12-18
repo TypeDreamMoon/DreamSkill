@@ -8,7 +8,7 @@ public class DreamSkillEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.AddRange(new[] {
-			"Core", "CoreUObject", "Engine", "InputCore", "GameplayTags", "Slate", "SlateCore",
+			"Core", "CoreUObject", "Engine", "InputCore", "GameplayTags", "StateTreeModule", "Slate", "SlateCore",
 			"UnrealEd", "DesktopPlatform", "WorkspaceMenuStructure", "PropertyEditor", "AssetRegistry",
 			"DreamSkillCore", "DreamSkillRuntime", "DreamSkillLang", "DreamSkillCompiler"
 		});

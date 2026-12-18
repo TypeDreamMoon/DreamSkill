@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskWorkspace.h"
+#include "DskLivePreview.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
 #include "SDskTimeline.h"
@@ -48,6 +49,17 @@ namespace UE::DreamSkill::Editor
 						Show(Issue.File, Issue.Diagnostic.Span.Line, Issue.Diagnostic.Span.Column);
 					}
 				})]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton).Text(INVTEXT("Apply to PIE"))
+					.ToolTipText(INVTEXT("Apply the validated draft to the selected skill component in PIE without saving."))
+					.IsEnabled_Lambda([this] { return Document->Valid(); })
+					.OnClicked_Lambda([this]
+					{
+						if (Document->Valid()) { ApplyToPIE(Document->Set(), Status); }
+						return FReply::Handled();
+					})
+				]
 				+ SHorizontalBox::Slot().FillWidth(1).Padding(12, 0).VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Text_Lambda([this]
