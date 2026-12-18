@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DskWorkspace.h"
+#include "DskClipBatch.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -15,8 +16,9 @@ class SSearchBox;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; }
+	namespace Tests { class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; }
 	enum class EInsertClip : uint8;
+	enum class EClipCommand : uint8;
 	class SDskTimeline;
 	class SDskPreview;
 	class SDskReplay;
@@ -36,6 +38,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FStudioWorkflow;
 		friend class Tests::FDockingWorkflow;
 		friend class Tests::FAuthoringFlow;
+		friend class Tests::FTimelineSelectionTest;
 #endif
 
 	private:
@@ -61,6 +64,9 @@ namespace UE::DreamSkill::Editor
 		void ChooseAsset(EInsertClip Kind, int32 Time, FName Channel);
 		void BuildLibrary();
 		void BuildDetails();
+		void TimelineCommand(EClipCommand Command);
+		void SelectBatch(TArray<FGuid> Ids);
+		void ShiftClips(TArray<FGuid> Ids, int32 Delta);
 		void EditTiming(FGuid Id, int32 Start, int32 End);
 		void Reveal(FString File, int32 Line = 1, int32 Column = 1);
 		void CheckSet();
@@ -102,6 +108,7 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<SDskPreview> Preview;
 		TSharedPtr<SDskReplay> Replay;
 		FName Selected;
+		FClipClipboard Clipboard;
 		FGuid Clip;
 		FString Status;
 		int32 Caret = 1, ActionCount = 0;

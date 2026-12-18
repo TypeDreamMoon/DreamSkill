@@ -84,6 +84,13 @@ namespace UE::DreamSkill::Editor
 					[this] { Speed = Speed >= 2.f ? 0.25f : Speed * 2.f; }, TEXT("播放速度   0.25× / 0.5× / 1× / 2×"), FMargin(0, 4))
 			]
 			+ SHorizontalBox::Slot().FillWidth(0.55f)[SNew(SBox)]
+			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.ChevronDown", TEXT("折叠"), [this] { Timeline->FoldAll(); }, TEXT("折叠或展开所有同类轨道，单独切换可点轨道左侧箭头"))]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				Studio::Click(SNew(STextBlock).Text(INVTEXT("磁吸")).Font(Studio::Font(9))
+					.ColorAndOpacity_Lambda([this] { return Timeline && Timeline->bMagnet ? FStyleColors::AccentBlue : FStyleColors::Foreground; }),
+					[this] { Timeline->bMagnet = !Timeline->bMagnet; }, TEXT("吸附到时间标记、相邻片段、播放头和镜头。Shift 暂停全部吸附。"), FMargin(5, 5))
+			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				Studio::Click(SNew(STextBlock).Text(INVTEXT("帧吸附")).Font(Studio::Font(9))
@@ -167,9 +174,9 @@ namespace UE::DreamSkill::Editor
 		FString Slot, Action;
 		if (State.ToString().Split(TEXT("."), &Slot, &Action)) { Expanded.Add(FName(*Slot)); }
 		Preview->Configure(*Document, State);
+		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate);
 		BuildLibrary();
 		BuildDetails();
-		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate);
 		Seek(AtMs);
 		DrawRoutes(Via);
 	}

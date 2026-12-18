@@ -3,6 +3,7 @@
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
 #include "SDskPreview.h"
+#include "SDskTimeline.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -48,6 +49,33 @@ namespace UE::DreamSkill::Editor
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[Studio::Surface(FStyleColors::Header, Studio::Label(FString::Printf(TEXT("%d ms"), Action->DurationMs), FStyleColors::Foreground, 9), FMargin(7, 3), true)]
 		];
+		const int32 Count = Timeline->GetSelection().Num();
+		if (Count > 1)
+		{
+			Details->AddSlot().Padding(0, 4)[Studio::Label(FString::Printf(TEXT("已选 %d 个片段"), Count), FStyleColors::AccentBlue, 11, true)];
+			Details->AddSlot().Padding(0, 4)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Duplicate", TEXT("复制"), [this] { TimelineCommand(EClipCommand::Copy); })]
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", TEXT("粘贴"), [this] { TimelineCommand(EClipCommand::Paste); })]
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Delete", TEXT("删除"), [this] { TimelineCommand(EClipCommand::Remove); })]
+			];
+			Details->AddSlot().Padding(0, 6)[SNew(STextBlock).AutoWrapText(true).Font(Studio::Font(9))
+				.Text(INVTEXT("拖动已选片段可一起移动。复制后点标尺定位，再按 Ctrl+V 粘贴。Esc 清空选择。"))];
+			for (const auto& Row : Action->Clips)
+			{
+				if (!Timeline->GetSelection().Contains(Row.StableId)) { continue; }
+				Details->AddSlot().Padding(0, 3)
+				[
+					Studio::Click(SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 8, 0)[Studio::Glyph(Icons::Track(Row.Track), Studio::Tint(Row.Track))]
+						+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Row.Arguments, FStyleColors::ForegroundHeader, 9)]
+						+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::FromInt(Row.StartMs) + TEXT(" ms"), FStyleColors::Foreground, 9)],
+						[this, Id = Row.StableId] { Timeline->SetSelection({Id}); Pick(Id); }, Row.Arguments, FMargin(4, 3))
+				];
+			}
+			return;
+		}
 		if (Item && Site)
 		{
 			Details->AddSlot()[Preview->Shapes->Controls(Document, [this, Id = Clip](FString Error)

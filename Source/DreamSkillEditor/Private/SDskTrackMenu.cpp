@@ -3,6 +3,7 @@
 #include "SDskWorkspace.h"
 #include "DskInsertClip.h"
 #include "DskIcons.h"
+#include "SDskTimeline.h"
 #include "SDskPreview.h"
 #include "Animation/AnimSequence.h"
 #include "ContentBrowserModule.h"
@@ -19,6 +20,23 @@ namespace UE::DreamSkill::Editor
 		const auto* Action = Document->FindAction(Selected);
 		if (!Action || Action->DurationMs <= 0) { return Menu.MakeWidget(); }
 		Time = FMath::Clamp(Time, 0, Action->DurationMs - 1);
+		if (Timeline->GetSelection().Num() || Clipboard.Num())
+		{
+			Menu.BeginSection(NAME_None, INVTEXT("片段编辑"));
+			auto Entry = [this, &Menu](const TCHAR* Title, EClipCommand Command)
+			{
+				Menu.AddMenuEntry(FText::FromString(Title), {}, {}, FUIAction(FExecuteAction::CreateSPLambda(
+					SharedThis(this), [this, Command] { TimelineCommand(Command); })));
+			};
+			if (Timeline->GetSelection().Num())
+			{
+				Entry(TEXT("复制    Ctrl+C"), EClipCommand::Copy);
+				Entry(TEXT("在选区后重复    Ctrl+D"), EClipCommand::Duplicate);
+				Entry(TEXT("删除    Delete"), EClipCommand::Remove);
+			}
+			if (Clipboard.Num()) { Entry(TEXT("粘贴到播放头    Ctrl+V"), EClipCommand::Paste); }
+			Menu.EndSection();
+		}
 		Menu.BeginSection(NAME_None, FText::FromString(FString::Printf(TEXT("添加轨道片段    /    %d ms"), Time)));
 		auto Add = [this, Time, &Menu](const TCHAR* Label, EInsertClip Kind, FString Resource = {})
 		{

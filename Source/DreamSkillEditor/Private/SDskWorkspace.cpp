@@ -76,7 +76,13 @@ namespace UE::DreamSkill::Editor
 		Timeline->OnAsset = [this](const FAssetData& Data, int32 Time) { DropAsset(Data, Time); };
 		Timeline->OnMenu = [this](int32 Time) { return InsertMenu(Time); };
 		Timeline->OnSeek = [this](int32 Time) { bPlaying = false; Seek(Time); };
-		Timeline->OnPick = [this](FGuid Id) { Pick(Id); };
+		Timeline->OnPick = [this](FGuid Id)
+		{
+			if (Id.IsValid()) { Pick(Id); }
+			else { Clip.Invalidate(); BuildDetails(); }
+		};
+		Timeline->OnBatchMove = [this](TArray<FGuid> Ids, int32 Delta) { ShiftClips(MoveTemp(Ids), Delta); };
+		Timeline->OnCommand = [this](EClipCommand Command) { TimelineCommand(Command); };
 		Timeline->OnCommit = [this](FGuid Id, int32 Start, int32 End) { EditTiming(Id, Start, End); };
 		Replay->OnFrame = [this](const FDreamSkillSimFrame& Row)
 		{
@@ -132,6 +138,7 @@ namespace UE::DreamSkill::Editor
 
 	FReply SDskWorkspace::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
 	{
+		if (Timeline->HasKeyboardFocus() && Timeline->HasMouseCapture()) { return FReply::Unhandled(); }
 		if (!Event.IsControlDown())
 		{
 			if (!Document->Valid() || !Timeline->HasKeyboardFocus()) { return FReply::Unhandled(); }
