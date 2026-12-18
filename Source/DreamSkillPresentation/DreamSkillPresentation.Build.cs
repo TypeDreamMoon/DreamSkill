@@ -9,7 +9,7 @@ public class DreamSkillPresentation : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillRuntime", "GameplayTags" });
-		PrivateDependencyModuleNames.Add("Niagara");
+		PrivateDependencyModuleNames.AddRange(new[] { "Niagara", "DreamSkillRealm" });
 		bool bStage = File.Exists(Path.Combine(PluginDirectory, "..", "DreamStage", "DreamStage.uplugin"));
 		PrivateDefinitions.Add("DSK_WITH_STAGE=" + (bStage ? "1" : "0"));
 		if (bStage) { PrivateDependencyModuleNames.AddRange(new[] { "DreamStage", "DreamStageTypes" }); }
