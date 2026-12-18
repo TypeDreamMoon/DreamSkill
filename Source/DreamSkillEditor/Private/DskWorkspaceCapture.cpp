@@ -6,6 +6,7 @@
 #include "SDskPreview.h"
 #include "AssetCompilingManager.h"
 #include "SDskReplay.h"
+#include "SDskTimeline.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
@@ -62,7 +63,7 @@ namespace UE::DreamSkill::Editor
 					Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
 					if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
 				}
-				Window = SNew(SWindow).Title(INVTEXT("DreamSkill Workspace")).ClientSize(bWelcome ? FVector2D(1004, 570) : FVector2D(1600, 960))
+				Window = SNew(SWindow).Title(INVTEXT("DreamSkill Workspace")).ClientSize((bWelcome || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCompact"))) ? FVector2D(1004, 570) : FVector2D(1600, 960))
 					.SizingRule(ESizingRule::FixedSize).SupportsMaximize(false).SupportsMinimize(false)[Panel.ToSharedRef()];
 				FSlateApplication::Get().AddWindow(Window.ToSharedRef());
 				Started = FPlatformTime::Seconds();
@@ -95,6 +96,50 @@ namespace UE::DreamSkill::Editor
 			{
 				++Pass;
 				Panel->FocusPane(SDskWorkspace::EPane::Bindings);
+				Started = FPlatformTime::Seconds();
+				return false;
+			}
+			if (bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 4)
+			{
+				++Pass;
+				if (Pass == 2)
+				{
+					const float OriginalFov = Panel->Preview->ViewAngle();
+					Panel->Preview->FollowCamera(true);
+					Panel->Seek(319);
+					Test->TestEqual(TEXT("First camera"), Panel->Preview->ViewAngle(), 55.f, 0.01f);
+					Panel->Seek(320);
+					Test->TestEqual(TEXT("Second camera at cut"), Panel->Preview->ViewAngle(), 44.f, 0.01f);
+					Panel->Seek(1150);
+					Test->TestTrue(TEXT("Return to game camera without extending the cast"), Panel->PositionMs == 1150
+						&& FMath::IsNearlyEqual(Panel->Preview->ViewAngle(), OriginalFov, 0.01f));
+					Panel->Seek(420);
+					Panel->Timeline->SetSelection({});
+					Panel->Clip.Invalidate();
+					Panel->BuildDetails();
+					Panel->FocusPane(SDskWorkspace::EPane::Details);
+					Panel->Status = TEXT("StrikeCamera.dstage   /   Strike    ·    420 ms");
+				}
+				if (Pass == 3)
+				{
+					Panel->Timeline->FoldAll();
+					TArray<FGuid> Batch;
+					for (const auto& Clip : Panel->Preview->Action.Clips)
+					{
+						if (Clip.Track == TEXT("vfx") || Clip.Track == TEXT("hit")) { Batch.Add(Clip.StableId); }
+					}
+					Panel->Timeline->SetSelection(Batch);
+					if (Batch.Num() > 1) { Panel->Pick(Batch.Last()); }
+					Panel->TimelineCommand(EClipCommand::Copy);
+				}
+				if (Pass == 4)
+				{
+					Panel->Preview->FollowCamera(false);
+					Test->TestEqual(TEXT("Free view restored"), Panel->Preview->ViewAngle(), 48.f, 0.01f);
+					Panel->ShiftClips(Panel->Timeline->GetSelection(), 50);
+					Test->TestTrue(TEXT("Working copy only"), Panel->Document->Dirty(TEXT("CrossStrike.dsk")));
+					Panel->Seek(470);
+				}
 				Started = FPlatformTime::Seconds();
 				return false;
 			}
