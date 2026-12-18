@@ -23,7 +23,9 @@ Open **分层打击示例** on the welcome screen or in **窗口** to preview [L
 
 Open **星海终焉示例** to compare [World, Override and the short version](Examples/Starfall/README.md). Select a marker to inspect the camera and local exposure at the same action time. Switching preview policies leaves the gameplay definition intact.
 
-Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all twelve panels with the working copy intact. The layout is saved by Unreal for the local editor.
+Open **摄影机轨迹示例** to [edit camera keys, orbit, focus and aperture](Examples/CameraRig/README.md). The free viewport and final camera share one scene. Use the **镜头** tab to exchange a manual dolly shot with Sequencer or bake a tracked orbit.
+
+Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all thirteen panels with the working copy intact. The layout is saved by Unreal for the local editor.
 
 - **技能 / 文件** searches the current set by slot, action or display name and lists its source files. The central tabs switch between **角色预览** (pose), **状态图** (routes) and **源码** (source).
 - **属性** shows markers and clips. Select a clip to edit its start and end in milliseconds, then choose **更新时间**. Edits preserve authored units and anchors. Shared clips link to their library definition. Ctrl+Enter validates the set and Ctrl+S saves the current file.
