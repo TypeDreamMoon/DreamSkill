@@ -7,6 +7,8 @@
 #include "DreamSkillEligibility.h"
 #include "DreamSkillComponent.generated.h"
 
+class UDreamSkillCombatDriver;
+struct FDreamSkillPreparedCombat;
 class UDreamSkillAnimationDriver;
 struct FDreamSkillPreparedAnimation;
 
@@ -30,6 +32,9 @@ public:
 	UDreamSkillComponent();
 	bool Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error);
 	void Unequip();
+	/** Optional, idle-only. The component must belong to the same authoritative actor. */
+	bool BindCombat(UDreamSkillCombatDriver* Driver);
+	UDreamSkillCombatDriver* Combat() const { return CombatDriver; }
 	/** Attach after Equip while idle. Pass nullptr to return to clock-only execution. */
 	bool BindAnimation(UDreamSkillAnimationDriver* Driver, const UDreamSkillSet& Set);
 	FName Query(FName Slot, const FDreamSkillContext& Context = {}) const;
@@ -74,6 +79,7 @@ private:
 	{
 		FDreamSkillRequest Data;
 		TSharedPtr<FDreamSkillPreparedAnimation> Animation;
+		TSharedPtr<FDreamSkillPreparedCombat> Combat;
 		TUniquePtr<FDreamSkillExecution> Candidate;
 		FDreamSkillActionHandle Previous;
 	};
@@ -89,6 +95,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamSkillAnimationDriver> AnimationDriver;
 	bool bPlayingAnimation = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillCombatDriver> CombatDriver;
+	int64 ElapsedBeforeAction = 0;
+	bool AdvanceClock(const FDreamSkillActionHandle& Expected, int32 LocalMs);
+	bool DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs);
 	TMap<FName, TSharedPtr<FDreamSkillPublication>> Equipped;
 	TUniquePtr<FDreamSkillExecution> Active;
 	TOptional<FAttempt> Pending;

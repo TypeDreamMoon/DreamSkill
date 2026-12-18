@@ -2,6 +2,7 @@
 
 #include "DreamSkillComponent.h"
 #include "DreamSkillAnimationDriver.h"
+#include "DreamSkillCombatDriver.h"
 
 FDreamSkillReply UDreamSkillComponent::Reject(FName Reason) const
 {
@@ -44,8 +45,18 @@ FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 		if (Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && !Execute) { return TEXT("MissingExecutor"); }
 	}
 	const FName Reason = Backend->Query(Data);
-	if (!Reason.IsNone() || !AnimationDriver || Data.Action()->bInstant) { return Reason; }
-	return AnimationDriver->Prepare(Data, Attempt.Animation);
+	if (!Reason.IsNone() || Data.Action()->bInstant) { return Reason; }
+	if (AnimationDriver)
+	{
+		const FName Problem = AnimationDriver->Prepare(Data, Attempt.Animation);
+		if (!Problem.IsNone()) { return Problem; }
+	}
+	if (CombatDriver)
+	{
+		const int64 Elapsed = Data.bInternal ? ElapsedBeforeAction + Active->GetLocalTimeMs() : 0;
+		return IsValid(CombatDriver) ? CombatDriver->Prepare(Data, Elapsed, Attempt.Combat) : FName(TEXT("MissingCombat"));
+	}
+	return NAME_None;
 }
 
 FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context) const
@@ -145,6 +156,10 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 	}
 	else
 	{
+		if (!bPassive && Active && IsValid(CombatDriver))
+		{
+			CombatDriver->EndAction(Attempt.Previous, !Data.bInternal);
+		}
 		if (!bPassive && bPlayingAnimation)
 		{
 			bPlayingAnimation = false;
@@ -153,10 +168,12 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		if (Data.bInternal)
 		{
 			// Only the backend's generation changed during commit. Keep the original pinned definition.
+			ElapsedBeforeAction += Active->GetLocalTimeMs();
 			Active->EnterAction(Attempt.Previous, Handle.ActionId);
 		}
 		else if (!bPassive)
 		{
+			ElapsedBeforeAction = 0;
 			auto Previous = MoveTemp(Active);
 			DeferredEnd.Reset();
 			Active = MoveTemp(Attempt.Candidate);
@@ -174,6 +191,11 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		{
 			bPlayingAnimation = AnimationDriver->Play(Data, *Attempt.Animation, *Backend);
 			if (!bPlayingAnimation) { Reply = {E::Faulted, TEXT("AnimationStartFailed")}; }
+		}
+		if (Reply.Committed() && bRunning && CombatDriver &&
+			(!IsValid(CombatDriver) || !CombatDriver->BeginAction(Data, Attempt.Combat)))
+		{
+			Reply = {E::Faulted, TEXT("CombatStartFailed")};
 		}
 		if (Reply.Committed()) { OnActionEntered.Broadcast(Handle); }
 		for (const auto& Handler : Data.Action()->Handlers)

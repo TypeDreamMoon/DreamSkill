@@ -2,6 +2,8 @@
 
 #include "DreamSkillComponent.h"
 #include "DreamSkillAnimationDriver.h"
+#include "DreamSkillCombatDriver.h"
+#include "GameFramework/Actor.h"
 
 UDreamSkillComponent::UDreamSkillComponent()
 {
@@ -67,6 +69,17 @@ bool UDreamSkillComponent::BindAnimation(UDreamSkillAnimationDriver* Driver, con
 	return true;
 }
 
+bool UDreamSkillComponent::BindCombat(UDreamSkillCombatDriver* Driver)
+{
+	if (bBusy || Active || HasPending() || !Backend) { return false; }
+	if (Driver && (!IsValid(Driver) || !GetOwner() || !GetOwner()->HasAuthority() || Driver->GetOwner() != GetOwner()))
+	{
+		return false;
+	}
+	CombatDriver = Driver;
+	return true;
+}
+
 void UDreamSkillComponent::ResetHost()
 {
 	if (Backend)
@@ -83,6 +96,7 @@ void UDreamSkillComponent::ResetHost()
 		AnimationDriver->BoundHost.Reset();
 		AnimationDriver = nullptr;
 	}
+	CombatDriver = nullptr;
 	Eligibility = {};
 	Equipped.Reset();
 	EquippedFingerprint.Reset();
@@ -114,6 +128,8 @@ void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
 {
 	if (!Active) { return; }
 	const auto Handle = Current();
+	if (IsValid(CombatDriver)) { CombatDriver->EndAction(Handle, bCancelled); }
+	ElapsedBeforeAction = 0;
 	if (bPlayingAnimation)
 	{
 		bPlayingAnimation = false;
@@ -171,6 +187,24 @@ FDreamSkillSnapshot UDreamSkillComponent::Snapshot() const
 }
 
 bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, int32 LocalMs)
+{
+	return AdvanceClock(Expected, LocalMs) && DispatchCombat(Expected, MAX_dbl);
+}
+
+bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs)
+{
+	if (bBusy || !Active || !Active->IsCurrent(Expected)) { return false; }
+	if (!CombatDriver) { return true; }
+	FScope Guard(*this);
+	if (!IsValid(CombatDriver) || !CombatDriver->Advance(Expected, Active->GetLocalTimeMs(), ExclusiveCutoffMs))
+	{
+		Close(true, true);
+		return false;
+	}
+	return true;
+}
+
+bool UDreamSkillComponent::AdvanceClock(const FDreamSkillActionHandle& Expected, int32 LocalMs)
 {
 	if (bBusy || !Active || !Active->IsCurrent(Expected) || LocalMs < 0) { return false; }
 	if (!bPlayingAnimation) { return Active->AdvanceTo(Expected, LocalMs); }
