@@ -82,8 +82,11 @@ namespace UE::DreamSkill::Editor
 		IPlatformFile& Disk = FPlatformFileManager::Get().GetPlatformFile();
 		const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		const FString Original = Temp + TEXT(".bak");
-		const auto Encoding = Source.bBom ? FFileHelper::EEncodingOptions::ForceUTF8 : FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM;
-		if (Disk.IsReadOnly(*Path) || !FFileHelper::SaveStringToFile(Source.Draft, *Temp, Encoding, &IFileManager::Get(), FILEWRITE_NoReplaceExisting))
+		TArray64<uint8> Bytes;
+		if (Source.bBom) { Bytes.Append({ 0xef, 0xbb, 0xbf }); }
+		const FTCHARToUTF8 Encoded(*Source.Draft);
+		Bytes.Append(reinterpret_cast<const uint8*>(Encoded.Get()), Encoded.Length());
+		if (Disk.IsReadOnly(*Path) || !FFileHelper::SaveArrayToFile(Bytes, *Temp, &IFileManager::Get(), FILEWRITE_NoReplaceExisting))
 		{
 			Error = TEXT("Cannot write beside ") + Path;
 			return false;
@@ -164,10 +167,28 @@ namespace UE::DreamSkill::Editor
 	{
 		if (Active.IsEmpty()) { return; }
 		auto& Draft = Buffers.FindChecked(Active).Draft;
+		// Slate supplies LF. Keep the original endings of the unedited prefix and suffix,
+		// even when a pasted or imported document mixes CRLF and LF.
 		Value.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
-		const FString& Original = Buffers.FindChecked(Active).Saved;
-		if (Original.Contains(TEXT("\r\n"))) { Value.ReplaceInline(TEXT("\n"), TEXT("\r\n")); }
-		else if (Original.Contains(TEXT("\r"))) { Value.ReplaceInline(TEXT("\n"), TEXT("\r")); }
+		Value.ReplaceInline(TEXT("\r"), TEXT("\n"));
+		if (Draft.Contains(TEXT("\r")))
+		{
+			FString Plain;
+			TArray<int32> OriginalOffsets;
+			for (int32 I = 0; I < Draft.Len(); ++I)
+			{
+				OriginalOffsets.Add(I);
+				Plain.AppendChar(Draft[I] == '\r' ? '\n' : Draft[I]);
+				if (Draft[I] == '\r' && I + 1 < Draft.Len() && Draft[I + 1] == '\n') { ++I; }
+			}
+			OriginalOffsets.Add(Draft.Len());
+			int32 First = 0, OldEnd = Plain.Len(), NewEnd = Value.Len();
+			while (First < OldEnd && First < NewEnd && Plain[First] == Value[First]) { ++First; }
+			while (First < OldEnd && First < NewEnd && Plain[OldEnd - 1] == Value[NewEnd - 1]) { --OldEnd; --NewEnd; }
+			FString Insert = Value.Mid(First, NewEnd - First);
+			Insert.ReplaceInline(TEXT("\n"), Draft.Contains(TEXT("\r\n")) ? TEXT("\r\n") : TEXT("\r"));
+			Value = Draft.Left(OriginalOffsets[First]) + Insert + Draft.Mid(OriginalOffsets[OldEnd]);
+		}
 		if (Value.Equals(Draft, ESearchCase::CaseSensitive)) { return; }
 		FString Before = MoveTemp(Draft);
 		Draft = MoveTemp(Value);

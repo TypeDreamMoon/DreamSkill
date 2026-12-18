@@ -43,7 +43,7 @@ SkillSet Rin {
     Inputs { IA_Light = Input.Light }
     Animation { Channels { Body = Slot(FullBody, Group = Main) } }
 })DSK"))
-				&& Write(Library, TEXT("Library Shared { Const Time Buffer = 180ms }"))
+				&& Write(Library, TEXT("Library Shared {\r\n    Const Time Buffer = 180ms\n}"))
 				&& Write(Tree, TEXT("StateTree(Name=\"ST_Rin\", Schema=SkillComponent) {\n    SkillRoutes {\n        Light from Idle -> Sword.A1 on Input.Light\n    }\n}"))
 				&& Write(Skill, TEXT("Skill Slash {\r\n    Entry = A1\r\n    Ability = GA_Test\r\n    Action A1 {\r\n")
 					TEXT("        Duration = 1s\r\n        Markers { Open = 400ms }\r\n        Timeline {\r\n")
@@ -73,7 +73,8 @@ SkillSet Rin {
 		auto& Doc = Files.Document;
 		const FString Id = Doc.Set().Fingerprint;
 		TestTrue(TEXT("Edit shared library"), Doc.Select(TEXT("Shared.dskl")));
-		Doc.Edit(Doc.Text().Replace(TEXT("180ms"), TEXT("210ms")));
+		Doc.Edit(TEXT("Library Shared {\n    Const Time Buffer = 210ms\n}"));
+		TestTrue(TEXT("Mixed endings remain intact"), Doc.Text().Equals(TEXT("Library Shared {\r\n    Const Time Buffer = 210ms\n}"), ESearchCase::CaseSensitive));
 		TestTrue(TEXT("Live drafts compile"), Doc.Valid() && Doc.Set().InputBufferMs == 210 && Doc.Set().Fingerprint != Id);
 		Doc.Select(TEXT("Combat.dtr"));
 		Doc.Edit(Doc.Text().Replace(TEXT("Sword.A1"), TEXT("Sword.Unknown")));
@@ -81,7 +82,7 @@ SkillSet Rin {
 		TestTrue(TEXT("Undo across files"), Doc.Undo() && Doc.Valid() && Doc.Undo() && Doc.Set().Fingerprint == Id && !Doc.Dirty());
 		TestTrue(TEXT("Redo library"), Doc.Undo(true) && Doc.Current() == TEXT("Shared.dskl") && Doc.Dirty());
 		FString Error, Actual;
-		const FString External = TEXT("Library Shared { Const Time buffer = 180ms }");
+		const FString External = TEXT("Library Shared {\r\n    Const Time buffer = 180ms\n}");
 		TestTrue(TEXT("External edit"), FSources::Write(Files.Library, External));
 		TestTrue(TEXT("Refuse even case-only overwrite"), !Doc.Save(Error) && !Error.IsEmpty() && Doc.Dirty()
 			&& FFileHelper::LoadFileToString(Actual, *Files.Library) && Actual.Equals(External, ESearchCase::CaseSensitive));
