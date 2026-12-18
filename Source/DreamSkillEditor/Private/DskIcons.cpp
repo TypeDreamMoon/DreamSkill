@@ -15,7 +15,7 @@ namespace UE::DreamSkill::Editor::Icons
 	static const TCHAR* const Names[] = { TEXT("DreamSkill"), TEXT("Skills"), TEXT("Files"), TEXT("Preview"), TEXT("Graph"), TEXT("Source"),
 		TEXT("Details"), TEXT("Replay"), TEXT("Bindings"), TEXT("Timeline"), TEXT("Animation"), TEXT("Effects"),
 		TEXT("Sound"), TEXT("Hit"), TEXT("Combo"), TEXT("Cancel"), TEXT("Projectile"),
-		TEXT("Move"), TEXT("Action") };
+		TEXT("Move"), TEXT("Action"), TEXT("Duel") };
 
 	void Register()
 	{

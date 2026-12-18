@@ -48,7 +48,7 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Timeline, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Count };
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -79,6 +79,7 @@ namespace UE::DreamSkill::Editor
 		void CheckSet();
 		void OpenExample();
 		bool OpenLayered();
+		void OpenDuel();
 		void NewSkill(bool Append);
 		void Visit(FName State);
 		void StepFrame(int32 Direction);

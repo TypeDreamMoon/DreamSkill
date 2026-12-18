@@ -5,6 +5,7 @@
 #include "SDskPreview.h"
 #include "SDskReplay.h"
 #include "Framework/Docking/LayoutService.h"
+#include "Framework/Docking/LayoutExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -28,6 +29,7 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Details", TEXT("属性"), "Details" },
 			{ "DreamSkill.Replay", TEXT("输入回放"), "Replay" },
 			{ "DreamSkill.Bindings", TEXT("资源"), "Bindings" },
+			{ "DreamSkill.Duel", TEXT("对战"), "Duel" },
 			{ "DreamSkill.Timeline", TEXT("时间轴"), "Timeline" }
 		};
 	}
@@ -58,6 +60,13 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Details)] = InspectorPane();
 		PaneContent[int32(EPane::Replay)] = Studio::Surface(FStyleColors::Panel, SAssignNew(Replay, SDskReplay, Document), FMargin(9, 5));
 		PaneContent[int32(EPane::Bindings)] = Preview->BindingPanel();
+		PaneContent[int32(EPane::Duel)] = Preview->SparringPanel();
+		Preview->ShowPartners = [this]
+		{
+			FocusPane(EPane::Preview);
+			FocusPane(EPane::Duel);
+			if (!Preview->Arena->bEnabled) { Preview->UpdatePartners(1, true); }
+		};
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
 		for (int32 I = 0; I < PaneContent.Num(); ++I)
 		{
@@ -105,9 +114,17 @@ namespace UE::DreamSkill::Editor
 				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.815f)
 					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
 						->Split(Stack(0.65f, { EPane::Preview, EPane::Graph, EPane::Source }))
-						->Split(Stack(0.35f, { EPane::Details, EPane::Replay, EPane::Bindings })))
+						->Split(Stack(0.35f, { EPane::Details, EPane::Replay, EPane::Bindings, EPane::Duel })))
 					->Split(Stack(0.44f, { EPane::Timeline }))));
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
+		if (Layout != Default)
+		{
+			// Extend an existing user's nine-panel layout without replacing their dock arrangement.
+			FLayoutExtender Extender;
+			Extender.ExtendLayout(FTabId("DreamSkill.Bindings"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId("DreamSkill.Duel"), ETabState::OpenedTab));
+			Layout->ProcessExtensions(Extender);
+		}
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
 		if (!Content && Layout != Default) { Content = PaneManager->RestoreFrom(Default, nullptr); }
 		if (Content)
@@ -149,6 +166,8 @@ namespace UE::DreamSkill::Editor
 				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
 		}
 		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("多人对战示例"), INVTEXT("查看多个对手的接触和反应"), Icons::Get("Duel"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenDuel(); })));
 		Menu.AddMenuEntry(INVTEXT("分层打击示例"), INVTEXT("查看两臂动画、粒子和手部判定"), {},
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenLayered(); })));
 		Menu.AddMenuEntry(INVTEXT("两段连招示例"), INVTEXT("查看输入缓冲和连招窗口"), {},

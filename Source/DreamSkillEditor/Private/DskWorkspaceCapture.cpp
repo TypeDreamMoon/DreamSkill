@@ -26,7 +26,28 @@ namespace UE::DreamSkill::Editor
 			{
 				bLayered = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillLayered"));
 				bWelcome = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillWelcome"));
-				if (bWelcome)
+				bDuel = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillDuel"));
+				if (bDuel)
+				{
+					Panel = SNew(SDskWorkspace);
+					Panel->OpenDuel();
+					const auto& Arena = *Panel->Preview->Arena;
+					if (!Test->TestTrue(TEXT("Two opponents in the preview scene"), Arena.HasBodies() && Arena.States.Num() == 2))
+					{
+						Test->AddError(Panel->Status + TEXT(" ") + Arena.Diagnostic);
+						return true;
+					}
+					const auto Near = Arena.Location(0);
+					Test->AddInfo(FString::Printf(TEXT("Targets at t=505, near=(%.1f,%.1f) %s, far %s, reaction asset %s"),
+						Near.X, Near.Y, *Arena.States[0].Label, *Arena.States[1].Label, Arena.DefaultFlinch() ? TEXT("yes") : TEXT("no")));
+					Test->TestTrue(TEXT("Near hit, far miss"), Arena.States[0].Count == 1 && Arena.States[0].bReacting &&
+						Arena.States[1].Count == 0 && Arena.Diagnostic.IsEmpty());
+					Panel->Seek(419);
+					Test->TestEqual(TEXT("Before contact"), Arena.Hits(), 0);
+					Panel->Seek(505);
+					Test->TestEqual(TEXT("Replay from history"), Arena.Hits(), 1);
+				}
+				else if (bWelcome)
 				{
 					Panel = SNew(SDskWorkspace);
 				}
@@ -93,6 +114,45 @@ namespace UE::DreamSkill::Editor
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
 			}
+			if (bDuel && Pass < 4)
+			{
+				auto& Arena = *Panel->Preview->Arena;
+				++Pass;
+				if (Pass == 1)
+				{
+					Arena.bCapsules = true;
+					Panel->Seek(420);
+				}
+				else if (Pass == 2)
+				{
+					Arena.bCapsules = false;
+					Arena.bMirror = true;
+					Arena.DelayMs = 200;
+					Panel->Preview->UpdatePartners(1, true);
+					Panel->Seek(665);
+					Test->TestTrue(TEXT("Mirrored cast returns one contact after its offset"),
+						Arena.Received.Count == 1 && FMath::IsNearlyEqual(Arena.Received.FirstMs, 620., 0.1) && Arena.Diagnostic.IsEmpty());
+					Test->AddInfo(FString::Printf(TEXT("Exchange t=665, hits %d, received %d, %s"), Arena.Hits(), Arena.Received.Count, *Arena.Diagnostic));
+				}
+				else if (Pass == 3)
+				{
+					Arena.bMirror = false;
+					Panel->Preview->UpdatePartners(3, true);
+					Panel->Seek(420);
+					Test->TestTrue(TEXT("Three independent partners"), Arena.States.Num() == 3 && Arena.Hits() == 1);
+				}
+				else
+				{
+					Arena.Partners[0].Offset.X += 200.;
+					Panel->Preview->UpdatePartners(1);
+					Test->TestEqual(TEXT("Changing distance invalidates the previous contact"), Arena.Hits(), 0);
+					Panel->Preview->UpdatePartners(0);
+					Test->TestTrue(TEXT("Return to single character"), !Arena.Target() && !Arena.HasBodies() && Arena.States.IsEmpty());
+					Panel->InspectSkill(true);
+				}
+				Started = FPlatformTime::Seconds();
+				return false;
+			}
 			if (!bWelcome && bLayered && Pass == 0)
 			{
 				++Pass;
@@ -144,7 +204,7 @@ namespace UE::DreamSkill::Editor
 				Started = FPlatformTime::Seconds();
 				return false;
 			}
-			if (!bWelcome && !bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
+			if (!bWelcome && !bDuel && !bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
 			{
 				++Pass;
 				Started = FPlatformTime::Seconds();
@@ -193,7 +253,7 @@ namespace UE::DreamSkill::Editor
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
-		bool bLayered = false, bWelcome = false;
+		bool bLayered = false, bWelcome = false, bDuel = false;
 		int32 Pass = 0;
 		double Started = 0;
 	};

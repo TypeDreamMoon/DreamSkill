@@ -8,6 +8,7 @@
 #include "DskSourceText.h"
 #include "DskLivePreview.h"
 #include "SDskPreview.h"
+#include "SDskTimeline.h"
 #include "SDskReplay.h"
 #include "Interfaces/IPluginManager.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -66,6 +67,18 @@ namespace UE::DreamSkill::Editor
 		Status = bMesh && bBound ? TEXT("分层打击    ·    选择命中片段后按住 Shift 左右拖动视口，可缩放判定范围。")
 			: TEXT("本机模板不全，可在角色预览与资源面板手动绑定动作和特效。");
 		return bMesh && bBound && Hit.IsValid();
+	}
+
+	void SDskWorkspace::OpenDuel()
+	{
+		if (!OpenLayered()) { return; }
+		Clip.Invalidate();
+		Timeline->SetSelection({});
+		BuildDetails();
+		Preview->UpdatePartners(2, true);
+		FocusPane(EPane::Duel);
+		Seek(505);
+		Status = TEXT("对战预览    ·    调整距离对比命中与挥空，或拖动标尺查看受击前后");
 	}
 
 	void SDskWorkspace::OpenExample()
@@ -142,6 +155,7 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("Ctrl+O"), FStyleColors::AccentBlue), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("两段连招"), [this] { OpenExample(); }), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("分层打击示例"), [this] { OpenLayered(); }, TEXT("使用 Manny 模板、Niagara 和 DreamStage 轨道")), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("多人对战示例"), [this] { OpenDuel(); }), 4, true)]
 			]
 		];
 	}
