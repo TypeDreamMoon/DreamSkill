@@ -3,13 +3,23 @@
 #include "DreamSkillMotionDriver.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "MotionWarpingComponent.h"
+#include "RootMotionModifier_SkewWarp.h"
 #include "Tests/AutomationCommon.h"
 
 namespace UE::DreamSkill::Tests::Motion
@@ -166,6 +176,11 @@ namespace UE::DreamSkill::Tests::Motion
 	{
 		FScene Scene;
 		if (!Scene.Create(*this) || !TestTrue(TEXT("Start dodge"), Scene.Start().IsNone())) { return false; }
+		FDreamSkillMotionDriver Rival;
+		auto Slash = Scene.Step;
+		Slash.Source = EDreamSkillMotionSource::Warp;
+		TestTrue(TEXT("Pending RMS rejects Warp before target lookup"),
+			Rival.Start(*Scene.Hero, Scene.Handle, Slash, FVector(800, 0, 200)) == TEXT("MotionConflict"));
 		Scene.Advance(6);
 		const auto Old = Scene.Handle;
 		const FVector Dodge = Scene.Hero->GetActorLocation();
@@ -187,6 +202,134 @@ namespace UE::DreamSkill::Tests::Motion
 		Scene.Advance(3);
 		TestTrue(TEXT("External same-name source still moves independently"), Scene.Move->GetRootMotionSourceByID(Id) == External
 			&& (Scene.Hero->GetActorLocation() - Next).Equals(FVector(0, 30, 0), 0.25));
+		return !HasAnyErrors();
+	}
+
+	struct FCharacterContent
+	{
+		TRefCountPtr<UE::PackageName::IMountPoint> Mount;
+
+		bool Open()
+		{
+			const FString Root = TEXT("/Game/Characters/");
+			if (FPackageName::MountPointExists(Root) || FPaths::DirectoryExists(FPaths::ProjectContentDir() / TEXT("Characters")))
+			{
+				return true;
+			}
+			const FString Content = FPaths::ConvertRelativePathToFull(FPaths::RootDir() / TEXT("Templates/TemplateResources/High/Characters/Content/"));
+			if (!FPaths::DirectoryExists(Content)) { return false; }
+			Mount = FPackageName::RegisterMountPoint(Root, Content);
+			return Mount.IsValid();
+		}
+
+		~FCharacterContent()
+		{
+			if (Mount.IsValid()) { FPackageName::UnRegisterMountPoint(Mount); }
+		}
+	};
+
+	static UAnimInstance* PrepareMesh(ACharacter& Character, USkeletalMesh* Mesh)
+	{
+		Character.GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickMontagesWhenNotRendered;
+		Character.GetMesh()->SetSkeletalMesh(Mesh);
+		Character.GetMesh()->SetAnimInstanceClass(UAnimInstance::StaticClass());
+		auto* Anim = Character.GetMesh()->GetAnimInstance();
+		if (Anim) { Anim->SetRootMotionMode(ERootMotionMode::RootMotionFromMontagesOnly); }
+		return Anim;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskMotionWarp, "DreamSkill.Combat.Motion.Warp",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskMotionWarp::RunTest(const FString& Parameters)
+	{
+		FCharacterContent Content;
+		if (!TestTrue(TEXT("Find mannequin content"), Content.Open())) { return false; }
+		// Use the template combo's first sequence without loading game-specific notify classes.
+		auto* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		auto* Clip = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01"));
+		if (!TestTrue(TEXT("Matching root motion assets"), Mesh && Clip && Mesh->GetSkeleton() == Clip->GetSkeleton()
+			&& Clip->HasRootMotion() && Clip->GetPlayLength() > 0.25f)) { return false; }
+		auto* Attack = UAnimMontage::CreateSlotAnimationAsDynamicMontage(Clip, FAnimSlotGroup::DefaultSlotName, 0.f, 0.f);
+		if (!TestTrue(TEXT("Build root motion montage"), Attack && Attack->HasRootMotion())) { return false; }
+
+		FScene Scene;
+		if (!Scene.Create(*this)) { return false; }
+		auto* Control = Scene.World.GetTestWorld()->SpawnActor<ACharacter>(FVector(0, 800, 200), FRotator::ZeroRotator);
+		if (!TestNotNull(TEXT("Unwarped character"), Control)) { return false; }
+		Control->GetCharacterMovement()->bRunPhysicsWithNoController = true;
+		Control->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+		auto* Anim = PrepareMesh(*Scene.Hero, Mesh);
+		auto* Reference = PrepareMesh(*Control, Mesh);
+		auto* Warp = NewObject<UMotionWarpingComponent>(Scene.Hero);
+		Warp->RegisterComponent();
+		if (!TestTrue(TEXT("Root montage on both characters"), Warp->GetOwnerAdapter() && Anim && Reference
+			&& Anim->Montage_Play(Attack) > 0.f && Reference->Montage_Play(Attack) > 0.f)) { return false; }
+
+		constexpr float Window = 0.25f;
+		const FVector Start = Scene.Hero->GetActorLocation();
+		const FVector ControlStart = Control->GetActorLocation();
+		const FVector Raw = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(Attack, 0.f, Window).GetTranslation();
+		const FVector Direction = Raw.Size2D() > 1.0 ? Raw.GetSafeNormal2D() : FVector::ForwardVector;
+		const FVector Desired = Direction * (Raw.Size2D() + 120.0);
+		FDreamSkillMotion Slash;
+		Slash.Source = EDreamSkillMotionSource::Warp;
+		Slash.Target = TEXT("Slash");
+		Slash.StopDistanceCm = 100.f;
+		Slash.EndMs = 250;
+		const FVector Enemy = Start + Desired + Direction * Slash.StopDistanceCm;
+		const FMotionWarpingTarget Prior(Slash.Target, FTransform(FRotator(0, 30, 0), FVector(40, 50, 60)));
+		Warp->AddOrUpdateWarpTarget(Prior);
+		Warp->AddOrUpdateWarpTargetFromLocation(TEXT("Other"), Start);
+		auto Begin = [&]() { return Scene.Driver.Start(*Scene.Hero, Scene.Handle, Slash, Enemy); };
+		TestTrue(TEXT("Unmatched window cannot replace existing target"),
+			Begin() == TEXT("MissingWarpWindow") && Warp->FindWarpTarget(Slash.Target) && *Warp->FindWarpTarget(Slash.Target) == Prior);
+		auto AddModifier = [&]()
+		{
+			return URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(Warp, Attack, 0.f, Window, Slash.Target,
+				EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, true, true, false);
+		};
+		auto* Modifier = AddModifier();
+		if (!TestTrue(TEXT("Bind native warp window"), Modifier && Begin().IsNone())) { return false; }
+		const auto* Installed = Warp->FindWarpTarget(Slash.Target);
+		TestTrue(TEXT("Apply horizontal stand-off"), Installed && Installed->GetLocation().Equals(Start + Desired, 0.01));
+		FDreamSkillMotionDriver Rival;
+		TestTrue(TEXT("Reject second target owner and competing RMS"),
+			Rival.Start(*Scene.Hero, Scene.Handle, Slash, Enemy) == TEXT("MotionConflict")
+			&& Rival.Start(*Scene.Hero, Scene.Handle, Scene.Step, Direction) == TEXT("MotionConflict"));
+
+		bool bActive = false;
+		for (int32 I = 0; I < 15; ++I)
+		{
+			if (!Scene.World.TickTestWorld(1.f / 60.f)) { return false; }
+			bActive |= Modifier->GetState() == ERootMotionModifierState::Active;
+		}
+		const FVector Actual = Scene.Hero->GetActorLocation() - Start;
+		const FVector Plain = Control->GetActorLocation() - ControlStart;
+		AddInfo(FString::Printf(TEXT("Warp desired=%s plain=%s actual=%s"), *Desired.ToString(), *Plain.ToString(), *Actual.ToString()));
+		TestTrue(TEXT("Skew warp improves horizontal endpoint at matching montage time"), bActive
+			&& FMath::IsNearlyEqual(Anim->Montage_GetPosition(Attack), Reference->Montage_GetPosition(Attack), 0.001f)
+			&& (Actual - Desired).Size2D() + 10.0 < (Plain - Desired).Size2D());
+		auto Old = Scene.Handle;
+		TestTrue(TEXT("Restore previous target on interruption"), Scene.Driver.Stop(Old, true)
+			&& Warp->FindWarpTarget(Slash.Target) && *Warp->FindWarpTarget(Slash.Target) == Prior && Warp->FindWarpTarget(TEXT("Other")));
+		Modifier->SetState(ERootMotionModifierState::Disabled);
+		Anim->Montage_Stop(0.f, Attack);
+		const FVector Stop = Scene.Hero->GetActorLocation();
+		for (int32 I = 0; I < 6; ++I) { if (!Scene.World.TickTestWorld(1.f / 60.f)) { return false; } }
+		TestTrue(TEXT("Stopped montage leaves no XY drift"), !Scene.Hero->IsPlayingRootMotion()
+			&& (Scene.Hero->GetActorLocation() - Stop).Size2D() < 0.1 && Scene.Move->Velocity.Size2D() < 0.1);
+
+		++Scene.Handle.Generation;
+		Warp->RemoveWarpTarget(Slash.Target);
+		if (!TestTrue(TEXT("Replay and ignore stale stop"), Anim->Montage_Play(Attack) > 0.f && AddModifier()
+			&& Begin().IsNone() && !Scene.Driver.Stop(Old, true) && Warp->FindWarpTarget(Slash.Target))) { return false; }
+		TestTrue(TEXT("Remove a newly installed target"), Scene.Driver.Stop(Scene.Handle) && !Warp->FindWarpTarget(Slash.Target));
+		++Scene.Handle.Generation;
+		if (!TestTrue(TEXT("Bind again"), Begin().IsNone())) { return false; }
+		Warp->AddOrUpdateWarpTargetFromLocation(Slash.Target, ControlStart);
+		TestTrue(TEXT("External replacement survives release"), Scene.Driver.Stop(Scene.Handle) && Warp->FindWarpTarget(Slash.Target)
+			&& Warp->FindWarpTarget(Slash.Target)->GetLocation().Equals(ControlStart));
 		return !HasAnyErrors();
 	}
 }
