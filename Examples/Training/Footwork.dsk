@@ -1,0 +1,24 @@
+Skill Footwork
+{
+    Entry = Lean
+    Ability = GA_DreamSkill
+
+    Action Lean {
+        Duration = 600ms
+        Timeline {
+            combo
+                200ms..400ms window Link
+        }
+        Transitions {
+            LinkStep -> Pivot on Input.Step within Link
+            Exit -> End on Completed
+        }
+    }
+
+    Action Pivot {
+        Duration = 350ms
+        Transitions {
+            Exit -> End on Completed
+        }
+    }
+}

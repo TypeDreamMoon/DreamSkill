@@ -1,0 +1,9 @@
+SkillSet Training
+{
+    Backend = GAS
+    FrameRate = 60
+    InputBuffer = 150ms
+    Tree = "Footwork.dtr"
+    Skills { Step = Footwork }
+    Inputs { IA_Step = Input.Step }
+}
