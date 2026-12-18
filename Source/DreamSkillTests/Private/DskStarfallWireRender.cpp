@@ -7,6 +7,7 @@
 #include "DreamRealmSubsystem.h"
 #include "DreamRealmViewSubsystem.h"
 #include "DreamSkillPresentationComponent.h"
+#include "DskStarfallEffects.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -144,6 +145,8 @@ bool FDskStarfallWireRender::Warm(APlayerController& PC, UDreamSkillPresentation
 	Lens->SetPostProcessBlendWeight(1.f);
 	PC.SetViewTarget(Camera);
 	Listener = UGameViewportClient::OnScreenshotCaptured().AddSP(AsShared(), &FDskStarfallWireRender::Captured);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPerformance")) &&
+		!UE::DreamSkill::Tests::Starfall::BindEffects(Show, Error)) { return false; }
 	Show.Actors.Add(TEXT("Hero"), Hero.Get());
 	FDreamSkillSpaceBinding Binding;
 	Binding.Mesh = Scenery.Body;
@@ -221,6 +224,19 @@ bool FDskStarfallWireRender::Inspect(const FDreamSkillActionHandle& Handle, int3
 	const bool bInside = Ms >= 350 && Ms < 2750 && !bSkipped;
 	const bool bOut = Ms >= 2750 || bSkipped;
 	const auto S = Playback->SpaceStatus(Viewer.Get());
+	if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPerformance")))
+	{
+		const auto FX = Playback->EffectStatus(Viewer.Get());
+		UE_LOG(LogTemp, Display, TEXT("STARWIRE CLIENT FX cast=%s at=%d skipped=%d systems=%d lights=%d slots=%d filters=%d voices=%d"),
+			*Execution.ToString(), Ms, int32(bSkipped), FX.Particles, FX.Lights, FX.MaterialSlots, FX.Screen, FX.Voices);
+		if (((bSkipped || Ms >= 3400) && FX.Num()) ||
+			(!bSkipped && Ms == 1200 && (FX.Particles != 2 || FX.Lights != 2 || !FX.MaterialSlots || FX.Screen != 1)) ||
+			(!bSkipped && Ms == 2800 && (FX.Particles != 1 || FX.Lights != 1 || FX.MaterialSlots || FX.Screen != 2)))
+		{
+			Error = TEXT("Visual resources did not follow the local policy.");
+			return false;
+		}
+	}
 	UE_LOG(LogTemp, Display, TEXT("STARWIRE CLIENT RENDER cast=%s at=%d skip=%d shown=%d taken=%d fallback=%d released=%d matched=%d ")
 		TEXT("shows=%d hides=%d active=%d views=%d proxies=%d bytes=%lld captures=%d serial=%llu reason=%s"),
 		*Execution.ToString(), Ms, int32(bSkipped), int32(S.bShown), int32(S.bTaken), int32(S.bFallback), int32(S.bReleased),
