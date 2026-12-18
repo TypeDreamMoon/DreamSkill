@@ -116,7 +116,7 @@ namespace UE::DreamSkill::Editor::MCP
 		{
 			TArray<FString> Words;
 			Line.ParseIntoArrayWS(Words);
-			int64 Now;
+			int64 Now = 0;
 			if (Words.IsEmpty() || Words.Num() > 2 || Words[0].Len() > 8 || !LexTryParseString(Now, *Words[0])
 				|| Now < 0 || FString::Printf(TEXT("%lld"), Now) != Words[0]
 				|| (!Steps.IsEmpty() && Now < Steps.Last().Now)) { return false; }
