@@ -229,7 +229,11 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 				OnFinished.Broadcast(Attempt.Previous);
 			}
 		}
-		if (!bPassive) { FractionMs = 0; }
+		if (!bPassive)
+		{
+			FractionMs = 0;
+			BeginMarkers(*Data.Action());
+		}
 		if (!Data.bInternal) { OnStarted.Broadcast(Handle); }
 		if (bRunning && Attempt.Animation)
 		{
@@ -239,6 +243,10 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		if (Reply.Committed() && bRunning && IsValid(Presentation) && !DeferredEnd.IsSet() && !bResetRequested)
 		{
 			Presentation->BeginAction(Data);
+		}
+		if (Reply.Committed() && bRunning && !Markers.IsEmpty() && !CrossMarkers(Handle, 0))
+		{
+			Reply = {E::Faulted, TEXT("EntryMarkerLost")};
 		}
 		if (Reply.Committed() && bRunning && CombatDriver &&
 			(!IsValid(CombatDriver) || !CombatDriver->BeginAction(Data, Attempt.Combat)))

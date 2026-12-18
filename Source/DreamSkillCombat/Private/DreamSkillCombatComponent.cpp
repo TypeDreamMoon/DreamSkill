@@ -177,6 +177,7 @@ bool UDreamSkillCombatComponent::Advance(const FDreamSkillActionHandle& Handle, 
 		const double EventAt = Run->Events.IsValidIndex(Run->NextEvent) ? Run->Events[Run->NextEvent].AtMs : MAX_dbl;
 		const double At = FMath::Min3(HitAt, FireAt, EventAt);
 		if (At > LocalMs || At >= Cutoff) { break; }
+		if (!Host.IsValid() || !BeforeEvent(*Host, Handle, At) || Current != Run) { return false; }
 		if (EventAt == At)
 		{
 			const auto& Event = Run->Events[Run->NextEvent++];

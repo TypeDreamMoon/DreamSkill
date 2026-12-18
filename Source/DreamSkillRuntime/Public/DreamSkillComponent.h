@@ -89,6 +89,9 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FLifecycle, FDreamSkillActionHandle);
 	FLifecycle OnStarted, OnActionEntered, OnFinished, OnElapsed;
+	/** Ordered foreground crossings, before gameplay at the same timestamp. Observers never pay or apply hits. */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FMarker, FDreamSkillActionHandle, FName, int32);
+	FMarker OnMarker;
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FDecision, FGuid, FDreamSkillActionHandle, FDreamSkillReply);
 	FDecision OnDecision;
 	/** With presentation bound, Execute receives only gameplay calls. False reports a post-commit fault. */
@@ -101,6 +104,11 @@ protected:
 
 private:
 	friend class UDreamSkillRouter;
+	friend class UDreamSkillCombatDriver;
+	TArray<TPair<FName, int32>> Markers;
+	int32 NextMarker = 0;
+	void BeginMarkers(const FDreamSkillAction& Action);
+	bool CrossMarkers(const FDreamSkillActionHandle& Expected, double ThroughMs);
 	friend struct FDreamSkillInteraction;
 	friend class UDreamSkillPairParticipant;
 	bool InterruptPair(const FDreamSkillActionHandle& Expected, bool bForced);

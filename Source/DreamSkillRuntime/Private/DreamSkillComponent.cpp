@@ -188,6 +188,8 @@ void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
 	}
 	Active->Finish(Handle);
 	Active.Reset();
+	Markers.Reset();
+	NextMarker = 0;
 	Session.Reset();
 	Foreground = NAME_None;
 	DeferredEnd.Reset();
@@ -255,10 +257,41 @@ bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, in
 	return AdvanceClock(Expected, LocalMs) && DispatchCombat(Expected, MAX_dbl);
 }
 
+void UDreamSkillComponent::BeginMarkers(const FDreamSkillAction& Action)
+{
+	Markers.Reset(Action.Markers.Num());
+	NextMarker = 0;
+	for (const auto& Marker : Action.Markers)
+	{
+		if (Marker.Value >= 0 && Marker.Value <= Action.DurationMs) { Markers.Add(Marker); }
+	}
+	Markers.Sort([](const auto& A, const auto& B)
+	{
+		return A.Value == B.Value ? A.Key.LexicalLess(B.Key) : A.Value < B.Value;
+	});
+}
+
+bool UDreamSkillComponent::CrossMarkers(const FDreamSkillActionHandle& Expected, double ThroughMs)
+{
+	if (!Active || !Active->IsCurrent(Expected)) { return false; }
+	while (Markers.IsValidIndex(NextMarker) && Markers[NextMarker].Value <= ThroughMs)
+	{
+		const auto Marker = Markers[NextMarker++];
+		OnMarker.Broadcast(Expected, Marker.Key, Marker.Value);
+		if (DeferredEnd.IsSet() || bResetRequested || bPairAbort) { return false; }
+	}
+	return true;
+}
+
+bool UDreamSkillCombatDriver::BeforeEvent(UDreamSkillComponent& Host, const FDreamSkillActionHandle& Handle, double TimeMs)
+{
+	return Host.CrossMarkers(Handle, TimeMs);
+}
+
 bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs)
 {
 	if (bBusy || !Active || !Active->IsCurrent(Expected)) { return false; }
-	if (!Session && !CombatDriver && !IsValid(Presentation)) { return true; }
+	if (!Session && !CombatDriver && !IsValid(Presentation) && NextMarker >= Markers.Num()) { return true; }
 	FScope Guard(*this);
 	const int32 Local = Active->GetLocalTimeMs();
 	// An interruption at t excludes t, even when the next sample is later.
@@ -270,6 +303,11 @@ bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expecte
 		return false;
 	}
 	if (CombatDriver && (!IsValid(CombatDriver) || !CombatDriver->Advance(Expected, Local, ExclusiveCutoffMs)))
+	{
+		Close(true, true);
+		return false;
+	}
+	if (VisibleMs >= 0 && !CrossMarkers(Expected, VisibleMs))
 	{
 		Close(true, true);
 		return false;

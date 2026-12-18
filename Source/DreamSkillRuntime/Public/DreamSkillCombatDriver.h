@@ -6,6 +6,8 @@
 #include "DreamSkillBackend.h"
 #include "DreamSkillCombatDriver.generated.h"
 
+class UDreamSkillComponent;
+
 struct DREAMSKILLRUNTIME_API FDreamSkillPreparedCombat
 {
 	virtual ~FDreamSkillPreparedCombat() = default;
@@ -22,4 +24,7 @@ public:
 	virtual bool Advance(const FDreamSkillActionHandle& Handle, int32 LocalMs, double ExclusiveCutoffMs) { return false; }
 	virtual void EndAction(const FDreamSkillActionHandle& Handle, bool bInterrupted) {}
 	virtual bool ImmuneToStagger(double LocalMs) const { return false; }
+protected:
+	/** Interleave action markers with actual event crossings without splitting physics or resampling poses. */
+	static bool BeforeEvent(UDreamSkillComponent& Host, const FDreamSkillActionHandle& Handle, double TimeMs);
 };

@@ -94,7 +94,7 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 
 	// Sample the clock before choosing, but dispatch gameplay only up to an interrupt.
 	// Death at the exact burst timestamp wins even on a long frame.
-	if (Frame.Action && (Skills->Combat() || Skills->Presentation || Skills->Session))
+	if (Frame.Action && (Skills->Combat() || Skills->Presentation || Skills->Session || Skills->NextMarker < Skills->Markers.Num()))
 	{
 		double Cutoff = MAX_dbl;
 		if (Routes.IsValidIndex(Choice.Index))
