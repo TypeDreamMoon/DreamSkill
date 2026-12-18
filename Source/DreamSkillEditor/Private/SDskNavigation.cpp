@@ -46,17 +46,27 @@ namespace UE::DreamSkill::Editor
 				.OnGetMenuContent_Lambda([this] { bPlaying = false; return InsertMenu(PositionMs); })
 				.ButtonContent()[Studio::Label(TEXT("+ 轨道"), FStyleColors::AccentBlue, 10, true)]
 			]
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(2, 0, 14, 0)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(2, 0, 6, 0)
 			[
 				SNew(SComboButton).OnGetMenuContent(this, &SDskWorkspace::Actions)
 				.ButtonStyle(&Studio::Flat()).ContentPadding(FMargin(6, 2))
-				.ButtonContent()[SNew(STextBlock).Font(Studio::Font(11, true)).ColorAndOpacity(FStyleColors::ForegroundHeader)
+				.ButtonContent()[SNew(STextBlock).Font(Studio::Font(10, true)).ColorAndOpacity(FStyleColors::ForegroundHeader)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis).ToolTipText_Lambda([this] { return FText::FromName(Selected); })
 					.Text_Lambda([this] { return FText::FromName(Selected); })]
 			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 18, 0)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 6, 0)
 			[
 				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Mono", 10)).ColorAndOpacity(FStyleColors::AccentBlue)
-				.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%04d ms   %03lld f"), PositionMs,
+				.Text_Lambda([this]
+				{
+					if (Horizontal && Horizontal->GetCachedGeometry().GetLocalSize().X < 890.f)
+					{
+						return FText::FromString(FString::Printf(TEXT("%04d ms"), PositionMs));
+					}
+					return FText::FromString(FString::Printf(TEXT("%04d ms   %03lld f"), PositionMs,
+						FMath::RoundToInt64(double(PositionMs) * Document->Set().FrameRate / 1000.0)));
+				})
+				.ToolTipText_Lambda([this] { return FText::FromString(FString::Printf(TEXT("第 %lld 帧"),
 					FMath::RoundToInt64(double(PositionMs) * Document->Set().FrameRate / 1000.0))); })
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Animation.Backward_End", {}, [this] { bPlaying = false; Seek(0); }, TEXT("回到起点"))]
@@ -83,7 +93,7 @@ namespace UE::DreamSkill::Editor
 						.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%g×"), Speed)); })],
 					[this] { Speed = Speed >= 2.f ? 0.25f : Speed * 2.f; }, TEXT("播放速度   0.25× / 0.5× / 1× / 2×"), FMargin(0, 4))
 			]
-			+ SHorizontalBox::Slot().FillWidth(0.55f)[SNew(SBox)]
+			+ SHorizontalBox::Slot().FillWidth(0.32f)[SNew(SBox)]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.ChevronDown", TEXT("折叠"), [this] { Timeline->FoldAll(); }, TEXT("折叠或展开所有同类轨道，单独切换可点轨道左侧箭头"))]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[

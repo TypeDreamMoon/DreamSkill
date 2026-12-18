@@ -9,6 +9,7 @@
 #include "Sound/SoundBase.h"
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
+#include "Fonts/FontMeasure.h"
 #include "Styling/CoreStyle.h"
 
 namespace UE::DreamSkill::Editor
@@ -129,6 +130,7 @@ namespace UE::DreamSkill::Editor
 			Box(1, 0, Ruler, Size.X, RowHeight - 1, FStyleColors::SelectParent);
 			Label(12, Ruler + 6, TEXT("镜头   /   DreamStage"), FStyleColors::AccentBlue, true);
 			float Last = Header;
+			const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 			for (const auto& Marker : Cameras)
 			{
 				const float Left = X(Geo, Marker.StartMs);
@@ -139,7 +141,7 @@ namespace UE::DreamSkill::Editor
 				if (Left >= Last)
 				{
 					Label(Left + 6, Ruler + 6, Marker.Label, FStyleColors::ForegroundHover);
-					Last = Left + Marker.Label.Len() * 10 + 12;
+					Last = Left + Measure->Measure(Marker.Label, Studio::Font(9)).X + 10;
 				}
 			}
 		}
