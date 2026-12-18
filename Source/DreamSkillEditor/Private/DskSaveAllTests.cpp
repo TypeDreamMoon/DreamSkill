@@ -66,7 +66,12 @@ namespace UE::DreamSkill::Editor::Tests::SaveAll
 		if (!F.Prepare(*this)) { return false; }
 		auto& Doc = F.Doc;
 		const FString Id = Doc.Set().Fingerprint;
-		if (!Doc.SaveAll(F.Error)) { AddError(F.Error); return false; }
+		auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		const FString Entry = F.Folder / F.Entry;
+		if (!TestTrue(TEXT("Lock the unchanged set"), Disk.SetReadOnly(*Entry, true))) { return false; }
+		const bool bSaved = Doc.SaveAll(F.Error);
+		if (!TestTrue(TEXT("Unlock the unchanged set"), Disk.SetReadOnly(*Entry, false))) { return false; }
+		if (!bSaved) { AddError(F.Error); return false; }
 		TestTrue(TEXT("Clean without selecting or rewriting the entry"), !Doc.Dirty() && Doc.Current() == F.Entry &&
 			Doc.MatchesDisk(F.Entry) && Doc.MatchesDisk(F.Skill) && Doc.MatchesDisk(F.Tree));
 		TArray<uint8> SkillBytes, TreeBytes;

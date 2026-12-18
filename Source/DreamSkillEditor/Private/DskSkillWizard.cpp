@@ -541,7 +541,7 @@ namespace UE::DreamSkill::Editor
 			const bool bWrite = Dirty(File);
 			if (!bWrite && !Result.Dependencies.Contains(File)) { continue; }
 			const FString Path = Folder / File;
-			if (!Wizard::SafePath(Folder, Path) || Disk.IsReadOnly(*Path))
+			if (!Wizard::SafePath(Folder, Path) || (bWrite && Disk.IsReadOnly(*Path)))
 			{
 				Error = TEXT("文件只读或路径不安全，未保存任何草稿  ") + File;
 				return false;
