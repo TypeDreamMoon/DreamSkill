@@ -64,7 +64,7 @@ namespace UE::DreamSkill::Editor
 		Rows->AddSlot().AutoHeight().Padding(4, 4, 4, 8)
 		[
 			SNew(STextBlock).AutoWrapText(true).Font(Studio::Font(9)).ColorAndOpacity(FStyleColors::Foreground)
-			.Text(INVTEXT("空白项尚未声明。名称和演出文件直接填文字，其他值按源码格式填写。切换选择前请应用改动。"))
+			.Text(INVTEXT("名称和演出文件直接填文字，其他值使用源码格式。× 标记移除，再次点击可取消。"))
 		];
 		for (const auto& Section : Sheet.Groups())
 		{
@@ -78,7 +78,7 @@ namespace UE::DreamSkill::Editor
 	{
 		auto Button = Studio::Tool("Icons.Check", TEXT("应用技能属性"), [this] { Apply(); },
 			TEXT("一起校验所有改动。应用后可按 Ctrl+Z 撤销。"), FStyleColors::AccentBlue);
-		Button->SetEnabled(TAttribute<bool>::CreateLambda([this] { return !Edits.IsEmpty(); }));
+		Button->SetEnabled(TAttribute<bool>::CreateLambda([this] { return HasPending(); }));
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
@@ -87,7 +87,7 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(5, 0)
 				[
 					SNew(STextBlock).Font(Studio::Font(9)).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-					.Text_Lambda([this] { return FText::FromString(Edits.IsEmpty() ? Sheet.File() : FString::Printf(TEXT("%d 项待应用"), Edits.Num())); })
+					.Text_Lambda([this] { return FText::FromString(!HasPending() ? Sheet.File() : FString::Printf(TEXT("%d 项待应用"), Edits.Num() + Removed.Num())); })
 				]
 			]
 			+ SVerticalBox::Slot().AutoHeight()
@@ -136,8 +136,24 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 				[
 					SNew(SEditableTextBox).Font(Studio::Font(9)).Text(FText::FromString(Field.Value))
+					.IsEnabled_Lambda([this, Index] { return !Removed.Contains(Index); })
 					.HintText(FText::FromString(Hint)).ToolTipText(FText::FromString(Tip))
 					.OnTextChanged_Lambda([this, Index](const FText& Text) { EditValue(Index, Text); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride(23)
+					.Visibility(Field.bCanRemove ? EVisibility::Visible : EVisibility::Hidden)
+					[
+						Studio::Click(SNew(STextBlock).Font(Studio::Font(10, true)).Justification(ETextJustify::Center)
+							.Text_Lambda([this, Index] { return Removed.Contains(Index) ? INVTEXT("↶") : INVTEXT("×"); })
+							.ColorAndOpacity_Lambda([this, Index] { return Removed.Contains(Index) ? FStyleColors::Warning : FStyleColors::Foreground; }),
+							[this, Index]
+							{
+								if (!Removed.Remove(Index)) { Removed.Add(Index); }
+								Error.Reset();
+							}, TEXT("标记移除或取消移除。点击应用后统一校验。"), FMargin(3, 2))
+					]
 				]
 			];
 		}
@@ -166,8 +182,9 @@ namespace UE::DreamSkill::Editor
 
 	void SDskSkillProperties::Apply()
 	{
-		if (!Sheet.Apply(*Document, Edits, Error)) { return; }
+		if (!Sheet.Apply(*Document, Edits, Error, Removed)) { return; }
 		Edits.Reset();
+		Removed.Reset();
 		Applied.ExecuteIfBound();
 	}
 }

@@ -163,6 +163,11 @@ namespace UE::DreamSkill::Editor
 				if (Index == INDEX_NONE) { return; }
 				const auto& Node = Source.Nodes[Index];
 				Prop.Value = Source.Slice(Node.ValueSpan);
+				// Never silently expose an inherited declaration by removing a local override.
+				Prop.bCanRemove = !bInherited && (Node.Kind == ENodeKind::Field || Node.Kind == ENodeKind::Parameter)
+					&& (Block != Owner || Owner == Root || Source.Nodes[Owner].Kind == ENodeKind::Action)
+					&& !(Owner == Root && Group.IsEmpty() && (Prop.Key == TEXT("Entry") || Prop.Key == TEXT("Ability")))
+					&& !(Group.IsEmpty() && (Prop.Key == TEXT("Duration") || Prop.Key == TEXT("Instant")));
 				if (Node.Kind == ENodeKind::Parameter) { Prop.Hint = Node.Type; }
 				if (Prop.bText)
 				{
@@ -238,7 +243,7 @@ namespace UE::DreamSkill::Editor
 		return true;
 	}
 
-	bool FSkillProperties::Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error) const
+	bool FSkillProperties::Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error, const TSet<int32>& Removed) const
 	{
 		Error.Reset();
 		if (!Workspace.Valid() || !Workspace.FindAction(State) || Workspace.Root() != Folder
@@ -256,6 +261,10 @@ namespace UE::DreamSkill::Editor
 		{
 			if (!Fields.IsValidIndex(Pair.Key)) { Error = TEXT("属性已失效，请重新打开面板。"); return false; }
 		}
+		for (const int32 Index : Removed)
+		{
+			if (!Fields.IsValidIndex(Index) || !Fields[Index].bCanRemove) { Error = TEXT("无法移除此声明。"); return false; }
+		}
 		TArray<Properties::FPatch> Patches;
 		for (const auto& Section : Sections)
 		{
@@ -264,6 +273,13 @@ namespace UE::DreamSkill::Editor
 			{
 				const FString* Edit = Edits.Find(Index);
 				const auto& Prop = Fields[Index];
+				if (Removed.Contains(Index))
+				{
+					const auto& Statement = Source.Nodes[Prop.Node].Span;
+					// Delete just the declaration. Nearby comments, braces and line endings are owned by the author.
+					Patches.Add({ Statement.Offset, Statement.Length, FString() });
+					continue;
+				}
 				if (!Edit || Edit->Equals(Prop.Value, ESearchCase::CaseSensitive)) { continue; }
 				const FString Value = Prop.bText ? Properties::Quoted(*Edit) : Edit->TrimStartAndEnd();
 				const bool bParams = Section.MissingGroup == TEXT("Params") || Source.Nodes[Section.Owner].Keyword == TEXT("Params");

@@ -16,6 +16,7 @@ namespace UE::DreamSkill::Editor
 		bool bText = false;
 		bool bDeclaration = false;
 		bool bBuiltIn = false;
+		bool bCanRemove = false;
 	};
 
 	struct FSkillPropertyGroup
@@ -30,7 +31,7 @@ namespace UE::DreamSkill::Editor
 	{
 	public:
 		bool Open(const FWorkspace& Workspace, FName Selected, FString& Error);
-		bool Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error) const;
+		bool Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error, const TSet<int32>& Removed = {}) const;
 		const FString& File() const { return Source.FilePath; }
 		const Lang::FSpan& Site(int32 Index) const { return Source.Nodes[Index].Span; }
 		const TArray<FSkillPropertyGroup>& Groups() const { return Sections; }

@@ -121,6 +121,23 @@ namespace UE::DreamSkill::Editor::Tests
 			&& !Document->Dirty() && !Document->Undo() && Document->Undo(true) && Document->Text().Equals(Updated));
 		const auto Fresh = SNew(SDskSkillProperties).Document(Document).State(State);
 		if (!TestTrue(TEXT("Reopen validated skill"), Fresh->Sheet.Groups().Num() && Fresh->Sheet.Groups()[0].Fields.Num())) { return false; }
+		for (const auto& Section : Fresh->Sheet.Groups())
+		{
+			for (const int32 Field : Section.Fields)
+			{
+				const auto& Prop = Fresh->Sheet.Field(Field);
+				if (Prop.Key == TEXT("Cooldown") || Prop.Key == TEXT("Stamina"))
+				{
+					TestTrue(TEXT("Optional declaration removable"), Prop.bCanRemove);
+					Fresh->Removed.Add(Field);
+				}
+			}
+		}
+		TestTrue(TEXT("Mark two removals without editing source"), Fresh->HasPending() && Fresh->Removed.Num() == 2 && Document->Text() == Updated);
+		Fresh->Apply();
+		TestTrue(TEXT("Removed optional fields only"), !Fresh->HasPending() && !Document->Text().Contains(TEXT("Cooldown ="))
+			&& !Document->Text().Contains(TEXT("Stamina =")) && Document->Text().Contains(TEXT("Mana")) && Document->Valid());
+		TestTrue(TEXT("One undo restores removed fields"), Document->Undo() && Document->Text() == Updated);
 		Fresh->EditValue(Fresh->Sheet.Groups()[0].Fields[0], INVTEXT("外部修改冲突"));
 		if (!TestTrue(TEXT("External change on isolated fixture"), Write(File, Original + TEXT("\r\n// external")))) { return false; }
 		Fresh->Apply();

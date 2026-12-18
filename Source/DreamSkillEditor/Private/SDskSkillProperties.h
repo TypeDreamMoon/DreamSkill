@@ -21,7 +21,7 @@ namespace UE::DreamSkill::Editor
 			SLATE_EVENT(FDskPropertyReveal, OnReveal)
 		SLATE_END_ARGS()
 		void Construct(const FArguments& Args);
-		bool HasPending() const { return !Edits.IsEmpty(); }
+		bool HasPending() const { return !Edits.IsEmpty() || !Removed.IsEmpty(); }
 
 	private:
 		friend class Tests::FSkillPropertyRoundTrip;
@@ -33,6 +33,7 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<FWorkspace> Document;
 		FSkillProperties Sheet;
 		TMap<int32, FString> Edits;
+		TSet<int32> Removed;
 		FString Error;
 		FSimpleDelegate Applied;
 		FDskPropertyReveal ShowSource;
