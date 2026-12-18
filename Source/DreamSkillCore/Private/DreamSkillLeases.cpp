@@ -102,6 +102,20 @@ bool FDreamSkillLeaseTable::Acquire(UObject* Owner, const FDreamSkillActionHandl
 	return true;
 }
 
+bool FDreamSkillLeaseTable::Handoff(const FDreamSkillLeaseHandle& Current, const FDreamSkillActionHandle& Next, FDreamSkillLeaseHandle& Out)
+{
+	check(IsInGameThread());
+	const auto& From = Current.Action;
+	if (bMutating || Next.Owner != From.Owner || Next.ExecutionId != From.ExecutionId || Next.Version != From.Version ||
+		Next.ActionId.IsNone() || From.Generation == MAX_uint32 || Next.Generation != From.Generation + 1) { return false; }
+	auto* Found = Batches.FindByPredicate([&](const FBatch& Batch) { return Batch.Handle == Current; });
+	if (!Found || !Found->Live()) { return false; }
+	Found->Handle = FDreamSkillLeaseHandle{FGuid::NewGuid(), Next};
+	for (const auto& Entry : Found->Entries) { Writers.FindChecked(Entry.Key).Handle = Found->Handle; }
+	Out = Found->Handle;
+	return true;
+}
+
 bool FDreamSkillLeaseTable::Find(UObject* Target, FName Channel, FDreamSkillLeaseInfo& Out) const
 {
 	check(IsInGameThread());

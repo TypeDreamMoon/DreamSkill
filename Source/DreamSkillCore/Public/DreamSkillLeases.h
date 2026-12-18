@@ -49,6 +49,8 @@ public:
 	 * A contention failure fills Conflict with the existing writer. Acquire also prunes stale leases. */
 	bool Acquire(UObject* Owner, const FDreamSkillActionHandle& Action, TConstArrayView<FDreamSkillLeaseRequest> Requests,
 		FDreamSkillLeaseHandle& Out, FString& Error, FDreamSkillLeaseInfo* Conflict = nullptr);
+	/** Keep the exact same batch and restoration callbacks across an internal action transition. */
+	bool Handoff(const FDreamSkillLeaseHandle& Current, const FDreamSkillActionHandle& Next, FDreamSkillLeaseHandle& Out);
 	bool Release(const FDreamSkillLeaseHandle& Handle);
 	bool Find(UObject* Target, FName Channel, FDreamSkillLeaseInfo& Out) const;
 	bool IsCurrent(const FDreamSkillLeaseHandle& Handle) const;
