@@ -56,7 +56,7 @@ namespace UE::DreamSkill::Compiler::Assembly
 		}
 		if (Texts.Contains(Path)) { return true; }
 		FString Source;
-		if (!FFileHelper::LoadFileToString(Source, *Path))
+		if (!ReadText(Path, Source))
 		{
 			return Problem(Issues, Path, TEXT("DSK1103"), TEXT("Referenced file could not be read."));
 		}
@@ -172,8 +172,17 @@ namespace UE::DreamSkill::Compiler
 {
 	bool CompileSet(const FString& SetFile, FCompiledSet& Out, TArray<FIssue>& Issues)
 	{
+		return CompileDraft(SetFile, [](const FString& Path, FString& Text)
+		{
+			return FFileHelper::LoadFileToString(Text, *Path);
+		}, Out, Issues);
+	}
+
+	bool CompileDraft(const FString& SetFile, TFunctionRef<bool(const FString&, FString&)> Read,
+		FCompiledSet& Out, TArray<FIssue>& Issues)
+	{
 		Issues.Reset();
-		Assembly::FInput Input;
+		Assembly::FInput Input(Read);
 		Input.Root = FPaths::GetPath(FPaths::ConvertRelativePathToFull(SetFile));
 		FString Path;
 		if (!Input.Read(FPaths::GetCleanFilename(SetFile), TEXT("dsks"), Path, Issues) || !Input.Load(Path, Issues)) { return false; }

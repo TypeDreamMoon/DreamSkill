@@ -8,6 +8,8 @@ namespace UE::DreamSkill::Compiler::Assembly
 {
 	struct FInput
 	{
+		explicit FInput(TFunctionRef<bool(const FString&, FString&)> InRead) : ReadText(InRead) {}
+		TFunctionRef<bool(const FString&, FString&)> ReadText;
 		FString Root;
 		TMap<FString, FString> Texts;
 		TMap<FString, Lang::FDocument> Sources;

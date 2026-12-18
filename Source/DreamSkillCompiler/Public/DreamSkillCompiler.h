@@ -44,6 +44,10 @@ namespace UE::DreamSkill::Compiler
 	DREAMSKILLCOMPILER_API bool Fail(TArray<FIssue>& Issues, const Lang::FDocument& Doc,
 		const Lang::FNode& Node, const TCHAR* Code, FString Message);
 
+	/** Compile a working copy. Read is called once per reachable, validated absolute path. */
+	DREAMSKILLCOMPILER_API bool CompileDraft(const FString& SetFile,
+		TFunctionRef<bool(const FString&, FString&)> Read, FCompiledSet& Out, TArray<FIssue>& Issues);
+
 	/** Compile one set. Replace Out only after all its sources and links pass. */
 	DREAMSKILLCOMPILER_API bool CompileSet(const FString& SetFile, FCompiledSet& Out, TArray<FIssue>& Issues);
 }
