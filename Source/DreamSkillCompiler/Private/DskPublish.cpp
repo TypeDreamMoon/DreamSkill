@@ -43,6 +43,7 @@ namespace UE::DreamSkill::Compiler::PublishPrivate
 		Next.Inputs = Set.Inputs;
 		Next.Channels = Set.Channels;
 		Next.Roles = Set.Roles;
+		Next.RoleDeclarations = Set.RoleDeclarations;
 		Next.AnimBlueprint = Set.AnimBlueprint;
 		Next.AnimSet = Set.AnimSet;
 		Next.ChannelSettings = Set.ChannelSettings;
@@ -76,6 +77,7 @@ namespace UE::DreamSkill::Compiler::PublishPrivate
 		Swap(A.Inputs, B.Inputs);
 		Swap(A.Channels, B.Channels);
 		Swap(A.Roles, B.Roles);
+		Swap(A.RoleDeclarations, B.RoleDeclarations);
 		Swap(A.AnimBlueprint, B.AnimBlueprint);
 		Swap(A.AnimSet, B.AnimSet);
 		Swap(A.ChannelSettings, B.ChannelSettings);

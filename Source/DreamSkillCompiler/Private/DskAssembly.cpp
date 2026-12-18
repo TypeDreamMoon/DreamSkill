@@ -73,7 +73,25 @@ namespace UE::DreamSkill::Compiler::Assembly
 		TArray<FDiagnostic> Diagnostics;
 		if (!Parse(Texts.FindChecked(Path), Doc, Diagnostics, Path))
 		{
-			for (auto& D : Diagnostics) { Issues.Add(FIssue{ Path, MoveTemp(D) }); }
+			// The expression parser can reject a malformed option before adding its field
+			// to the tree. Keep its precise token span and add the enclosing role name.
+			const FNode* Roles = Doc.Nodes.FindByPredicate([](const FNode& Node)
+			{
+				return Node.Kind == ENodeKind::Group && Node.Name == TEXT("Roles") && Node.Span.End() == Node.HeaderSpan.End();
+			});
+			for (auto& D : Diagnostics)
+			{
+				if (Roles)
+				{
+					const FToken* Name = Doc.Tokens.FindByPredicate([&](const FToken& Token)
+					{
+						return Token.Span.Line == D.Span.Line && Token.Span.Offset >= Roles->HeaderSpan.End()
+							&& Token.Span.Offset <= D.Span.Offset && Token.Is(ETokenKind::Identifier);
+					});
+					if (Name) { D.Message = FString::Printf(TEXT("Role '%s': %s"), *Name->Text, *D.Message); }
+				}
+				Issues.Add(FIssue{ Path, MoveTemp(D) });
+			}
 			return false;
 		}
 		const FNode& Header = Doc.Nodes[Doc.Root];
@@ -131,10 +149,12 @@ namespace UE::DreamSkill::Compiler::Assembly
 			Clip.StableId = Stable(Prefix / Key / FString::FromInt(Occurrences.FindOrAdd(Key)++));
 		}
 		for (auto& Edge : Action.Transitions) { Edge.SourceFile = Relative(Edge.SourceFile); }
+		for (auto& Pair : Action.RoleDeclarations) { Pair.Value.SourceFile = Relative(Pair.Value.SourceFile); }
 	}
 
 	void FInput::Finish(FCompiledSet& Out) const
 	{
+		for (auto& Pair : Out.RoleDeclarations) { Pair.Value.SourceFile = Relative(Pair.Value.SourceFile); }
 		for (auto& Route : Out.Routes)
 		{
 			Route.StableId = Stable(Out.SetId.ToString() / Route.From.ToString() / Route.Edge.Id.ToString());

@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskAssembly.h"
+#include "DskLowerPrivate.h"
 
 namespace UE::DreamSkill::Compiler::Assembly
 {
@@ -64,6 +65,11 @@ namespace UE::DreamSkill::Compiler::Assembly
 			for (int32 Index : Group.Children)
 			{
 				const auto& Field = Doc.Nodes[Index];
+				if (Group.Name == TEXT("Roles"))
+				{
+					if (!Lowering::ReadRole(Doc, Field, Out.Roles, Out.RoleDeclarations, Issues)) { return false; }
+					continue;
+				}
 				const FString Value = Doc.Slice(Field.ValueSpan);
 				if (Field.Kind != ENodeKind::Field || !Symbol(Field.Name) || Value.IsEmpty()) { return Bad(Field); }
 				const FName Id(*Field.Name);
@@ -87,10 +93,8 @@ namespace UE::DreamSkill::Compiler::Assembly
 				}
 				else
 				{
-					const bool bInput = Group.Name == TEXT("Inputs");
-					auto& Map = bInput ? Out.Inputs : Out.Roles;
-					if (Value.Len() >= NAME_SIZE || Map.Contains(Id) || (bInput && !InputName(Value))) { return Bad(Field); }
-					Map.Add(Id, FName(*Value));
+					if (Out.Inputs.Contains(Id) || !InputName(Value)) { return Bad(Field); }
+					Out.Inputs.Add(Id, FName(*Value));
 				}
 			}
 			return true;

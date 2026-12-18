@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
+#include "DreamSkillRoles.h"
 #include "DreamSkillDefinition.generated.h"
 
 /** Compiled action-local interval [StartMs, EndMs). Window names are scoped to the action. */
@@ -340,6 +341,9 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 	TMap<FName, FName> Roles;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FDreamSkillRoleDeclaration> RoleDeclarations;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TMap<FName, FString> Snapshot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
@@ -479,6 +483,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TMap<FName, FName> Roles;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	TMap<FName, FDreamSkillRoleDeclaration> RoleDeclarations;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillRoute> Routes;

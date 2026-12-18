@@ -4,6 +4,20 @@
 
 namespace UE::DreamSkill::Definition
 {
+	static bool ValidRoles(const TMap<FName, FDreamSkillRoleDeclaration>& Roles, FString& Error)
+	{
+		for (const auto& Pair : Roles)
+		{
+			if (Pair.Key != Pair.Value.Name)
+			{
+				Error = Pair.Value.Diagnostic(TEXT("Declaration key differs from role name."));
+				return false;
+			}
+			if (Pair.Value.bExplicit && !Pair.Value.Validate(Error)) { return false; }
+		}
+		return true;
+	}
+
 	static bool IsIdentifier(const FString& Text)
 	{
 		if (Text.IsEmpty() || Text.Equals(TEXT("None"), ESearchCase::IgnoreCase)) { return false; }
@@ -168,6 +182,7 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 			return Fail(Error, Path, TEXT("Invalid, reserved or duplicate action ID."));
 		}
 		ActionIds.Add(Action.Id);
+		if (!ValidRoles(Action.RoleDeclarations, Error)) { return false; }
 		if (Action.bInstant ? Action.DurationMs != 0 || !Action.Windows.IsEmpty() : Action.DurationMs <= 0)
 		{
 			return Fail(Error, Path, TEXT("Expected a positive duration in ms or an instant action with no timeline."));
@@ -212,6 +227,7 @@ bool UDreamSkillSet::Validate(FString& Error) const
 	using namespace UE::DreamSkill::Definition;
 	Error.Reset();
 	const FString Path = SetId.ToString();
+	if (!ValidRoles(RoleDeclarations, Error)) { return false; }
 	if (!IsIdentifier(Path) || Version <= 0 || FrameRate <= 0 || InputBufferMs < 0 || Skills.IsEmpty())
 	{
 		return Fail(Error, Path, TEXT("Expected set ID, positive version and frame rate, nonnegative input buffer and equipped skills."));

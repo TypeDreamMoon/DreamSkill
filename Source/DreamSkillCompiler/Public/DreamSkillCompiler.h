@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DreamSkillDefinition.h"
+#include "DreamSkillRoles.h"
 #include "DreamSkillParser.h"
 #include "DreamSkillRoutes.h"
 
@@ -29,6 +30,7 @@ namespace UE::DreamSkill::Compiler
 		int32 FrameRate = 60;
 		int32 InputBufferMs = 180;
 		TMap<FName, FName> Inputs, Channels, Roles;
+		TMap<FName, FDreamSkillRoleDeclaration> RoleDeclarations;
 		FName AnimBlueprint, AnimSet;
 		TMap<FName, FString> ChannelSettings, InputGroups;
 		TMap<FName, FDreamSkillDefinition> Slots;

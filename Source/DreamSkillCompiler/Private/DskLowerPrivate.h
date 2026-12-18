@@ -35,4 +35,8 @@ namespace UE::DreamSkill::Compiler::Lowering
 		bool CheckReferences(const FDreamSkillDefinition& Skill) const;
 		bool Read(FDreamSkillDefinition& Out) const;
 	};
+
+	/** Both scopes share the same role syntax and legacy symbol projection. */
+	bool ReadRole(const FDocument& Doc, const FNode& Field, TMap<FName, FName>& Symbols,
+		TMap<FName, FDreamSkillRoleDeclaration>& Declarations, TArray<FIssue>& Issues);
 }

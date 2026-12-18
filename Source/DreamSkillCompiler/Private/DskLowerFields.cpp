@@ -175,9 +175,8 @@ namespace UE::DreamSkill::Compiler::Lowering
 				{
 					const FNode& Field = Doc.Nodes[FieldIndex];
 					if (Field.Kind != ENodeKind::Field) { return Invalid(Field, TEXT("Expected an assignment.")); }
-					const FName Id(*Field.Name);
-					if (K.Equals(TEXT("Snapshot"))) { Out.Snapshot.Add(Id, Doc.Slice(Field.ValueSpan)); }
-					else if (!FValue(Doc, Field.ValueSpan).Name(Out.Roles.Add(Id), true)) { return Invalid(Field, TEXT("Expected a role binding.")); }
+					if (K.Equals(TEXT("Snapshot"))) { Out.Snapshot.Add(FName(*Field.Name), Doc.Slice(Field.ValueSpan)); }
+					else if (!ReadRole(Doc, Field, Out.Roles, Out.RoleDeclarations, Issues)) { return false; }
 				}
 			}
 			else { return Invalid(Member, TEXT("Unknown action group.")); }
