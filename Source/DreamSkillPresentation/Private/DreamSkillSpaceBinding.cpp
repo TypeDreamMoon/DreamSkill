@@ -73,6 +73,7 @@ void UDreamSkillPresentationComponent::PumpSpaces()
 	}
 	const auto Views = LocalViews;
 	for (const auto& Entry : Views) { if (Entry.Space) { Entry.Space->Pump(); } }
+	RetireEffects();
 	UpdateSpaceTick();
 }
 
@@ -85,7 +86,7 @@ void UDreamSkillPresentationComponent::UpdateSpaceTick()
 		bPump |= !Info.bReleased && !Info.bReady;
 	}
 	for (const auto& Entry : LocalViews) { bPump |= Entry.Space && !Entry.Space->Status().bReleased; }
-	SetComponentTickEnabled(bPump);
+	SetComponentTickEnabled(bPump || (Tracks && IsPlaying()));
 }
 
 FDreamSkillSpaceStatus UDreamSkillPresentationComponent::SpaceStatus(APlayerController* Viewer) const

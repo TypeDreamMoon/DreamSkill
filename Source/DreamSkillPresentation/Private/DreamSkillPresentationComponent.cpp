@@ -2,6 +2,7 @@
 
 #include "DreamSkillPresentationComponent.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillEffectPlayer.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
@@ -131,6 +132,7 @@ bool UDreamSkillPresentationComponent::ClearViewers()
 {
 	if (Current.ExecutionId.IsValid()) { return false; }
 	ClearPrewarms();
+	Mixes.Reset();
 	ViewPolicies.Reset();
 	return true;
 }
@@ -158,8 +160,11 @@ bool UDreamSkillPresentationComponent::SkipViewer(const FDreamSkillActionHandle&
 		{
 			const auto Playback = Entry.Playback;
 			const auto Space = Entry.Space;
+			const auto LocalEffects = Entry.Effects;
+			if (LocalEffects) { LocalEffects->Stop(); }
 			if (Space) { Space->Stop(); }
 			Playback->Stop(Handle);
+			RetireEffects();
 			return true;
 		}
 	}
@@ -179,6 +184,7 @@ void UDreamSkillPresentationComponent::BeginViews(const FDreamSkillRequest& Requ
 	const auto ActorsNow = LiveRoles();
 	const auto& Action = *Request.Action();
 	const auto& Spec = Action.Space;
+	if (bPlayNative && Action.Effects.Num()) { Tracks = MakeShared<TArray<FDreamSkillEffect>>(Action.Effects); }
 	for (const auto& Entry : Targets)
 	{
 		if (bSuppressed || Current != Request.Handle) { break; }
@@ -221,9 +227,13 @@ void UDreamSkillPresentationComponent::BeginViews(const FDreamSkillRequest& Requ
 			continue;
 		}
 		if (bSuppressed || Current != Request.Handle) { Playback->Stop(Request.Handle); break; }
-		LocalViews.Add(FLocalPlayerView{Entry.Key, Playback, Space});
-		if (Space) { Space->Attach(Request.Handle, Playback); }
+		const bool bLow = Entry.Value == EDreamSkillViewPolicy::LowBudget;
+		TSharedPtr<FDreamSkillEffectPlayer> Effects;
+		if (Tracks) { Effects = MakeShared<FDreamSkillEffectPlayer>(this, Entry.Key.Get(), Tracks.ToSharedRef(), bLow); }
+		LocalViews.Add(FLocalPlayerView{Entry.Key, Playback, Space, Effects, bLow});
+		if (Space) { Space->Attach(Request.Handle, Playback, Effects); }
 	}
+	if (Current == Request.Handle && !bSuppressed) { SampleEffects(0); }
 	ClearPrewarms();
 	UpdateSpaceTick();
 }
@@ -330,6 +340,7 @@ void UDreamSkillPresentationComponent::Sample(const FDreamSkillActionHandle& Han
 			}
 			if (Entry.Space) { Entry.Space->Sample(Handle, LocalMs); }
 		}
+		if (Handle == Current && !bSuppressed) { SampleEffects(LocalMs); }
 		return;
 	}
 	if (!bOwnsStage) { return; }
@@ -395,6 +406,7 @@ void UDreamSkillPresentationComponent::Interrupt()
 	bSuppressed = true;
 	bOwnsStage = false;
 	bLocalOnly = false;
+	ClearEffects();
 	StopSpaces();
 	auto Releasing = MoveTemp(LocalViews);
 	const auto ReleasingHandle = Current;
@@ -446,6 +458,7 @@ void UDreamSkillPresentationComponent::Detach()
 	LastSpaces.Reset();
 	Player.Reset();
 	Bound.Reset();
+	Mixes.Reset();
 	ViewPolicies.Reset();
 	Stages.Reset();
 	DefaultRoles.Reset();

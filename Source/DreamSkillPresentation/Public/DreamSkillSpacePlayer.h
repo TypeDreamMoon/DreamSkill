@@ -11,6 +11,7 @@ class UStaticMeshComponent;
 class UTextureRenderTarget2D;
 class UWorld;
 struct FDreamSkillSpaceRun;
+class FDreamSkillEffectPlayer;
 
 /** Project-approved local scenery. Callbacks run on the game thread and must weakly capture external UObjects. */
 struct DREAMSKILLPRESENTATION_API FDreamSkillSpaceBinding
@@ -64,7 +65,8 @@ public:
 
 	bool Prepare(UObject* Owner, APlayerController* PC, const FDreamSkillAction& Action, const FDreamSkillSpaceBinding* Binding,
 		EDreamSkillViewPolicy Policy, UDataAsset* Asset);
-	bool Attach(const FDreamSkillActionHandle& Handle, const TSharedPtr<FDreamSkillViewer>& Viewer);
+	bool Attach(const FDreamSkillActionHandle& Handle, const TSharedPtr<FDreamSkillViewer>& Viewer,
+		const TSharedPtr<FDreamSkillEffectPlayer>& Effects = {});
 	void Pump();
 	void Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs);
 	void Stop();

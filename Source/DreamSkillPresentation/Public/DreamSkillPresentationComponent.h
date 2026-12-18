@@ -7,10 +7,14 @@
 #include "DreamSkillStagePlayer.h"
 #include "DreamSkillViewer.h"
 #include "DreamSkillSpacePlayer.h"
+#include "DreamSkillAudioFX.h"
+#include "DreamSkillEffectStatus.h"
 #include "DreamSkillPresentationComponent.generated.h"
 
 class UDreamSkillComponent;
 class USceneComponent;
+class FDreamSkillEffectPlayer;
+class FDreamSkillBattlefieldFX;
 
 /** Local presentation only. The action clock advances the show, not the other way around. */
 UCLASS(ClassGroup=(DreamSkill), meta=(BlueprintSpawnableComponent))
@@ -25,6 +29,9 @@ public:
 	/** Configure independent local players while idle. Explicit viewers take precedence over the owning pawn. */
 	bool SetViewer(APlayerController* Viewer, EDreamSkillViewPolicy Policy);
 	bool ClearViewers();
+	/** Update one local player's gains or mute flag, including during a cast. */
+	bool SetMix(APlayerController* Viewer, const FDreamSkillMix& Mix);
+	FDreamSkillEffectStatus EffectStatus(APlayerController* Viewer) const;
 	/** Opt-in. Bind an approved local scene and prewarm before casting. All gameplay stays on the host. */
 	bool BindSpace(APlayerController* Viewer, FName Scene, const FDreamSkillSpaceBinding& Binding);
 	bool PrewarmSpace(APlayerController* Viewer, FName Slot, FName Action);
@@ -107,8 +114,17 @@ private:
 		TWeakObjectPtr<APlayerController> Controller;
 		TSharedPtr<FDreamSkillViewer> Playback;
 		TSharedPtr<FDreamSkillSpacePlayer> Space;
+		TSharedPtr<FDreamSkillEffectPlayer> Effects;
+		bool bLowBudget = false;
 	};
 	TArray<FLocalPlayerView> LocalViews;
+	TSharedPtr<const TArray<FDreamSkillEffect>> Tracks;
+	TMap<TWeakObjectPtr<APlayerController>, FDreamSkillMix> Mixes;
+	TSharedPtr<FDreamSkillBattlefieldFX> Battlefield;
+	int32 EffectTime = INDEX_NONE;
+	void SampleEffects(int32 LocalMs);
+	void RetireEffects();
+	void ClearEffects();
 	bool bLocalOnly = false;
 	void BeginViews(const FDreamSkillRequest& Request, UDataAsset* Stage);
 	FDreamSkillActionHandle Current;

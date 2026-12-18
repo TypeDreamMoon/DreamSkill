@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillSpacePlayer.h"
+#include "DreamSkillEffectPlayer.h"
 #include "DreamSkillCameraSampler.h"
 #include "DreamSkillRealm.h"
 #include "DreamSkillStageShot.h"
@@ -32,6 +33,7 @@ FDreamSkillSpaceSample FDreamSkillSpacePlayer::Evaluate(const FDreamSkillSpaceSp
 struct FDreamSkillSpaceRun
 {
 	FDreamSkillRealm Realm;
+	TSharedPtr<FDreamSkillEffectPlayer> Effects;
 	FDreamSkillStageShot Shot;
 	FDreamSkillSpaceBinding Binding;
 	FDreamSkillSpaceSpec Spec;
@@ -65,6 +67,7 @@ struct FDreamSkillSpaceRun
 		bClosing = true;
 		if (bBusy) { return; }
 		Info.bReleased = true;
+		if (Effects) { Effects->LeaveRealm(); }
 		Realm.Hide();
 		Shot.Stop();
 		Realm.Release();
@@ -273,6 +276,8 @@ struct FDreamSkillSpaceRun
 			Fallback(TEXT("Stage pose or view unavailable"));
 			return;
 		}
+		if (Effects) { Effects->BeforeCapture(Realm.Proxy(), Realm.Output(), At); }
+		if (bClosing || !Realm.Proxy()) { return; }
 		Realm.Advance(At);
 		if (Realm.Capture(POV)) { Presented = At; }
 		if (!Info.bShown && !Realm.Show()) { Fallback(TEXT("Confirmed view could not be shown")); }
@@ -314,11 +319,13 @@ bool FDreamSkillSpacePlayer::Prepare(UObject* Owner, APlayerController* PC, cons
 	return true;
 }
 
-bool FDreamSkillSpacePlayer::Attach(const FDreamSkillActionHandle& Handle, const TSharedPtr<FDreamSkillViewer>& Viewer)
+bool FDreamSkillSpacePlayer::Attach(const FDreamSkillActionHandle& Handle, const TSharedPtr<FDreamSkillViewer>& Viewer,
+	const TSharedPtr<FDreamSkillEffectPlayer>& Effects)
 {
 	const auto S = Run;
 	if (!S || S->Info.Handle.ExecutionId.IsValid() || !Viewer || !Handle.ExecutionId.IsValid()) { return false; }
 	S->Host = Viewer;
+	S->Effects = Effects;
 	S->Info.Handle = Handle;
 	S->Info.bHostDirector = Viewer->HasDirector();
 	S->Tick();
