@@ -40,6 +40,18 @@ Skill StarfallCast
             BlockMove = true
             BlockLook = true
         }
+        Space {
+            Mode = Hybrid
+            Scene = StarOcean
+            Role = Hero
+            Enter = @EnterStage
+            Return = @Return
+            Fallback = World
+            Width = 960
+            Height = 540
+            BudgetWidth = 480
+            BudgetHeight = 270
+        }
         // 仅在战场的命中时刻查询目标。跳过镜头也保留这次判定。
         Timeline {
             hit
