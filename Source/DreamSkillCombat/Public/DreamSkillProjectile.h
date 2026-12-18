@@ -6,7 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "DreamSkillProjectile.generated.h"
 
-class ADreamSkillProjectile;
+class ADreamSkillProjectileActor;
 
 enum class EDreamSkillProjectileEnd : uint8
 {
@@ -23,7 +23,7 @@ struct DREAMSKILLCOMBAT_API FDreamSkillProjectileLaunch
 	TWeakObjectPtr<AActor> Caster;
 	/** Optional lock. Losing it terminates flight, aiming without a lock uses Direction alone. */
 	TWeakObjectPtr<AActor> Target;
-	TSubclassOf<ADreamSkillProjectile> Class;
+	TSubclassOf<ADreamSkillProjectileActor> Class;
 	FDreamSkillActionHandle Handle;
 	FName SkillId;
 	FDreamSkillProjectile Definition;
@@ -39,13 +39,13 @@ struct DREAMSKILLCOMBAT_API FDreamSkillProjectileLaunch
 
 /** Independent straight-line flight. Only the projectile owns its clock and hit history. */
 UCLASS(Blueprintable)
-class DREAMSKILLCOMBAT_API ADreamSkillProjectile : public AActor
+class DREAMSKILLCOMBAT_API ADreamSkillProjectileActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	ADreamSkillProjectile();
-	static ADreamSkillProjectile* Spawn(const FDreamSkillProjectileLaunch& Launch);
+	ADreamSkillProjectileActor();
+	static ADreamSkillProjectileActor* Spawn(const FDreamSkillProjectileLaunch& Launch);
 	const FDreamSkillProjectileLaunch& GetLaunch() const { return Shot; }
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FImpact, const FDreamSkillProjectileLaunch&, const FHitResult&);

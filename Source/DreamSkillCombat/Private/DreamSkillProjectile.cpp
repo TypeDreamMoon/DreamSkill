@@ -8,13 +8,13 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 
-ADreamSkillProjectile::ADreamSkillProjectile()
+ADreamSkillProjectileActor::ADreamSkillProjectileActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("FlightRoot")));
 }
 
-ADreamSkillProjectile* ADreamSkillProjectile::Spawn(const FDreamSkillProjectileLaunch& Launch)
+ADreamSkillProjectileActor* ADreamSkillProjectileActor::Spawn(const FDreamSkillProjectileLaunch& Launch)
 {
 	AActor* Caster = Launch.Caster.Get();
 	UWorld* World = Caster ? Caster->GetWorld() : nullptr;
@@ -45,7 +45,7 @@ ADreamSkillProjectile* ADreamSkillProjectile::Spawn(const FDreamSkillProjectileL
 
 	const FTransform Transform(Direction.Rotation(), Launch.Origin);
 	APawn* InstigatorPawn = Cast<APawn>(Caster);
-	auto* Actor = World->SpawnActorDeferred<ADreamSkillProjectile>(ProjectileClass, Transform, Caster,
+	auto* Actor = World->SpawnActorDeferred<ADreamSkillProjectileActor>(ProjectileClass, Transform, Caster,
 		InstigatorPawn ? InstigatorPawn : Caster->GetInstigator(), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!Actor) { return nullptr; }
 	Actor->Shot = Launch;
@@ -57,18 +57,18 @@ ADreamSkillProjectile* ADreamSkillProjectile::Spawn(const FDreamSkillProjectileL
 	return Actor;
 }
 
-void ADreamSkillProjectile::Tick(float DeltaSeconds)
+void ADreamSkillProjectileActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (Shot.bAutoAdvance) { Fly(DeltaSeconds); }
 }
 
-void ADreamSkillProjectile::AdvanceFlight(double DeltaSeconds)
+void ADreamSkillProjectileActor::AdvanceFlight(double DeltaSeconds)
 {
 	if (!Shot.bAutoAdvance) { Fly(DeltaSeconds); }
 }
 
-void ADreamSkillProjectile::Fly(double DeltaSeconds)
+void ADreamSkillProjectileActor::Fly(double DeltaSeconds)
 {
 	if (bFinished || bAdvancing || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0) { return; }
 	TGuardValue<bool> Guard(bAdvancing, true);
@@ -131,7 +131,7 @@ void ADreamSkillProjectile::Fly(double DeltaSeconds)
 	if (AgeSeconds >= Lifetime) { FinishFlight(EDreamSkillProjectileEnd::Expired); }
 }
 
-void ADreamSkillProjectile::FinishFlight(EDreamSkillProjectileEnd Reason, const FHitResult* Impact)
+void ADreamSkillProjectileActor::FinishFlight(EDreamSkillProjectileEnd Reason, const FHitResult* Impact)
 {
 	if (bFinished) { return; }
 	// Retire before callbacks, including an impact listener that destroys the projectile immediately.
@@ -142,13 +142,13 @@ void ADreamSkillProjectile::FinishFlight(EDreamSkillProjectileEnd Reason, const 
 	if (Reason != EDreamSkillProjectileEnd::Removed && IsValid(this) && !IsActorBeingDestroyed()) { Destroy(); }
 }
 
-void ADreamSkillProjectile::EndPlay(const EEndPlayReason::Type Reason)
+void ADreamSkillProjectileActor::EndPlay(const EEndPlayReason::Type Reason)
 {
 	FinishFlight(EDreamSkillProjectileEnd::Removed);
 	Super::EndPlay(Reason);
 }
 
-void ADreamSkillProjectile::Destroyed()
+void ADreamSkillProjectileActor::Destroyed()
 {
 	// RouteEndPlay skips actors destroyed before BeginPlay.
 	FinishFlight(EDreamSkillProjectileEnd::Removed);

@@ -104,20 +104,20 @@ namespace UE::DreamSkill::Tests::Projectile
 		{
 			auto Invalid = Launch;
 			Invalid.Class = AActor::StaticClass();
-			TestNull(TEXT("Incompatible class cannot silently use the native default"), ADreamSkillProjectile::Spawn(Invalid));
+			TestNull(TEXT("Incompatible class cannot silently use the native default"), ADreamSkillProjectileActor::Spawn(Invalid));
 			Invalid = Launch;
 			Invalid.Direction = FVector::ZeroVector;
-			TestNull(TEXT("No direction"), ADreamSkillProjectile::Spawn(Invalid));
+			TestNull(TEXT("No direction"), ADreamSkillProjectileActor::Spawn(Invalid));
 			Invalid = Launch;
 			Invalid.Definition.LifetimeMs = 0;
-			TestNull(TEXT("No lifetime"), ADreamSkillProjectile::Spawn(Invalid));
+			TestNull(TEXT("No lifetime"), ADreamSkillProjectileActor::Spawn(Invalid));
 			Launch.Target = First;
 			First->Destroy();
-			TestNull(TEXT("Stale lock"), ADreamSkillProjectile::Spawn(Launch));
+			TestNull(TEXT("Stale lock"), ADreamSkillProjectileActor::Spawn(Launch));
 			return true;
 		}
 
-		auto* Shot = ADreamSkillProjectile::Spawn(Launch);
+		auto* Shot = ADreamSkillProjectileActor::Spawn(Launch);
 		if (!TestNotNull(TEXT("Spawn arrow"), Shot)) { return false; }
 		TestTrue(TEXT("Caster owns the projectile"), Shot->GetOwner() == Caster);
 		Shot->OnHit.AddLambda([&, Shot, Original, Caster](const FDreamSkillProjectileLaunch& Data, const FHitResult& Impact)
