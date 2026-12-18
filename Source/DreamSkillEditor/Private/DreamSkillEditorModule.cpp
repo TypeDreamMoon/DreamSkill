@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleManager.h"
 #include "SDskWorkspace.h"
+#include "DskIcons.h"
 #include "MCP/DreamSkillMCP.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
@@ -16,6 +17,7 @@ public:
 	virtual void StartupModule() override
 	{
 		if (!FSlateApplication::IsInitialized() || IsRunningCommandlet()) { return; }
+		UE::DreamSkill::Editor::Icons::Register();
 		UE::DreamSkill::Editor::MCP::Startup();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
 		{
@@ -26,6 +28,7 @@ public:
 			return Tab;
 		}))
 		.SetDisplayName(NSLOCTEXT("DreamSkill", "Workspace", "DreamSkill Workspace"))
+		.SetIcon(UE::DreamSkill::Editor::Icons::Get("DreamSkill"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
 	}
 
@@ -33,6 +36,7 @@ public:
 	{
 		UE::DreamSkill::Editor::MCP::Shutdown();
 		if (FSlateApplication::IsInitialized()) { FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId); }
+		UE::DreamSkill::Editor::Icons::Unregister();
 	}
 };
 
