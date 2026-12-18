@@ -25,6 +25,8 @@ struct DREAMSKILLRUNTIME_API FDreamSkillArbitration
 	int32 PreviousLocalMs = INDEX_NONE, LocalMs = INDEX_NONE;
 	bool bCompleted = false, bPending = false;
 	TSet<FName> Grants;
+	TFunction<bool(double)> ImmuneToStagger;
+	double ActionTime(int64 At) const;
 	TFunction<bool(FName)> HasTag;
 	TFunction<bool(const FString&)> Evaluate;
 

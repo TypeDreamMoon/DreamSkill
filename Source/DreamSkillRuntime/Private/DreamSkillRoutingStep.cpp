@@ -4,6 +4,7 @@
 
 #include "DreamSkillArbitration.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillCombatDriver.h"
 #include "DreamSkillTreeBridge.h"
 #include "Misc/ScopeExit.h"
 
@@ -53,7 +54,7 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 		const int32 Duration = Frame.Action->DurationMs;
 		const int32 Local = int32(FMath::Min<int64>(Now - Started, Duration));
 		if (Skills->bPlayingAnimation) { Frame.PreviousLocalMs = Skills->Active->GetLocalTimeMs(); }
-		Skills->AdvanceTo(Active, Local);
+		Skills->AdvanceClock(Active, Local);
 		if (Skills->Current() != Active)
 		{
 			// Interrupted or replaced master. Retire the action before evaluating any stale inputs.
@@ -70,11 +71,39 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 		}
 	}
 
-	const auto Choice = Frame.Choose(Routes, Input);
+	if (IsValid(Skills->Combat()))
+	{
+		Frame.ImmuneToStagger = [&](double At) { return Skills->Combat()->ImmuneToStagger(At); };
+	}
+	auto Choice = Frame.Choose(Routes, Input);
 	if (Choice.Index == INDEX_NONE && Choice.Candidates != 0)
 	{
 		Failure = TEXT("Ambiguous route selection in ") + Logical.ToString();
 		return false;
+	}
+
+	// Sample the clock before choosing, but dispatch gameplay only up to an interrupt.
+	// Death at the exact burst timestamp wins even on a long frame.
+	if (Frame.Action && Skills->Combat())
+	{
+		double Cutoff = MAX_dbl;
+		if (Routes.IsValidIndex(Choice.Index))
+		{
+			const FName Signal = Routes[Choice.Index].Edge.Trigger;
+			if (Signal == TEXT("Combat.Death") || Signal == TEXT("Combat.Stagger"))
+			{
+				for (const auto& Command : Input.Commands())
+				{
+					if (Command.Id == Choice.CommandId) { Cutoff = Frame.ActionTime(Command.At); break; }
+				}
+			}
+		}
+		if (!Skills->DispatchCombat(Active, Cutoff) || Skills->Current() != Active)
+		{
+			UpdateSource();
+			Choice = {};
+			Frame.bCompleted = false;
+		}
 	}
 
 	TOptional<FDreamSkillRouteTrace> Attempt;

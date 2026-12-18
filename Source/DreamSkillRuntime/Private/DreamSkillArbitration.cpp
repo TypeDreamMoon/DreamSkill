@@ -111,6 +111,14 @@ namespace UE::DreamSkill::Arbitration
 	};
 }
 
+double FDreamSkillArbitration::ActionTime(int64 At) const
+{
+	if (PreviousLocalMs < 0) { return double(FMath::Max<int64>(0, At - Started)); }
+	if (Now <= Previous) { return LocalMs; }
+	const double Alpha = FMath::Clamp(double(At - Previous) / double(Now - Previous), 0.0, 1.0);
+	return FMath::Lerp(double(PreviousLocalMs), double(LocalMs), Alpha);
+}
+
 FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>& Routes, const FDreamSkillInput& Input) const
 {
 	using namespace UE::DreamSkill::Arbitration;
@@ -170,7 +178,8 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 			for (const FDreamSkillCommand& Cmd : Input.Commands())
 			{
 				if (Cmd.Trigger == Edge.Trigger && Cmd.Source == Current && Cmd.Id > Item.Command &&
-					Input.Matches(Cmd, Previous, Now, Item.Open, Item.Close))
+					Input.Matches(Cmd, Previous, Now, Item.Open, Item.Close)
+					&& !(Item.Order == EOrder::Interrupt && ImmuneToStagger && ImmuneToStagger(ActionTime(Cmd.At))))
 				{
 					Item.Command = Cmd.Id;
 				}
