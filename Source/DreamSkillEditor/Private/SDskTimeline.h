@@ -13,7 +13,7 @@ struct FAssetData;
 namespace UE::DreamSkill::Editor
 {
 	namespace Tests { class FTimelineSelectionTest; class FLaneGestureTest; class FPairWorkspace; }
-	namespace Tests { class FStarfallPreview; }
+	namespace Tests { class FStarfallPreview; class FRigViewportTest; }
 
 	enum class EClipCommand : uint8 { Copy, Paste, Duplicate, Remove, Undo, Redo, Save, Play, Back, Forward };
 
@@ -39,6 +39,8 @@ namespace UE::DreamSkill::Editor
 		void Seek(int32 Ms);
 		void PairHolds(int32 A, int32 B) { HeldA = A; HeldB = B; Invalidate(EInvalidateWidgetReason::Paint); }
 		TFunction<void(int32)> OnPairHold;
+		TFunction<void(FName, int32)> OnRigPick;
+		void SelectRigKey(FName Id) { RigSelection = Id; Invalidate(EInvalidateWidgetReason::Paint); }
 		TFunction<EDreamSkillViewPolicy()> ReadViewPolicy;
 		TFunction<void(int32)> OnSeek;
 		TFunction<void(FGuid, int32, int32)> OnCommit;
@@ -56,6 +58,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FTimelineSelectionTest;
 		friend class Tests::FPairWorkspace;
 		friend class Tests::FStarfallPreview;
+		friend class Tests::FRigViewportTest;
 		friend class Tests::FLaneGestureTest;
 		friend class FWorkspaceCapture;
 		static constexpr float Header = 166.f, Ruler = 43.f, RowHeight = 27.f;
@@ -79,7 +82,8 @@ namespace UE::DreamSkill::Editor
 		void NotifySelection();
 		void CancelGesture();
 		int32 Snapped(const FGeometry& Geo, int32 Delta, bool bFree);
-		float ViewTop() const { return Ruler + (Cameras.Num() ? RowHeight : 0.f); }
+		float RigTop() const { return Ruler + (Cameras.Num() ? RowHeight : 0.f); }
+		float ViewTop() const { return RigTop() + (Rig.bEnabled ? RowHeight * 2.f : 0.f); }
 		float PairTop() const { return ViewTop() + (Viewer.bEnabled ? RowHeight : 0.f); }
 		float Top() const { return PairTop() + (PairSpec.bEnabled ? 3.f * RowHeight : 0.f); }
 		virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent&) override;
@@ -100,6 +104,8 @@ namespace UE::DreamSkill::Editor
 		TArray<FDreamSkillClip> Rows;
 		FDreamSkillPairSpec PairSpec;
 		FDreamSkillViewSpec Viewer;
+		FDreamSkillCameraRig Rig;
+		FName RigSelection;
 		int32 HeldA = INDEX_NONE, HeldB = INDEX_NONE;
 		TArray<FDskCameraMarker> Cameras;
 		TArray<FLane> Lanes;

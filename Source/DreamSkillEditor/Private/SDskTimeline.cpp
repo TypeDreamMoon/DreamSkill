@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskTimeline.h"
+#include "DreamSkillCameraSampler.h"
 #include "DskSlate.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Framework/Application/SlateApplication.h"
@@ -24,6 +25,8 @@ namespace UE::DreamSkill::Editor
 		Cameras = Shots;
 		PairSpec = Action ? Action->Pair : FDreamSkillPairSpec{};
 		Viewer = Action ? Action->View : FDreamSkillViewSpec{};
+		Rig = Action ? Action->CameraRig : FDreamSkillCameraRig{};
+		RigSelection = NAME_None;
 		HeldA = HeldB = INDEX_NONE;
 		ActionId = Action ? Action->StableId : FGuid();
 		ChannelsByName.Reset();
@@ -157,6 +160,46 @@ namespace UE::DreamSkill::Editor
 					Label(Left + 6, Ruler + 6, Marker.Label, FStyleColors::ForegroundHover);
 					Last = Left + Measure->Measure(Marker.Label, Studio::Font(9)).X + 10;
 				}
+			}
+		}
+		if (Rig.bEnabled && !Rig.Keys.IsEmpty())
+		{
+			const float Y = RigTop();
+			Box(1, 0, Y, Size.X, RowHeight - 1, FStyleColors::Header);
+			Box(1, 0, Y + RowHeight, Size.X, RowHeight - 1, FStyleColors::Recessed);
+			Label(12, Y + 5, TEXT("摄影机   /   关键点"), FStyleColors::AccentBlue, true);
+			FDreamSkillCameraKey AtCursor;
+			if (FDreamSkillCameraSampler::Interpolate(Rig, CursorMs, AtCursor))
+			{
+				Label(12, Y + RowHeight + 5, FString::Printf(TEXT("视场角    %.1f°"), AtCursor.FOV), FStyleColors::AccentGreen, true);
+			}
+			float Low = Rig.Keys[0].FOV, High = Low;
+			for (const auto& Key : Rig.Keys) { Low = FMath::Min(Low, Key.FOV); High = FMath::Max(High, Key.FOV); }
+			TArray<FVector2f> Curve;
+			for (int32 I = 0; I <= 160; ++I)
+			{
+				const int32 T = int32(int64(Duration) * I / 160);
+				FDreamSkillCameraKey Value;
+				if (!FDreamSkillCameraSampler::Interpolate(Rig, T, Value)) { continue; }
+				const float Alpha = High > Low ? (Value.FOV - Low) / (High - Low) : .5f;
+				Curve.Emplace(X(Geo, T), Y + RowHeight + 5 + (RowHeight - 10) * (1.f - Alpha));
+			}
+			if (Curve.Num() > 1) { FSlateDrawElement::MakeLines(Out, Layer + 4, Geo.ToPaintGeometry(), Curve,
+				ESlateDrawEffect::None, FStyleColors::AccentGreen.GetColor(Style), true, 1.8f); }
+			const auto TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+			for (int32 I = 0; I < Rig.Keys.Num(); ++I)
+			{
+				const auto& Key = Rig.Keys[I];
+				const float At = X(Geo, Key.TimeMs);
+				const float Next = I + 1 < Rig.Keys.Num() ? X(Geo, Rig.Keys[I + 1].TimeMs) : float(Size.X);
+				const auto Tint = Key.Id == RigSelection || CursorMs == Key.TimeMs ? FStyleColors::AccentOrange : FStyleColors::AccentBlue;
+				const float Mid = Y + RowHeight * .5f;
+				FSlateDrawElement::MakeLines(Out, Layer + 4, Geo.ToPaintGeometry(),
+					TArray<FVector2f>{{At, Mid - 6}, {At + 6, Mid}, {At, Mid + 6}, {At - 6, Mid}, {At, Mid - 6}},
+					ESlateDrawEffect::None, Tint.GetColor(Style), true, 2.f);
+				const FString Name = Key.Id.ToString();
+				const float W = TextSize->Measure(Name, Studio::Font(9, true)).X;
+				if (Next - At > W + 20) { Label(At + 10, Y + 5, Name, Tint, true); }
 			}
 		}
 		if (Viewer.bEnabled)
@@ -434,7 +477,7 @@ namespace UE::DreamSkill::Editor
 			bScrub = true;
 			if (OnSeek) { OnSeek(Anchor); }
 		}
-		else if (Point.Y < ViewTop())
+		else if (Point.Y < RigTop())
 		{
 			const FDskCameraMarker* Chosen = nullptr;
 			for (const auto& Shot : Cameras)
@@ -444,6 +487,26 @@ namespace UE::DreamSkill::Editor
 			if (Chosen && OnShot) { OnShot(*Chosen); }
 			else if (OnSeek) { OnSeek(Anchor); }
 			return Focus();
+		}
+		else if (Point.Y < ViewTop())
+		{
+			if (Point.X < Header) { return Focus(); }
+			const FDreamSkillCameraKey* Best = nullptr;
+			float Nearest = 10.f;
+			for (const auto& Key : Rig.Keys)
+			{
+				const float Gap = FMath::Abs(X(Geo, Key.TimeMs) - Point.X);
+				if (Gap <= Nearest) { Best = &Key; Nearest = Gap; }
+			}
+			if (Best && Point.Y < RigTop() + RowHeight)
+			{
+				SelectRigKey(Best->Id);
+				if (OnRigPick) { OnRigPick(Best->Id, Best->TimeMs); }
+				else if (OnSeek) { OnSeek(Best->TimeMs); }
+				return Focus();
+			}
+			bScrub = true;
+			if (OnSeek) { OnSeek(Anchor); }
 		}
 		else if (Point.Y < PairTop())
 		{

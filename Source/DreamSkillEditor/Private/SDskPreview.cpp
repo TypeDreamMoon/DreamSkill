@@ -7,6 +7,11 @@
 #include "DskEffectPreview.h"
 #include "DskPoseLayers.h"
 #include "DskShapeGizmo.h"
+#include "DskRigViewport.h"
+#include "SDskRigViewport.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "SDskTimeline.h"
+#endif
 #include "DskWorkspace.h"
 #include "NiagaraSystem.h"
 #include "Components/PoseableMeshComponent.h"
@@ -26,20 +31,21 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace UE::DreamSkill::Editor
 {
 	/** No ticking world, actor, gameplay animation blueprint or notify dispatch. */
-	class FSkillViewportClient final : public FEditorViewportClient
+	class FSkillViewportClient final : public FDskLensClient
 	{
 	public:
-		using FEditorViewportClient::FEditorViewportClient;
-		virtual FLinearColor GetBackgroundColor() const override { return FStyleColors::Header.GetSpecifiedColor(); }
+		using FDskLensClient::FDskLensClient;
 
 		virtual void Draw(const FSceneView* InView, FPrimitiveDrawInterface* PDI) override
 		{
 			FEditorViewportClient::Draw(InView, PDI);
+			if (Rig) { Rig->Draw(InView, PDI); }
 			if (Shapes) { Shapes->Draw(PDI, Target.Get()); }
 			Gizmo.Draw(InView, PDI, Target.Get(), Shapes);
 			if (Arena) { Arena->Draw(PDI); }
@@ -64,6 +70,7 @@ namespace UE::DreamSkill::Editor
 		}
 
 		FShapeGizmo Gizmo;
+		TSharedPtr<FDskRigViewport> Rig;
 		TSharedPtr<FDskSparring> Arena;
 		bool bFloor = true;
 		TSharedPtr<FShapeEditor> Shapes;
@@ -97,9 +104,21 @@ namespace UE::DreamSkill::Editor
 		}
 
 		FShapeGizmo& Handles() const { return static_cast<FSkillViewportClient&>(*Client).Gizmo; }
+		TSharedPtr<FDskRigViewport> Guide() const { return static_cast<FSkillViewportClient&>(*Client).Rig; }
+		TWeakPtr<SDskPreview> PanelRef;
 
 		virtual FReply OnPreviewMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event) override
 		{
+			const auto Panel = PanelRef.Pin();
+			int32 KeyTime = INDEX_NONE;
+			if (Panel && Guide() && !Event.IsShiftDown() && Event.GetEffectingButton() == EKeys::LeftMouseButton
+				&& Guide()->Begin(Geo, Event, KeyTime))
+			{
+				if (Panel->OnRigPick) { Panel->OnRigPick(Guide()->Selected, KeyTime); }
+				else { Panel->Sample(KeyTime); }
+				Client->Invalidate();
+				return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+			}
 			if (!Event.IsShiftDown() && Event.GetEffectingButton() == EKeys::LeftMouseButton && Handles().Begin(Geo, Event))
 			{
 				Client->Invalidate();
@@ -119,6 +138,12 @@ namespace UE::DreamSkill::Editor
 
 		virtual FReply OnMouseMove(const FGeometry& Geo, const FPointerEvent& Event) override
 		{
+			if (Guide() && Guide()->Dragging())
+			{
+				const auto Panel = PanelRef.Pin();
+				if (Panel && Panel->OnRigMove && Guide()->Move(Geo, Event)) { Panel->ApplyViewer(); }
+				return FReply::Handled();
+			}
 			if (Handles().Active())
 			{
 				Handles().Move(Geo, Event);
@@ -133,6 +158,19 @@ namespace UE::DreamSkill::Editor
 
 		virtual FReply OnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event) override
 		{
+			if (Guide() && Guide()->Dragging() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				const auto Panel = PanelRef.Pin();
+				FVector Position;
+				const FName Id = Guide()->Selected;
+				const bool bWrite = Guide()->End(false, Position);
+				if (Panel)
+				{
+					Panel->ApplyViewer();
+					if (bWrite && Panel->OnRigMove) { Panel->OnRigMove(Id, Position); }
+				}
+				return FReply::Handled().ReleaseMouseCapture();
+			}
 			if (Handles().Active() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
 				Handles().End(false);
@@ -146,7 +184,7 @@ namespace UE::DreamSkill::Editor
 
 		virtual FReply OnKeyDown(const FGeometry& Geo, const FKeyEvent& Event) override
 		{
-			if ((Resizing || Handles().Active()) && Event.GetKey() == EKeys::Escape)
+			if ((Resizing || Handles().Active() || (Guide() && Guide()->Dragging())) && Event.GetKey() == EKeys::Escape)
 			{
 				CancelResize();
 				return FReply::Handled().ReleaseMouseCapture();
@@ -168,6 +206,12 @@ namespace UE::DreamSkill::Editor
 
 		void CancelResize()
 		{
+			if (Client && Guide() && Guide()->Dragging())
+			{
+				FVector Ignored;
+				Guide()->End(true, Ignored);
+				if (const auto Panel = PanelRef.Pin()) { Panel->ApplyViewer(); }
+			}
 			if (Client && Handles().Active()) { Handles().End(true); Client->Invalidate(); }
 			if (Resizing)
 			{
@@ -201,6 +245,15 @@ namespace UE::DreamSkill::Editor
 			// Asset binding can precede the first layout pass. Fit the height using the actual viewport aspect.
 			const auto Box = Mesh()->GetBounds();
 			const double Aspect = FMath::Max(1.f, LastSize.X / FMath::Max(1.f, LastSize.Y));
+			if (Guide() && Guide()->Enabled() && Guide()->Count() > 0)
+			{
+				FMinimalViewInfo Base;
+				Base.FOV = 48.f;
+				Guide()->Fit(Aspect, Base);
+				if (FreeCamera.IsSet()) { FreeCamera = Base; }
+				else { PositionCamera(Base); }
+				return;
+			}
 			FVector Center = Box.Origin;
 			double Radius = FMath::Max(double(Box.BoxExtent.Z) * 1.32, Box.SphereRadius / Aspect);
 			if (Arena && Arena->HasBodies())
@@ -236,6 +289,7 @@ namespace UE::DreamSkill::Editor
 		void ReleaseCamera()
 		{
 			bSampledCamera = false;
+			static_cast<FSkillViewportClient&>(*Client).Applied.Reset();
 			if (FreeCamera.IsSet())
 			{
 				PositionCamera(FreeCamera.GetValue());
@@ -253,7 +307,17 @@ namespace UE::DreamSkill::Editor
 				Base.FOV = Client->ViewFOV;
 			}
 			FMinimalViewInfo Desired;
-			bSampledCamera = Camera.Sample(Body, Ms, FreeCamera.GetValue(), Desired, Arena ? Arena->Target() : nullptr);
+			if (Guide() && Guide()->Enabled())
+			{
+				bSampledCamera = Guide()->SampleMs == Ms;
+				Desired = bSampledCamera ? Guide()->Lens : FreeCamera.GetValue();
+				static_cast<FSkillViewportClient&>(*Client).Applied = Desired;
+			}
+			else
+			{
+				static_cast<FSkillViewportClient&>(*Client).Applied.Reset();
+				bSampledCamera = Camera.Sample(Body, Ms, FreeCamera.GetValue(), Desired, Arena ? Arena->Target() : nullptr);
+			}
 			PositionCamera(Desired);
 		}
 
@@ -386,6 +450,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::Construct(const FArguments&)
 	{
+		Rig = MakeShared<FDskRigViewport>();
 		ChildSlot
 		[
 			SNew(SVerticalBox)
@@ -428,6 +493,7 @@ namespace UE::DreamSkill::Editor
 			[
 				SNew(SOverlay)
 				+ SOverlay::Slot()[Studio::Surface(FStyleColors::Recessed, SAssignNew(Host, SBox))]
+				+ SOverlay::Slot().VAlign(VAlign_Bottom).HAlign(HAlign_Right).Padding(6, 5, 8, 8)[RigOverlay()]
 				+ SOverlay::Slot().VAlign(VAlign_Center).HAlign(HAlign_Center)
 				[
 					SNew(SVerticalBox).Visibility_Lambda([this] { return View && View->Mesh() ? EVisibility::Collapsed : EVisibility::Visible; })
@@ -447,14 +513,14 @@ namespace UE::DreamSkill::Editor
 					SNew(SHorizontalBox).Visibility_Lambda([this] { return View && View->Mesh() ? EVisibility::Visible : EVisibility::Collapsed; })
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
-						SNew(SBox).Visibility_Lambda([this] { return StageCamera.HasCamera() && (!Action.View.bEnabled || LocalView.bActive)
+						SNew(SBox).Visibility_Lambda([this] { return (StageCamera.HasCamera() || Rig->Enabled()) && (!Action.View.bEnabled || LocalView.bActive)
 							? EVisibility::Visible : EVisibility::Collapsed; })
 						[
 							Studio::Surface(FStyleColors::SelectParent, Studio::Click(
 								SNew(STextBlock).Font(Studio::Font(9, true))
 								.Text_Lambda([this] { return bFollowCamera ? FText::FromString(FString::Printf(TEXT("退出镜头   %.1f°"), ViewAngle())) : INVTEXT("跟随镜头"); })
 								.ColorAndOpacity_Lambda([this] { return bFollowCamera ? FStyleColors::AccentBlue : FStyleColors::ForegroundHeader; }),
-								[this] { FollowCamera(!bFollowCamera); }, TEXT("按当前动作时间采样 DreamStage 机位，关闭后恢复自由视角。"), FMargin(8, 5)), 0, true)
+								[this] { FollowCamera(!bFollowCamera); }, TEXT("在主视口跟随最终机位，退出后恢复自由视角。"), FMargin(8, 5)), 0, true)
 						]
 					]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Blueprint", TEXT("对战"), [this] { if (ShowPartners) { ShowPartners(); } }, TEXT("打开多角色对战预览"))]
@@ -471,6 +537,12 @@ namespace UE::DreamSkill::Editor
 							if (!View || !View->Mesh()) { return FText::GetEmpty(); }
 							if (!PlanError.IsEmpty()) { return FText::FromString(PlanError); }
 							if (!PoseError.IsEmpty()) { return FText::FromString(PoseError); }
+							if (!Rig->Error.IsEmpty()) { return FText::FromString(Rig->Error); }
+							if (Rig->Enabled() && !bFollowCamera)
+							{
+								return Rig->Selected.IsNone() ? INVTEXT("拖动菱形调整机位    ·    Esc 取消")
+									: FText::FromString(TEXT("关键点    /    ") + Rig->Selected.ToString().Left(16));
+							}
 							FString Summary = FString::Printf(TEXT("动画 %d 层    ·    特效 %d"), LayerCount, ActiveEffects());
 							if (Arena->bEnabled)
 							{
@@ -488,9 +560,15 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::SetMesh(USkeletalMesh* Asset)
 	{
-		if (!View && Asset) { Host->SetContent(SAssignNew(View, SDskPreviewViewport, Shapes, Arena)); }
+		if (!View && Asset)
+		{
+			Host->SetContent(SAssignNew(View, SDskPreviewViewport, Shapes, Arena));
+			View->PanelRef = SharedThis(this);
+			static_cast<FSkillViewportClient&>(*View->GetViewportClient()).Rig = Rig;
+		}
 		if (View)
 		{
+			bFitRig = Rig->Enabled();
 			View->SetBody(Asset);
 			Sample(TimeMs);
 		}
@@ -513,7 +591,10 @@ namespace UE::DreamSkill::Editor
 		State.ToString().Split(TEXT("."), &Slot, &Local);
 		Arena->Configure(Document.Set().Slots.Find(FName(*Slot)));
 		const bool bChanged = State != Current;
-		if (bChanged || !StageCamera.HasCamera())
+		const bool bHadRig = Rig->Enabled();
+		const auto* Selected = Document.FindAction(State);
+		const bool bNewRig = Selected && Selected->CameraRig.bEnabled;
+		if (bChanged || bHadRig != bNewRig || (!bNewRig && !StageCamera.HasCamera()))
 		{
 			if (View) { View->ReleaseCamera(); View->SetExposure(0); }
 			Policy = EDreamSkillViewPolicy::Authored;
@@ -523,9 +604,8 @@ namespace UE::DreamSkill::Editor
 		Plan = {};
 		PlanError.Reset();
 		Message = FText::GetEmpty();
-		const auto* Selected = Document.FindAction(State);
 		Action = Selected ? *Selected : FDreamSkillAction();
-		if (bChanged && Action.View.bEnabled) { bFollowCamera = StageCamera.HasCamera(); }
+		if (bChanged && Action.View.bEnabled && !bNewRig) { bFollowCamera = StageCamera.HasCamera(); }
 		if (Selected)
 		{
 			const auto& Set = Document.Set();
@@ -537,6 +617,10 @@ namespace UE::DreamSkill::Editor
 			FDreamSkillAnimPlan::Build(*Context, Action, Plan, PlanError);
 		}
 		if (View) { View->Effects.Reset(); }
+		Rig->Configure(Action, Document.Set().Fingerprint);
+		if (bChanged) { Rig->Select(NAME_None); }
+		bFitRig = bNewRig && (bChanged || !bHadRig);
+		if (bHadRig && !bNewRig && View) { View->ResetView(); }
 		RebuildBindings();
 	}
 
@@ -545,16 +629,89 @@ namespace UE::DreamSkill::Editor
 		return View ? View->GetViewportClient()->ViewFOV : 0.f;
 	}
 
+	void SDskPreview::SelectRigKey(FName Id)
+	{
+		Rig->Select(Id);
+		InvalidateShape();
+	}
+
+	FName SDskPreview::RigKey() const { return Rig->Selected; }
+	FString SDskPreview::RigFingerprint() const { return Rig->Revision; }
+	int32 SDskPreview::RigPointCount() const { return Rig->Count(); }
+
+	bool SDskPreview::RigBasis(FTransform& Anchor, FTransform& Target) const
+	{
+		return View && View->Mesh() && Rig->Basis(Anchor, Target);
+	}
+
+	bool SDskPreview::RigVisible() const
+	{
+		return Inset && Rig->Enabled() && Rig->bFree && Rig->SampleMs >= 0 && (!Action.View.bEnabled || LocalView.bActive);
+	}
+
+	bool SDskPreview::RigDrawn() const
+	{
+		return RigVisible() && Inset->Drawn() && Inset->GetCachedGeometry().GetLocalSize().X > 0.f;
+	}
+
+	bool SDskPreview::RigFrame(FMinimalViewInfo& Out, int32& SampleMs) const
+	{
+		if (!Rig->Enabled() || Rig->SampleMs < 0) { return false; }
+		if (RigVisible()) { return Inset->Read(Out, SampleMs); }
+		SampleMs = Rig->SampleMs;
+		Out = Rig->Lens;
+		return true;
+	}
+
+	float SDskPreview::InsetWidth() const
+	{
+		const FVector2f Area = Host ? Host->GetCachedGeometry().GetLocalSize() : FVector2f::ZeroVector;
+		if (Area.X <= 0 || Area.Y <= 0) { return 160.f; }
+		return FMath::Clamp(FMath::Min(Area.X * .33f, (Area.Y - 80.f) * (16.f / 9.f)), 96.f, 340.f);
+	}
+
+	TSharedRef<SWidget> SDskPreview::RigOverlay()
+	{
+		return SNew(SBox)
+			.Visibility_Lambda([this] { return RigVisible() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.WidthOverride_Lambda([this] { return FOptionalSize(InsetWidth() + 4.f); })
+			[
+				Studio::Surface(FStyleColors::SelectParent, SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
+					[
+						SNew(STextBlock).Font(Studio::Font(9, true)).ColorAndOpacity(FStyleColors::ForegroundHeader)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("最终机位   ·   %d ms"), Rig->SampleMs)); })
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SAssignNew(InsetHost, SBox).Visibility(EVisibility::HitTestInvisible)
+							.HeightOverride_Lambda([this] { return FOptionalSize(InsetWidth() * 9.f / 16.f); })
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(4, 2)
+					[
+						SNew(STextBlock).Font(Studio::Font(8)).ColorAndOpacity(FStyleColors::ForegroundHeader)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.Text_Lambda([this]
+						{
+							const auto& Lens = Rig->Lens;
+							return FText::FromString(FString::Printf(TEXT("%.1f°   ·   f/%.1f   ·   %.0f cm"),
+								Lens.FOV, Lens.PostProcessSettings.DepthOfFieldFstop, Lens.PostProcessSettings.DepthOfFieldFocalDistance));
+						})
+					], 2, true)
+			];
+	}
+
 	void SDskPreview::FollowCamera(bool Enable)
 	{
-		bFollowCamera = Enable && StageCamera.HasCamera();
+		bFollowCamera = Enable && (StageCamera.HasCamera() || Rig->Enabled());
 		ApplyViewer();
 	}
 
 	void SDskPreview::SetViewPolicy(EDreamSkillViewPolicy Choice)
 	{
 		Policy = Choice;
-		bFollowCamera = Choice != EDreamSkillViewPolicy::Off && StageCamera.HasCamera();
+		bFollowCamera = Choice != EDreamSkillViewPolicy::Off && (Rig->Enabled() ? bFollowCamera : StageCamera.HasCamera());
 		Sample(TimeMs);
 		if (OnPolicyChanged) { OnPolicyChanged(); }
 	}
@@ -574,8 +731,26 @@ namespace UE::DreamSkill::Editor
 		LocalView = FDreamSkillViewer::Evaluate(Action.View, Policy, TimeMs);
 		if (!View) { return; }
 		View->SetLocalRig(View->Mesh() && Action.View.bEnabled);
-		View->SetExposure(View->Mesh() ? LocalView.Exposure : 0.f);
-		if (bFollowCamera && View->Mesh() && (!Action.View.bEnabled || LocalView.bActive)) { View->EvaluateCamera(StageCamera, TimeMs); }
+		const bool bActive = !Action.View.bEnabled || LocalView.bActive;
+		bool bFollow = bFollowCamera && View->Mesh() && bActive;
+		if (Rig->Enabled())
+		{
+			const bool bSampled = Rig->Sample(View->Body, Arena->Target(), TimeMs);
+			bFollow &= bSampled;
+			Rig->bFree = !bFollow;
+			if (bSampled)
+			{
+				if (bFitRig) { View->Frame(); bFitRig = false; }
+				if (!Inset) { InsetHost->SetContent(SAssignNew(Inset, SDskRigViewport, View->Scene)); }
+				if (bActive && !bFollow)
+				{
+					Inset->Present(Rig->Lens, TimeMs, SDskPreviewViewport::BaseEV - LocalView.Exposure);
+				}
+			}
+			InvalidateShape();
+		}
+		View->SetExposure(View->Mesh() && (!Rig->Enabled() || bFollow) ? LocalView.Exposure : 0.f);
+		if (bFollow) { View->EvaluateCamera(StageCamera, TimeMs); }
 		else { View->ReleaseCamera(); }
 	}
 
@@ -698,6 +873,9 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ClearBindings()
 	{
+		Rig->Configure({}, {});
+		InsetHost->SetContent(SNullWidget::NullWidget);
+		Inset.Reset();
 		Policy = EDreamSkillViewPolicy::Authored;
 		LocalView = {};
 		bFollowCamera = false;
@@ -708,6 +886,98 @@ namespace UE::DreamSkill::Editor
 		Message = FText::GetEmpty();
 	}
 #if WITH_DEV_AUTOMATION_TESTS
+	namespace Tests
+	{
+		IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigViewportTest, "DreamSkill.Editor.Workspace.CameraRigViewport",
+			EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		bool FRigViewportTest::RunTest(const FString&)
+		{
+			auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+			FWorkspace Document;
+			FString Error;
+			if (!TestTrue(TEXT("Open CameraRig"), Plugin && Document.Open(Plugin->GetBaseDir() / TEXT("Examples/CameraRig/CameraRig.dsks"), Error)
+				&& Document.Valid())) { return false; }
+			const auto Panel = SNew(SDskPreview);
+			const FName Orbit(TEXT("Orbit.Cast"));
+			Panel->Configure(Document, Orbit);
+			if (!TestTrue(TEXT("Bind live preview scene"), Panel->LoadMannequin() && Panel->RigVisible() && Panel->RigPointCount() == 6))
+			{
+				AddError(Panel->Rig->Error);
+				return false;
+			}
+			const auto Main = Panel->View->GetViewportClient();
+			const auto Final = Panel->Inset->GetViewportClient();
+			TestTrue(TEXT("Two camera clients, one preview scene"), Main != Final && Main->GetPreviewScene()
+				&& Main->GetPreviewScene() == Final->GetPreviewScene());
+			Panel->Sample(1250);
+			FMinimalViewInfo Crest, Other;
+			int32 Ms = 0;
+			FTransform Anchor, Target;
+			TestTrue(TEXT("Resolved anchor and target"), Panel->RigBasis(Anchor, Target) && Anchor.IsValid() && Target.IsValid());
+			TestTrue(TEXT("Crest frame and physical lens"), Panel->RigFrame(Crest, Ms) && Ms == 1250 && Crest.FOV == 42.f
+				&& Crest.PostProcessSettings.bOverride_DepthOfFieldFocalDistance && Crest.PostProcessSettings.bOverride_DepthOfFieldFstop
+				&& Crest.PostProcessSettings.DepthOfFieldFocalDistance == 475.f && Crest.PostProcessSettings.DepthOfFieldFstop == 2.8f);
+			const FVector FreeLocation = Main->GetViewLocation() + FVector(11., 23., 5.);
+			Main->SetViewLocation(FreeLocation);
+			Panel->Sample(1250);
+			TestTrue(TEXT("Free camera does not alter inset"), Panel->RigFrame(Other, Ms) && Other.Location.Equals(Crest.Location)
+				&& Other.Rotation.Equals(Crest.Rotation) && Main->GetViewLocation().Equals(FreeLocation));
+			Panel->FollowCamera(true);
+			TestTrue(TEXT("Follow applies the same final frame"), !Panel->RigVisible() && Panel->ViewerCamera()
+				&& Main->GetViewLocation().Equals(Crest.Location) && Panel->ViewAngle() == 42.f);
+			Panel->FollowCamera(false);
+			TestTrue(TEXT("Return to previous user view"), Panel->RigVisible() && Main->GetViewLocation().Equals(FreeLocation));
+			Panel->SetViewPolicy(EDreamSkillViewPolicy::Off);
+			TestFalse(TEXT("Off hides local output"), Panel->RigVisible());
+			Panel->SetViewPolicy(EDreamSkillViewPolicy::World);
+			TestTrue(TEXT("Restore output while keeping free camera"), Panel->RigVisible() && Main->GetViewLocation().Equals(FreeLocation));
+
+			const auto Lane = SNew(SDskTimeline);
+			Lane->Populate(Document.FindAction(Orbit), 60);
+			Lane->OnRigPick = [Panel](FName Key, int32 At) { Panel->SelectRigKey(Key); Panel->Sample(At); };
+			const auto Geo = FGeometry::MakeRoot(FVector2f(1000.f, 500.f), FSlateLayoutTransform());
+			const TSet<FKey> Buttons{EKeys::LeftMouseButton};
+			auto Mouse = [&](FVector2f Point) { return FPointerEvent(0, Point, Point, Buttons, EKeys::LeftMouseButton, 0, FModifierKeysState()); };
+			Lane->OnMouseButtonDown(Geo, Mouse({Lane->X(Geo, 650), Lane->RigTop() + 12}));
+			TestTrue(TEXT("Timeline key selects and seeks"), Panel->RigKey() == TEXT("Lift") && Panel->RigFrame(Other, Ms)
+				&& Ms == 650 && Other.FOV == 47.f);
+
+			// Supply a deterministic orthographic projection for the Slate gesture, even under NullRHI.
+			auto& Rig = *Panel->Rig;
+			Rig.Rect = FIntRect(0, 0, 1000, 500);
+			Rig.ViewSize = FVector2D(1000., 500.);
+			Rig.Inverse = FMatrix(FPlane(500., 0., 0., 0.), FPlane(0., 250., 0., 0.),
+				FPlane(0., 0., 1000., 0.), FPlane(0., 0., 0., 1.));
+			Rig.Normal = -FVector::UpVector;
+			Rig.Hits.Add({FVector2D(200., 100.), 1});
+			const FVector Original = Rig.Rig.Keys[1].Position;
+			FVector Committed = FVector::ZeroVector;
+			int32 Writes = 0;
+			Panel->OnRigMove = [&](FName Id, FVector P) { if (Id == TEXT("Lift")) { ++Writes; Committed = P; } };
+			for (bool bCancel : { true, false })
+			{
+				auto& Viewport = *Panel->View;
+				Viewport.OnPreviewMouseButtonDown(Geo, Mouse({200, 100}));
+				Viewport.OnMouseMove(Geo, Mouse({235, 100}));
+				TestTrue(TEXT("Live drag updates only the temporary key"), Rig.Dragging() && !Panel->RigBasis(Anchor, Target)
+					&& !Original.Equals(Rig.Rig.Keys[1].Position));
+				if (bCancel) { Viewport.OnKeyDown(Geo, FKeyEvent(EKeys::Escape, FModifierKeysState(), 0u, false, 0, 0)); }
+				else { Viewport.OnMouseButtonUp(Geo, Mouse({235, 100})); }
+				TestTrue(TEXT("Cancel or rejected handoff restores guide"), !Rig.Dragging() && Rig.Rig.Keys[1].Position.Equals(Original)
+					&& Writes == (bCancel ? 0 : 1));
+			}
+			TestTrue(TEXT("Orbit rotation inverted on write"), (Committed - Original).RotateAngleAxis(18., FVector::UpVector).Equals(FVector(35., 0., 0.), .01));
+			Panel->Configure(Document, TEXT("Dolly.Cast"));
+			Panel->Sample(2000);
+			TestTrue(TEXT("Manual dolly frame"), Panel->RigPointCount() == 5 && Panel->RigFrame(Other, Ms)
+				&& Ms == 2000 && Other.FOV == 44.f && Other.Location.Equals(FVector(0., 460., 122.)));
+			Panel->Configure(Document, NAME_None);
+			TestTrue(TEXT("Deselect clears both preview and basis"), !Panel->RigVisible() && !Panel->RigBasis(Anchor, Target)
+				&& !Panel->RigFrame(Other, Ms) && !Document.Dirty());
+			return !HasAnyErrors();
+		}
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskShapeInput, "DreamSkill.Editor.Workspace.ViewportGesture",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FDskShapeInput::RunTest(const FString& Parameters)

@@ -17,7 +17,9 @@ class UAnimSequence;
 namespace UE::DreamSkill::Editor
 {
 	class SDskPreviewViewport;
-	namespace Tests { class FStarfallPreview; }
+	class SDskRigViewport;
+	class FDskRigViewport;
+	namespace Tests { class FStarfallPreview; class FRigViewportTest; }
 
 	class SDskPreview final : public SCompoundWidget
 	{
@@ -34,6 +36,16 @@ namespace UE::DreamSkill::Editor
 		const FDreamSkillViewSample& ViewerSample() const { return LocalView; }
 		TSharedRef<SWidget> ViewInspector(TFunction<void(int32)> Jump, TFunction<void()> Edit);
 		float ViewAngle() const;
+		TFunction<void(FName, int32)> OnRigPick;
+		TFunction<void(FName, FVector)> OnRigMove;
+		void SelectRigKey(FName Id);
+		FName RigKey() const;
+		FString RigFingerprint() const;
+		bool RigFrame(FMinimalViewInfo& Out, int32& SampleMs) const;
+		bool RigBasis(FTransform& Anchor, FTransform& Target) const;
+		bool RigVisible() const;
+		bool RigDrawn() const;
+		int32 RigPointCount() const;
 		const FDskCameraPreview& Shots() const { return StageCamera; }
 		void ClearBindings();
 		bool LoadMannequin();
@@ -51,6 +63,10 @@ namespace UE::DreamSkill::Editor
 	private:
 		friend class FWorkspaceCapture;
 		friend class Tests::FStarfallPreview;
+		friend class Tests::FRigViewportTest;
+		friend class SDskPreviewViewport;
+		TSharedRef<SWidget> RigOverlay();
+		float InsetWidth() const;
 		TSharedRef<SWidget> ViewerBar();
 		void ApplyViewer();
 		float ViewEV() const;
@@ -62,6 +78,10 @@ namespace UE::DreamSkill::Editor
 		UObject* Bound(FName Key) const;
 		void SetResource(FName Key, UObject* Asset);
 		TSharedPtr<SDskPreviewViewport> View;
+		TSharedPtr<FDskRigViewport> Rig;
+		TSharedPtr<SDskRigViewport> Inset;
+		TSharedPtr<SBox> InsetHost;
+		bool bFitRig = false;
 		TSharedPtr<SBox> Host;
 		TSharedPtr<SScrollBox> BindingRows;
 		TMap<FName, TStrongObjectPtr<UObject>> Resources;

@@ -60,8 +60,11 @@ namespace UE::DreamSkill::Editor
 			SNew(STextBlock).Font(Studio::Font(10, true)).ColorAndOpacity(FStyleColors::ForegroundHeader).AutoWrapText(true)
 			.Text_Lambda([this]
 			{
-				const TCHAR* Shot = ViewerCamera() ? TEXT("演出镜头") : TEXT("自由视角");
-				return FText::FromString(FString::Printf(TEXT("%d ms     ·     %s  %.1f°     ·     曝光补偿  %+.2f EV"), TimeMs, Shot, ViewAngle(), LocalView.Exposure));
+				FMinimalViewInfo Final;
+				int32 At;
+				const bool bInset = RigVisible() && RigFrame(Final, At);
+				const TCHAR* Shot = bInset ? TEXT("画中画") : ViewerCamera() ? TEXT("演出镜头") : TEXT("自由视角");
+				return FText::FromString(FString::Printf(TEXT("%d ms     ·     %s  %.1f°     ·     曝光补偿  %+.2f EV"), TimeMs, Shot, bInset ? Final.FOV : ViewAngle(), LocalView.Exposure));
 			})
 		];
 		auto Flags = SNew(SHorizontalBox);
