@@ -88,6 +88,22 @@ namespace UE::DreamSkill::Editor
 		}
 	}
 
+	const Lang::FSpan* FSkillProperties::EffectSite(FName Id) const
+	{
+		FString Slot, ActionName;
+		if (!State.ToString().Split(TEXT("."), &Slot, &ActionName)) { return nullptr; }
+		const int32 Action = Properties::Child(Source, Source.Root, Lang::ENodeKind::Action, ActionName);
+		if (Action == INDEX_NONE) { return nullptr; }
+		const int32 Group = Properties::Child(Source, Action, Lang::ENodeKind::Group, TEXT("Effects"));
+		if (Group == INDEX_NONE) { return nullptr; }
+		for (int32 Index : Source.Nodes[Group].Children)
+		{
+			const auto& Node = Source.Nodes[Index];
+			if (FName(*Node.Name) == Id) { return &Node.Span; }
+		}
+		return nullptr;
+	}
+
 	bool FSkillProperties::Open(const FWorkspace& Workspace, FName Selected, FString& Error)
 	{
 		using namespace Lang;
@@ -219,6 +235,18 @@ namespace UE::DreamSkill::Editor
 			{
 				Add(Action, TEXT("观看者演出 · View"), TEXT("View"), { TEXT("Mode"), TEXT("Enter"), TEXT("Return"), TEXT("Recover"),
 					TEXT("Exposure"), TEXT("Fade"), TEXT("HideHUD"), TEXT("BlockMove"), TEXT("BlockLook") }, nullptr, true);
+			}
+			const int32 Effects = Properties::Child(Source, Action, ENodeKind::Group, TEXT("Effects"));
+			if (Effects != INDEX_NONE)
+			{
+				for (int32 Event : Source.Nodes[Effects].Children)
+				{
+					const auto& Node = Source.Nodes[Event];
+					if (Node.Kind != ENodeKind::Group) { continue; }
+					Add(Event, TEXT("演出 · ") + Node.Name, {}, { TEXT("Start"), TEXT("End"), TEXT("FadeIn"),
+						TEXT("FadeOut"), TEXT("Strength"), TEXT("Layer"), TEXT("Budget") });
+					if (Sections.Num() && Sections.Last().Owner == Event) { Sections.Last().EffectId = FName(*Node.Name); }
+				}
 			}
 			Add(Action, TEXT("动作消耗"), TEXT("Cost"), {}, TEXT("Stamina = 5"));
 			Add(Action, TEXT("动作标记"), TEXT("Markers"), {}, TEXT("Impact = 150ms"));

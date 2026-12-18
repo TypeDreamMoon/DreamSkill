@@ -70,7 +70,7 @@ namespace UE::DreamSkill::Editor
 			{
 				static const TSet<FString> Declarations = {
 					TEXT("Skill"), TEXT("SkillSet"), TEXT("Action"), TEXT("Library"), TEXT("StateTree"), TEXT("SkillRoutes"),
-					TEXT("Timeline"), TEXT("Template"), TEXT("Transitions"), TEXT("Markers"), TEXT("Snapshot"), TEXT("Animation"),
+					TEXT("Timeline"), TEXT("Template"), TEXT("Transitions"), TEXT("Markers"), TEXT("Snapshot"), TEXT("Animation"), TEXT("Effects"),
 					TEXT("Require"), TEXT("Hit"), TEXT("Inputs"), TEXT("Skills"), TEXT("Params"), TEXT("Cost"), TEXT("Roles")
 				};
 				static const TSet<FString> Operators = {

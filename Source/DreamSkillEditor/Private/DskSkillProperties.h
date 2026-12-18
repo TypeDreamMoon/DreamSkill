@@ -22,6 +22,7 @@ namespace UE::DreamSkill::Editor
 	struct FSkillPropertyGroup
 	{
 		FString Title, MissingGroup, ReadOnly;
+		FName EffectId;
 		int32 Owner = INDEX_NONE;
 		TArray<int32> Fields;
 		bool bExpanded = false;
@@ -34,6 +35,7 @@ namespace UE::DreamSkill::Editor
 		bool Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error, const TSet<int32>& Removed = {}) const;
 		const FString& File() const { return Source.FilePath; }
 		const Lang::FSpan& Site(int32 Index) const { return Source.Nodes[Index].Span; }
+		const Lang::FSpan* EffectSite(FName Id) const;
 		const TArray<FSkillPropertyGroup>& Groups() const { return Sections; }
 		const FSkillProperty& Field(int32 Index) const { return Fields[Index]; }
 

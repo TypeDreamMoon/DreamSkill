@@ -36,6 +36,13 @@ namespace UE::DreamSkill::Editor
 			{TEXT("Recover"), TEXT("恢复"), TEXT("@Recover")},
 			{TEXT("Exposure"), TEXT("曝光补偿"), TEXT("-1.5")},
 			{TEXT("Fade"), TEXT("淡变时长"), TEXT("100ms")},
+			{TEXT("Start"), TEXT("开始"), TEXT("@EnterStage / 350ms")},
+			{TEXT("End"), TEXT("结束"), TEXT("@Return / 2750ms")},
+			{TEXT("FadeIn"), TEXT("淡入"), TEXT("100ms")},
+			{TEXT("FadeOut"), TEXT("淡出"), TEXT("100ms")},
+			{TEXT("Strength"), TEXT("强度"), TEXT("1.0")},
+			{TEXT("Layer"), TEXT("演出层"), TEXT("Both / Battlefield / Realm")},
+			{TEXT("Budget"), TEXT("低预算保留"), TEXT("true / false")},
 			{TEXT("HideHUD"), TEXT("隐藏 HUD"), TEXT("true / false")},
 			{TEXT("BlockMove"), TEXT("限制移动"), TEXT("true / false")},
 			{TEXT("BlockLook"), TEXT("限制视角"), TEXT("true / false")},
@@ -171,7 +178,7 @@ namespace UE::DreamSkill::Editor
 				]
 			];
 		}
-		return SNew(SExpandableArea)
+		auto Area = SNew(SExpandableArea)
 			.InitiallyCollapsed(!Section.bExpanded && Section.ReadOnly.IsEmpty()).AllowAnimatedTransition(false)
 			.BorderImage(&Studio::Round).BorderBackgroundColor(FStyleColors::Header)
 			.BodyBorderImage(&Studio::Round).BodyBorderBackgroundColor(FStyleColors::Panel)
@@ -184,6 +191,15 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().AutoWidth()[Reveal(Section.Owner)]
 			]
 			.BodyContent()[Rows];
+		if (!Section.EffectId.IsNone()) { EffectGroups.Add(Section.EffectId, Area); }
+		return Area;
+	}
+
+	TSharedPtr<SWidget> SDskSkillProperties::ExpandEffect(FName Id)
+	{
+		auto Area = EffectGroups.FindRef(Id);
+		if (Area) { Area->SetExpanded(true); }
+		return Area;
 	}
 
 	void SDskSkillProperties::EditValue(int32 Index, const FText& Text)
