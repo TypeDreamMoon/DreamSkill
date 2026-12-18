@@ -5,6 +5,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "Misc/AutomationTest.h"
 #include "PreviewScene.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SEditorViewport.h"
@@ -85,6 +87,7 @@ namespace UE::DreamSkill::Editor
 		}
 
 	private:
+		friend class FDskPreviewSample;
 		virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override
 		{
 			// SceneViewport can keep the client alive after this widget releases its own reference.
@@ -171,4 +174,29 @@ namespace UE::DreamSkill::Editor
 		if (View) { View->ResetClips(); }
 		Message = FText::GetEmpty();
 	}
+#if WITH_DEV_AUTOMATION_TESTS
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskPreviewSample, "DreamSkill.Editor.Workspace.SkeletalPreview",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FDskPreviewSample::RunTest(const FString& Parameters)
+	{
+		auto* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+		if (!TestTrue(TEXT("Engine reference mesh"), Mesh && Mesh->GetSkeleton())) { return false; }
+		auto* Sequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);
+		Sequence->SetSkeleton(Mesh->GetSkeleton());
+		if (!TestTrue(TEXT("Transient sequence"), Sequence->CreateAnimation(Mesh) && Sequence->GetPlayLength() > 0.f)) { return false; }
+		const auto Viewport = SNew(SDskPreviewViewport);
+		Viewport->SetBody(Mesh);
+		const auto* Body = Viewport->Body;
+		if (!TestTrue(TEXT("Preview world only"), Body->IsRegistered() && Body->GetWorld() && Body->GetWorld()->WorldType == EWorldType::EditorPreview
+			&& !Body->GetOwner() && Viewport->Bind(TEXT("Sword.A1"), Sequence))) { return false; }
+		Viewport->Pose(TEXT("Sword.A1"), 0.75f);
+		TestEqual(TEXT("Sample sequence"), Body->GetPosition(), Sequence->GetPlayLength() * 0.75f, 0.00001f);
+		Viewport->Pose(TEXT("Sword.A1"), 0.25f);
+		TestEqual(TEXT("Scrub backwards"), Body->GetPosition(), Sequence->GetPlayLength() * 0.25f, 0.00001f);
+		TestFalse(TEXT("Sampling leaves player stopped"), Body->IsPlaying());
+		Viewport->ResetClips();
+		TestNull(TEXT("Clear action binding"), Viewport->Clip(TEXT("Sword.A1")));
+		return !HasAnyErrors();
+	}
+#endif
 }
