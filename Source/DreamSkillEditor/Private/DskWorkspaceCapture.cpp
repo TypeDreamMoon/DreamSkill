@@ -35,7 +35,23 @@ namespace UE::DreamSkill::Editor
 				bAuthor = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCombo"));
 				bRoles = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"));
 				bPaired = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired"));
-				if (bPaired)
+				bStarfall = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"));
+				if (bStarfall)
+				{
+					Panel = SNew(SDskWorkspace);
+					if (!Test->TestTrue(TEXT("Open Starfall with a real preview camera"), Panel->OpenStarfall()))
+					{
+						Test->AddError(Panel->Status);
+						for (const auto& Issue : Panel->Document->Diagnostics()) { Test->AddError(Issue.Diagnostic.Message); }
+						return true;
+					}
+					Panel->Preview->SetViewPolicy(EDreamSkillViewPolicy::World);
+					TArray<UObject*> Assets;
+					for (const auto& Pair : Panel->Preview->Resources) { Assets.Add(Pair.Value.Get()); }
+					FAssetCompilingManager::Get().FinishCompilationForObjects(Assets);
+					Panel->Seek(1200);
+				}
+				else if (bPaired)
 				{
 					Panel = SNew(SDskWorkspace);
 					if (!Test->TestTrue(TEXT("Open actual paired mannequin scene"), Panel->OpenPaired()))
@@ -139,7 +155,14 @@ namespace UE::DreamSkill::Editor
 					Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
 					if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
 				}
-				if (bPaired && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPairFrames")))
+				if (bStarfall && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfallFrames")))
+				{
+					FrameFolder = FPaths::ProjectSavedDir() / (TEXT("DreamSkillStarfall-") + FGuid::NewGuid().ToString());
+					if (!IFileManager::Get().MakeDirectory(*FrameFolder, true)) { Test->AddError(TEXT("Cannot create capture directory.")); return true; }
+					Test->AddInfo(TEXT("Starfall frames 50 fps: ") + FrameFolder);
+					Panel->Seek(0);
+				}
+				if (!bStarfall && bPaired && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPairFrames")))
 				{
 					FrameFolder = FPaths::ProjectSavedDir() / (TEXT("DreamSkillPair-") + FGuid::NewGuid().ToString());
 					if (!IFileManager::Get().MakeDirectory(*FrameFolder, true)) { Test->AddError(TEXT("Cannot create capture directory.")); return true; }
@@ -155,7 +178,37 @@ namespace UE::DreamSkill::Editor
 			}
 			if (Settle > 0) { --Settle; return false; }
 			if ((FrameFolder.IsEmpty() || SampleIndex == 0) && FPlatformTime::Seconds() - Started < (Pass == 0 ? 4.0 : 0.75)) { return false; }
-			if (bPaired)
+			if (bStarfall)
+			{
+				const auto& Preview = *Panel->Preview;
+				const auto& Sample = Preview.ViewerSample();
+				Test->TestTrue(TEXT("Real tracked sequence in Starfall preview"), Preview.LayerCount == 1 && Preview.PoseError.IsEmpty()
+					&& Panel->ViewMode == SDskWorkspace::EView::Preview && !Panel->Document->Dirty());
+				Test->TestTrue(TEXT("Viewer camera lifecycle"), Preview.ViewerCamera() == Sample.bActive);
+				if (Pass == 0) { WorldFov = Preview.ViewAngle(); WorldEV = Preview.ViewEV(); }
+				if (!FrameFolder.IsEmpty())
+				{
+					if (Pass == 0) { ViewFovs.Add(Preview.ViewAngle()); }
+					else if (ViewFovs.IsValidIndex(SampleIndex))
+					{
+						Test->TestTrue(TEXT("Viewer policy preserves shot and applies sampled exposure"),
+							FMath::IsNearlyEqual(Preview.ViewAngle(), ViewFovs[SampleIndex]) &&
+							FMath::IsNearlyEqual(Preview.ViewEV(), WorldEV - Sample.Exposure));
+					}
+				}
+				else if (Pass == 1)
+				{
+					Test->TestTrue(TEXT("Same frame and camera, local exposure changes"), Panel->PositionMs == 1200
+						&& Preview.ViewAngle() == WorldFov && FMath::IsNearlyEqual(Preview.ViewEV(), WorldEV + 1.5f));
+				}
+				if (Pass >= 3) { Test->TestEqual(TEXT("Local exposure restored"), Preview.ViewEV(), WorldEV); }
+				if (FrameFolder.IsEmpty() || Panel->PositionMs % 200 == 0)
+				{
+					Test->AddInfo(FString::Printf(TEXT("Starfall %d  t=%d  FOV=%.1f  EV100=%.2f  exposure=%.2f  HUD hidden=%d move=%d look=%d"),
+					Pass, Panel->PositionMs, Preview.ViewAngle(), Preview.ViewEV(), Sample.Exposure, Sample.bHideHUD, Sample.bBlockMove, Sample.bBlockLook));
+				}
+			}
+			else if (bPaired)
 			{
 				const auto& View = *Panel->Paired;
 				Test->TestTrue(TEXT("Two live preview skeletons at the selected pair marker"),
@@ -197,6 +250,35 @@ namespace UE::DreamSkill::Editor
 					: FrameFolder / FString::Printf(TEXT("%d-%04d.png"), Pass, SampleIndex);
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				if (FrameFolder.IsEmpty()) { Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File)); }
+			}
+			if (bStarfall)
+			{
+				using EPolicy = EDreamSkillViewPolicy;
+				if (!FrameFolder.IsEmpty())
+				{
+					if (++SampleIndex * 20 >= 3600)
+					{
+						if (++Pass >= 2) { Window->RequestDestroyWindow(); return true; }
+						Panel->Preview->SetViewPolicy(EPolicy::Override);
+						SampleIndex = 0;
+						Started = FPlatformTime::Seconds();
+					}
+					Panel->Seek(SampleIndex * 20);
+					Settle = 2;
+					return false;
+				}
+				struct FStep { EPolicy Mode; int32 At; };
+				const FStep Steps[] = {
+					{ EPolicy::World, 1200 }, { EPolicy::Override, 1200 }, { EPolicy::Override, 2600 },
+					{ EPolicy::Override, 2800 }, { EPolicy::Short, 1200 }, { EPolicy::Off, 1200 },
+					{ EPolicy::Override, 3400 }, { EPolicy::Short, 200 }
+				};
+				if (++Pass >= int32(UE_ARRAY_COUNT(Steps))) { Window->RequestDestroyWindow(); return true; }
+				Panel->Preview->SetViewPolicy(Steps[Pass].Mode);
+				Panel->Seek(Steps[Pass].At);
+				Settle = 2;
+				Started = FPlatformTime::Seconds();
+				return false;
 			}
 			if (bPaired)
 			{
@@ -433,8 +515,11 @@ namespace UE::DreamSkill::Editor
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
+		TArray<float> ViewFovs;
 		FString FrameFolder;
 		int32 SampleIndex = 0, Settle = 0;
+		bool bStarfall = false;
+		float WorldFov = 0.f, WorldEV = 0.f;
 		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false, bRoles = false, bPaired = false;
 		int32 Pass = 0;
 		double Started = 0;
@@ -445,7 +530,7 @@ namespace UE::DreamSkill::Editor
 	bool FSkillWorkspaceShot::RunTest(const FString& Parameters)
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"))
-			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired")))
+			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall")))
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWorkspaceCapture(this));
 		}
