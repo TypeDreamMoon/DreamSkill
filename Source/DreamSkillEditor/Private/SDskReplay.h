@@ -21,6 +21,7 @@ namespace UE::DreamSkill::Editor
 		void Construct(const FArguments&, TSharedRef<FWorkspace> Workspace);
 		void ClearTrace();
 		void LoadExample();
+		void RunExample() { Run(false); if (Frames.Num() > 1) { Jump(1); } }
 		TFunction<void(const FDreamSkillSimFrame&)> OnFrame;
 
 	private:

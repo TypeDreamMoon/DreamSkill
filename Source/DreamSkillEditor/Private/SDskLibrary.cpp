@@ -1,0 +1,129 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "SDskWorkspace.h"
+#include "DskSlate.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+namespace UE::DreamSkill::Editor
+{
+	TSharedRef<SWidget> SDskWorkspace::Browser()
+	{
+		return Studio::Surface(Studio::Panel, SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("技能"), "Icons.TagCollection", [this] { return !bFiles; }, [this] { bFiles = false; BuildLibrary(); })]
+				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("文件"), "Icons.FolderClosed", [this] { return bFiles; }, [this] { bFiles = true; BuildLibrary(); })]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(10, 10)
+			[
+				SAssignNew(Filter, SSearchBox).HintText(INVTEXT("搜索技能、动作或文件"))
+					.OnTextChanged_Lambda([this](const FText&) { BuildLibrary(); })
+			]
+			+ SVerticalBox::Slot().FillHeight(1).Padding(6, 0)[SAssignNew(Files, SScrollBox)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(12, 10)
+			[
+				SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(Studio::Dim)
+				.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%d 个技能    /    %d 个动作"),
+					Document->Set().Slots.Num(), ActionCount)); })
+			]);
+	}
+
+	void SDskWorkspace::Reveal(FString File, int32 Line, int32 Column)
+	{
+		Show(File, Line, Column);
+		ViewMode = EView::Source;
+		bFiles = true;
+		BuildLibrary();
+	}
+
+	void SDskWorkspace::Visit(FName State)
+	{
+		Side = ESide::Details;
+		if (ViewMode == EView::Source) { ViewMode = EView::Preview; }
+		Select(State, 0);
+	}
+
+	void SDskWorkspace::BuildLibrary()
+	{
+		if (!Files || !Filter) { return; }
+		Files->ClearChildren();
+		const FString Query = Filter->GetText().ToString().TrimStartAndEnd();
+		int32 Matches = 0;
+		if (bFiles || !Document->Valid())
+		{
+			for (const FString& File : Document->Files())
+			{
+				if (!Query.IsEmpty() && !File.Contains(Query)) { continue; }
+				const bool bCurrent = Document->Current() == File;
+				auto Color = File.EndsWith(TEXT(".dsk")) ? Studio::Blue : File.EndsWith(TEXT(".dtr")) ? Studio::Amber : Studio::Lilac;
+				Files->AddSlot().Padding(0, 1)
+				[
+					Studio::Surface(bCurrent ? Studio::Focus : Studio::Panel,
+						Studio::Click(SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)[Studio::Icon("Icons.C++", Color, 14)]
+						+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(File, bCurrent ? Studio::Mint : Studio::Ink)]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[SNew(STextBlock).ColorAndOpacity(Studio::Amber).Text_Lambda([this, File] { return Document->Dirty(File) ? INVTEXT("*") : FText::GetEmpty(); })],
+						[this, File] { Reveal(File); }, File, FMargin(7, 6)), 0, true)
+				];
+				++Matches;
+			}
+		}
+		else
+		{
+			const auto& Set = Document->Set();
+			TArray<FName> Slots;
+			Set.Slots.GetKeys(Slots);
+			Slots.Sort(FNameLexicalLess());
+			for (FName Key : Slots)
+			{
+				const auto& Def = Set.Slots[Key];
+				const FString Title = Def.DisplayName.IsEmpty() ? Def.SkillId.ToString() : Def.DisplayName.ToString();
+				const FString Prefix = Key.ToString() + TEXT(".");
+				const bool bMatch = Query.IsEmpty() || Title.Contains(Query) || Key.ToString().Contains(Query) || Def.SkillId.ToString().Contains(Query);
+				TArray<const FDreamSkillAction*> Found;
+				for (const auto& Action : Def.Actions)
+				{
+					if (bMatch || (Prefix + Action.Id.ToString()).Contains(Query)) { Found.Add(&Action); }
+				}
+				if (Found.IsEmpty()) { continue; }
+				const bool bExpanded = Expanded.Contains(Key) || !Query.IsEmpty();
+				const bool bActive = Selected.ToString().StartsWith(Prefix);
+				Files->AddSlot().Padding(0, 2)
+				[
+					Studio::Click(SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
+						[Studio::Icon(bExpanded ? "Icons.ChevronDown" : "Icons.ChevronRight", bActive ? Studio::Mint : Studio::Dim, 12)]
+						+ SHorizontalBox::Slot().FillWidth(1)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()[Studio::Label(Title, bActive ? Studio::Mint : Studio::Ink, 10, true)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Studio::Label(Key.ToString(), Studio::Dim, 9)]
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(FString::FromInt(Found.Num()), Studio::Dim, 9)],
+						[this, Key] { if (!Expanded.Remove(Key)) { Expanded.Add(Key); } BuildLibrary(); }, Def.SkillId.ToString(), FMargin(7, 5))
+				];
+				++Matches;
+				if (!bExpanded) { continue; }
+				for (const auto* Action : Found)
+				{
+					const FName State(*(Prefix + Action->Id.ToString()));
+					const bool bHere = Selected == State;
+					const FString Length = FString::Printf(TEXT("%d ms"), Action->DurationMs);
+					Files->AddSlot().Padding(8, 1, 0, 1)
+					[
+						Studio::Surface(bHere ? Studio::Focus : Studio::Panel, Studio::Click(SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+							[Studio::Icon("Icons.Play", bHere ? Studio::Mint : Studio::Dim, 11)]
+							+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Action->Id.ToString(), bHere ? Studio::Mint : Studio::Ink)]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(Length, Studio::Dim, 9)],
+							[this, State] { Visit(State); }, State.ToString(), FMargin(12, 5, 6, 5)), 0, true)
+					];
+				}
+			}
+		}
+		if (!Matches) { Files->AddSlot().Padding(10, 12)[Studio::Label(TEXT("没有匹配的结果"), Studio::Dim)]; }
+	}
+}

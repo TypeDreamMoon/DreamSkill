@@ -119,7 +119,7 @@ namespace UE::DreamSkill::Editor
 		{
 			auto Graph = SNew(SDskBranches, Selected, Edges, Via);
 			Graph->OnState = [this](FName State) { Select(State, 0); };
-			Graph->OnSource = [this](FString File, int32 Line) { Show(File, Line); };
+			Graph->OnSource = [this](FString File, int32 Line) { Reveal(File, Line); };
 			Routes->AddSlot().AutoSize()[Graph];
 		};
 		TArray<FDreamSkillRoute> Outgoing;

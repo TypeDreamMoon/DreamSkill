@@ -106,6 +106,11 @@ namespace UE::DreamSkill::Editor
 	{
 		ClearTrace();
 		const auto& Set = Document->Set();
+		if (Set.SetId == TEXT("Training") && Set.Inputs.Contains(TEXT("IA_Step")))
+		{
+			Script->SetText(INVTEXT("0 IA_Step\n120 IA_Step\n200\n550"));
+			return;
+		}
 		if (Set.Inputs.Contains(TEXT("IA_Light")) && Set.Inputs.Contains(TEXT("IA_Heavy")))
 		{
 			Script->SetText(INVTEXT("0 IA_Light Stamina=20 Mana=100 Energy=100 Ammo=2\n300 IA_Heavy\n420 Before.Stamina=0\n450 Stamina=20"));

@@ -1,18 +1,17 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskWorkspace.h"
-#include "DskLivePreview.h"
+#include "DskSlate.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
 #include "SDskTimeline.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDesktopPlatform.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -23,124 +22,72 @@ namespace UE::DreamSkill::Editor
 {
 	TSharedRef<SWidget> SDskWorkspace::Button(FString Label, TFunction<void()> Action)
 	{
-		return SNew(SButton).Text(FText::FromString(Label)).OnClicked_Lambda([Action] { Action(); return FReply::Handled(); });
+		return Studio::Click(Studio::Label(Label), MoveTemp(Action), Label, FMargin(9, 4));
 	}
 
 	void SDskWorkspace::Construct(const FArguments&)
 	{
-		Status = TEXT("Open a .dsks file to load its skills, libraries, routes and performances.");
+		Status = TEXT("打开 .dsks 技能集，或从两段连招示例开始");
+		auto Main = SNew(SSplitter).PhysicalSplitterHandleSize(4).HitDetectionSplitterHandleSize(7)
+			+ SSplitter::Slot().Value(0.18f).MinSize(166)[Browser()]
+			+ SSplitter::Slot().Value(0.82f).MinSize(560)
+			[
+				SNew(SSplitter).Orientation(Orient_Vertical).PhysicalSplitterHandleSize(4).HitDetectionSplitterHandleSize(7)
+				+ SSplitter::Slot().Value(0.58f).MinSize(190)
+				[
+					SNew(SSplitter).PhysicalSplitterHandleSize(4).HitDetectionSplitterHandleSize(7)
+					+ SSplitter::Slot().Value(0.66f).MinSize(280)[Center()]
+					+ SSplitter::Slot().Value(0.34f).MinSize(272)[RightPane()]
+				]
+				+ SSplitter::Slot().Value(0.42f).MinSize(130)
+				[
+					Studio::Surface(Studio::Panel, SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Transport()]
+					+ SVerticalBox::Slot().FillHeight(1)
+					[
+						SNew(SScrollBox) + SScrollBox::Slot()
+						[
+							SAssignNew(Horizontal, SScrollBox).Orientation(Orient_Horizontal)
+							+ SScrollBox::Slot().FillSize(1).MinSize(TAttribute<float>::CreateLambda([this]
+							{ return Timeline ? Timeline->MinimumWidth() : 480.f; }))[SAssignNew(Timeline, SDskTimeline)]
+						]
+					])
+				]
+			];
 		ChildSlot
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(5)
+			Studio::Surface(Studio::Base, SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[HeaderBar()]
+			+ SVerticalBox::Slot().FillHeight(1).Padding(0, 4)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Open set..."), [this] { Browse(); })]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save file"), [this] { Save(); })]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Undo"), [this] { if (Document->Undo()) { Refresh(); } })]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Redo"), [this] { if (Document->Undo(true)) { Refresh(); } })]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Validate set"), [this]
-				{
-					Document->Validate();
-					Refresh();
-					if (Document->Diagnostics().Num())
-					{
-						const auto& Issue = Document->Diagnostics()[0];
-						Show(Issue.File, Issue.Diagnostic.Span.Line, Issue.Diagnostic.Span.Column);
-					}
-				})]
-				+ SHorizontalBox::Slot().AutoWidth()
-				[
-					SNew(SButton).Text(INVTEXT("Apply to PIE"))
-					.ToolTipText(INVTEXT("Apply the validated draft to the selected skill component in PIE without saving."))
-					.IsEnabled_Lambda([this] { return Document->Valid(); })
-					.OnClicked_Lambda([this]
-					{
-						if (Document->Valid()) { ApplyToPIE(Document->Set(), Status); }
-						return FReply::Handled();
-					})
-				]
-				+ SHorizontalBox::Slot().FillWidth(1).Padding(12, 0).VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text_Lambda([this]
-					{
-						return FText::FromString(Document->Current() + (Document->Dirty(Document->Current()) ? TEXT(" *") : TEXT("")));
-					}).ToolTipText_Lambda([this] { return FText::FromString(Document->Root()); })
-				]
-			]
-			+ SVerticalBox::Slot().FillHeight(1)
-			[
-				SNew(SSplitter).Orientation(Orient_Vertical)
-				+ SSplitter::Slot().Value(0.54f)
-				[
-					SNew(SSplitter)
-					+ SSplitter::Slot().Value(0.135f)[SAssignNew(Files, SScrollBox)]
-					+ SSplitter::Slot().Value(0.545f)
-					[
-						SAssignNew(Source, SMultiLineEditableTextBox)
-						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
-						.AutoWrapText(true)
-						.IsReadOnly_Lambda([this] { return Document->Current().IsEmpty(); })
-						.OnTextChanged_Lambda([this](const FText& Text)
-						{
-							if (bUpdating) { return; }
-							Document->Edit(Text.ToString(), true);
-							Refresh(true);
-						})
-						.OnCursorMoved_Lambda([this](const FTextLocation& At) { if (!bUpdating) { FollowLine(At.GetLineIndex() + 1); } })
-					]
-					+ SSplitter::Slot().Value(0.32f)[SAssignNew(Preview, SDskPreview)]
-				]
-				+ SSplitter::Slot().Value(0.46f)
-				[
-					SNew(SSplitter)
-					+ SSplitter::Slot().Value(0.42f)
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()[Transport()]
-						+ SVerticalBox::Slot().FillHeight(1)
-						[
-							SNew(SScrollBox) + SScrollBox::Slot()
-							[
-								SNew(SScrollBox).Orientation(Orient_Horizontal)
-								+ SScrollBox::Slot().FillSize(1).MinSize(TAttribute<float>::CreateLambda([this]
-							{ return Timeline ? Timeline->MinimumWidth() : 480.f; }))[SAssignNew(Timeline, SDskTimeline)]
-							]
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(3)
-						[
-							SNew(STextBlock).AutoWrapText(true).Text_Lambda([this] { return FText::FromString(Inspector); })
-						]
-					]
-					+ SSplitter::Slot().Value(0.29f)
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().Padding(2)
-						[
-							SNew(STextBlock).Text(INVTEXT("Routes   /   Teal: current   Gold: attempted"))
-						]
-						+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(Routes, SScrollBox)]
-					]
-					+ SSplitter::Slot().Value(0.29f)[SAssignNew(Replay, SDskReplay, Document)]
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(4)
-			[
-				SNew(STextBlock).AutoWrapText(true).Text_Lambda([this] { return FText::FromString(Status); })
+				SNew(SWidgetSwitcher).WidgetIndex_Lambda([this] { return Document->Root().IsEmpty() ? 0 : 1; })
+				+ SWidgetSwitcher::Slot()[Welcome()]
+				+ SWidgetSwitcher::Slot()[Main]
 			]
 			+ SVerticalBox::Slot().MaxHeight(78.f).AutoHeight()[SAssignNew(Problems, SScrollBox)]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Studio::Surface(Studio::Bar, SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Studio::Icon("Icons.Info", Studio::Dim, 13)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(Studio::Dim).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					.Text_Lambda([this] { return FText::FromString(Status); }).ToolTipText_Lambda([this] { return FText::FromString(Status); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(Studio::Mint)
+					.Text_Lambda([this] { return FText::FromString(Document->Current() + (Document->Dirty(Document->Current()) ? TEXT("  *") : TEXT(""))); })
+					.ToolTipText_Lambda([this] { return FText::FromString(Document->Root()); })
+				], FMargin(12, 4))
+			])
 		];
 		Timeline->OnSeek = [this](int32 Time) { bPlaying = false; Seek(Time); };
 		Timeline->OnPick = [this](FGuid Id) { Pick(Id); };
-		Timeline->OnCommit = [this](FGuid Id, int32 Start, int32 End)
-		{
-			FString Error;
-			if (!Document->MoveClip(Id, Start, End, Error)) { Status = Error; return; }
-			Refresh();
-			Pick(Id);
-		};
+		Timeline->OnCommit = [this](FGuid Id, int32 Start, int32 End) { EditTiming(Id, Start, End); };
 		Replay->OnFrame = [this](const FDreamSkillSimFrame& Row)
 		{
+			Side = ESide::Replay;
 			Select(Row.State, Row.LocalMs, Row.RouteId);
 			if (!Row.SourceFile.IsEmpty()) { Show(Row.SourceFile, Row.SourceLine); }
 		};
@@ -159,7 +106,7 @@ namespace UE::DreamSkill::Editor
 		TArray<FString> Paths;
 		const FString Folder = Document->Root().IsEmpty() ? FPaths::ProjectDir() : Document->Root();
 		const void* Parent = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared());
-		if (Desktop->OpenFileDialog(Parent, TEXT("Open DreamSkill set"), Folder, {}, TEXT("Skill set (*.dsks)|*.dsks"), 0, Paths)
+		if (Desktop->OpenFileDialog(Parent, TEXT("打开 DreamSkill 技能集"), Folder, {}, TEXT("Skill set (*.dsks)|*.dsks"), 0, Paths)
 			&& Paths.Num() && ConfirmDiscard()) { Open(Paths[0]); }
 	}
 
@@ -168,6 +115,14 @@ namespace UE::DreamSkill::Editor
 		if (!Document->Open(Path, Status)) { return false; }
 		Preview->ClearBindings();
 		Selected = NAME_None;
+		PositionMs = 0;
+		Expanded.Reset();
+		bFiles = !Document->Valid();
+		ViewMode = bFiles ? EView::Source : EView::Preview;
+		Side = ESide::Details;
+		Filter->SetText(FText::GetEmpty());
+		Timeline->Zoom(0);
+		Horizontal->ScrollToStart();
 		Refresh();
 		Replay->LoadExample();
 		return true;
@@ -184,10 +139,11 @@ namespace UE::DreamSkill::Editor
 	FReply SDskWorkspace::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
 	{
 		if (!Event.IsControlDown()) { return FReply::Unhandled(); }
+		if (Event.GetKey() == EKeys::Enter) { CheckSet(); return FReply::Handled(); }
 		const auto Key = Event.GetKey();
 		if (Key == EKeys::S) { Save(); }
 		else if (Key == EKeys::O) { Browse(); }
-		else if ((Key == EKeys::Z || Key == EKeys::Y) && Source->HasFocusedDescendants())
+		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !Details->HasFocusedDescendants())
 		{
 			if (Document->Undo(Key == EKeys::Y || Event.IsShiftDown())) { Refresh(); }
 		}
@@ -198,37 +154,31 @@ namespace UE::DreamSkill::Editor
 	void SDskWorkspace::Refresh(bool bTyping)
 	{
 		Replay->ClearTrace();
-		Files->ClearChildren();
+		ActionCount = Document->States().Num();
 		Problems->ClearChildren();
-		for (const FString& File : Document->Files())
-		{
-			Files->AddSlot()
-			[
-				SNew(SButton)
-				.Text_Lambda([this, File] { return FText::FromString(File + (Document->Dirty(File) ? TEXT(" *") : TEXT(""))); })
-				.ButtonColorAndOpacity_Lambda([this, File] { return File == Document->Current() ? FLinearColor(0.12f, 0.52f, 0.67f) : FLinearColor::White; })
-				.OnClicked_Lambda([this, File] { Show(File); return FReply::Handled(); })
-			];
-		}
 		if (!bTyping) { Show(Document->Current()); }
 		for (const auto& Issue : Document->Diagnostics())
 		{
 			const auto& D = Issue.Diagnostic;
 			Problems->AddSlot()[Button(FString::Printf(TEXT("%s(%d,%d)   %s   %s"), *Issue.File, D.Span.Line, D.Span.Column,
-				*D.Code, *D.Message), [this, Issue] { Show(Issue.File, Issue.Diagnostic.Span.Line, Issue.Diagnostic.Span.Column); })];
+				*D.Code, *D.Message), [this, Issue] { Reveal(Issue.File, Issue.Diagnostic.Span.Line, Issue.Diagnostic.Span.Column); })];
 		}
 		if (Document->Valid())
 		{
 			const auto& Set = Document->Set();
-			Status = FString::Printf(TEXT("%s   %d sources   %d routes   %d deferred bindings   /   Draft validated"),
+			Status = FString::Printf(TEXT("%s    /    %d 个文件    ·    %d 条路由    ·    %d 个资源待绑定"),
 				*Set.SetId.ToString(), Set.Dependencies.Num(), Set.Routes.Num(), Set.DeferredBindings.Num());
-			if (Selected.IsNone())
+			if (Selected.IsNone() || (!Document->FindAction(Selected) && !Set.Routes.ContainsByPredicate([this](const auto& R) { return R.From == Selected; })))
 			{
 				const auto States = Document->States();
-				if (States.Num()) { Selected = States[0]; }
+				Selected = States.Num() ? States[0] : NAME_None;
+				for (const auto& Route : Set.Routes)
+				{
+					if (Route.From == TEXT("Idle") && Document->FindAction(Route.Edge.Target)) { Selected = Route.Edge.Target; break; }
+				}
 			}
 		}
-		else { Status = TEXT("Preview suspended. Select a diagnostic to inspect the source."); }
+		else { Status = TEXT("校验未通过，预览已暂停。点击诊断信息可定位源码。"); }
 		Select(Selected, PositionMs);
 	}
 
@@ -238,12 +188,14 @@ namespace UE::DreamSkill::Editor
 		TGuardValue<bool> Guard(bUpdating, true);
 		Source->SetText(FText::FromString(Document->Text()));
 		const FTextLocation At(FMath::Max(Line - 1, 0), FMath::Max(Column - 1, 0));
+		Caret = Line;
 		Source->GoTo(At);
 		Source->ScrollTo(At);
 	}
 
 	void SDskWorkspace::FollowLine(int32 Line)
 	{
+		Caret = Line;
 		if (!Document->Valid()) { return; }
 		const auto& Set = Document->Set();
 		for (const auto& Pair : Set.Slots)
@@ -258,7 +210,9 @@ namespace UE::DreamSkill::Editor
 						const FName State(*(Pair.Key.ToString() + TEXT(".") + Action.Id.ToString()));
 						Select(State, Item.StartMs);
 						Clip = Item.StableId;
-						Inspector = Item.Arguments;
+						Timeline->FocusClip(Clip);
+						Side = ESide::Details;
+						BuildDetails();
 						return;
 					}
 				}
