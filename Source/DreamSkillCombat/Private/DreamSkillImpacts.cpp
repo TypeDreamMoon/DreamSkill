@@ -3,6 +3,7 @@
 #include "DreamSkillCombatComponent.h"
 #include "DreamSkillCombatState.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillPresentationDriver.h"
 #include "DreamSkillRouter.h"
 #include "Engine/World.h"
 
@@ -52,6 +53,7 @@ EDreamSkillDefense UDreamSkillCombatComponent::Defend(FName DamageType)
 		[&](FName Name, const TArray<FString>& Calls)
 		{
 			if (Routes.IsValid()) { Routes->Grant(Run->Handle, Name); }
+			if (Host.IsValid()) { Host->NotifyPresentation({Run->Handle, FGuid::NewGuid(), {}, Calls}); }
 			OnHandler.Broadcast(Name, GetOwner(), Calls);
 		});
 }
@@ -142,6 +144,7 @@ bool UDreamSkillCombatComponent::DispatchHit(FRun& Run, int32 SampleIndex)
 				if (Seen.Contains(Scope)) { continue; }
 				Seen.Add(Scope);
 			}
+			if (Host.IsValid()) { Host->NotifyPresentation({Run.Handle, FGuid::NewGuid(), Impact.Point, Handler.Calls}); }
 			OnHandler.Broadcast(Hit.Id, Impact.Target.Get(), Handler.Calls);
 		}
 	}

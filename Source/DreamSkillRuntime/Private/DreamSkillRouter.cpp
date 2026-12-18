@@ -143,6 +143,7 @@ FDreamSkillReply UDreamSkillRouter::Apply(FName Target, const FDreamSkillContext
 	using E = EDreamSkillResult;
 	if (Target == TEXT("End") || Target == TEXT("Idle") || Target == TEXT("Dead") || Target == TEXT("Hit") || Target == TEXT("Recover"))
 	{
+		if (Target == TEXT("Dead")) { Skills->InterruptPresentation(); }
 		const bool bInterrupted = Target == TEXT("Dead") || Target == TEXT("Hit") || Target == TEXT("Recover");
 		if (Skills->IsActiveSkill())
 		{

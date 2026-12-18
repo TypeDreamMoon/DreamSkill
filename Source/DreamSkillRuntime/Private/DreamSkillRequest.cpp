@@ -3,6 +3,7 @@
 #include "DreamSkillComponent.h"
 #include "DreamSkillAnimationDriver.h"
 #include "DreamSkillCombatDriver.h"
+#include "DreamSkillPresentationDriver.h"
 
 FDreamSkillReply UDreamSkillComponent::Reject(FName Reason) const
 {
@@ -156,6 +157,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 	}
 	else
 	{
+		if (!bPassive && Active && IsValid(Presentation)) { Presentation->EndAction(Attempt.Previous, false); }
 		if (!bPassive && Active && IsValid(CombatDriver))
 		{
 			CombatDriver->EndAction(Attempt.Previous, !Data.bInternal);
@@ -191,6 +193,10 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		{
 			bPlayingAnimation = AnimationDriver->Play(Data, *Attempt.Animation, *Backend);
 			if (!bPlayingAnimation) { Reply = {E::Faulted, TEXT("AnimationStartFailed")}; }
+		}
+		if (Reply.Committed() && bRunning && IsValid(Presentation) && !DeferredEnd.IsSet() && !bResetRequested)
+		{
+			Presentation->BeginAction(Data);
 		}
 		if (Reply.Committed() && bRunning && CombatDriver &&
 			(!IsValid(CombatDriver) || !CombatDriver->BeginAction(Data, Attempt.Combat)))

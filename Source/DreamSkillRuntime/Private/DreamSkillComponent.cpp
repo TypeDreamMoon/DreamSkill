@@ -3,6 +3,7 @@
 #include "DreamSkillComponent.h"
 #include "DreamSkillAnimationDriver.h"
 #include "DreamSkillCombatDriver.h"
+#include "DreamSkillPresentationDriver.h"
 #include "GameFramework/Actor.h"
 
 UDreamSkillComponent::UDreamSkillComponent()
@@ -83,6 +84,26 @@ bool UDreamSkillComponent::BindCombat(UDreamSkillCombatDriver* Driver)
 	return true;
 }
 
+bool UDreamSkillComponent::BindPresentation(UDreamSkillPresentationDriver* Driver, const UDreamSkillSet& Set)
+{
+	if (bBusy || Active || HasPending() || !Backend || Set.Fingerprint != EquippedFingerprint ||
+		(Driver && (!IsValid(Driver) || Driver->GetOwner() != GetOwner()))) { return false; }
+	FScope Guard(*this);
+	if (IsValid(Presentation)) { Presentation->Detach(); }
+	Presentation = Driver;
+	return true;
+}
+
+void UDreamSkillComponent::NotifyPresentation(const FDreamSkillNotice& Notice)
+{
+	if (IsValid(Presentation) && Active && Active->IsCurrent(Notice.Handle)) { Presentation->Notify(Notice); }
+}
+
+void UDreamSkillComponent::InterruptPresentation()
+{
+	if (IsValid(Presentation)) { Presentation->Interrupt(); }
+}
+
 void UDreamSkillComponent::ResetHost()
 {
 	if (Backend)
@@ -99,6 +120,8 @@ void UDreamSkillComponent::ResetHost()
 		AnimationDriver->BoundHost.Reset();
 		AnimationDriver = nullptr;
 	}
+	if (IsValid(Presentation)) { Presentation->Detach(); }
+	Presentation = nullptr;
 	CombatDriver = nullptr;
 	Eligibility = {};
 	Equipped.Reset();
@@ -132,6 +155,11 @@ void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
 {
 	if (!Active) { return; }
 	const auto Handle = Current();
+	if (IsValid(Presentation))
+	{
+		const auto* Action = Active->GetDefinition()->FindAction(Handle.ActionId);
+		Presentation->EndAction(Handle, !bCancelled && Active->GetLocalTimeMs() == Action->DurationMs);
+	}
 	if (IsValid(CombatDriver)) { CombatDriver->EndAction(Handle, bCancelled); }
 	ElapsedBeforeAction = 0;
 	if (bPlayingAnimation)
@@ -209,12 +237,19 @@ bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, in
 bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs)
 {
 	if (bBusy || !Active || !Active->IsCurrent(Expected)) { return false; }
-	if (!CombatDriver) { return true; }
+	if (!CombatDriver && !IsValid(Presentation)) { return true; }
 	FScope Guard(*this);
-	if (!IsValid(CombatDriver) || !CombatDriver->Advance(Expected, Active->GetLocalTimeMs(), ExclusiveCutoffMs))
+	const int32 Local = Active->GetLocalTimeMs();
+	if (CombatDriver && (!IsValid(CombatDriver) || !CombatDriver->Advance(Expected, Local, ExclusiveCutoffMs)))
 	{
 		Close(true, true);
 		return false;
+	}
+	if (IsValid(Presentation) && !DeferredEnd.IsSet() && !bResetRequested)
+	{
+		// An interruption at t excludes t, even when the next sample is later.
+		const int32 VisibleMs = ExclusiveCutoffMs > Local ? Local : FMath::CeilToInt(ExclusiveCutoffMs) - 1;
+		if (VisibleMs >= 0) { Presentation->Sample(Expected, VisibleMs); }
 	}
 	return true;
 }

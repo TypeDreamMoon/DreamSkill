@@ -11,6 +11,8 @@
 class UDreamSkillCombatDriver;
 struct FDreamSkillPreparedCombat;
 class UDreamSkillAnimationDriver;
+class UDreamSkillPresentationDriver;
+struct FDreamSkillNotice;
 struct FDreamSkillPreparedAnimation;
 
 struct DREAMSKILLRUNTIME_API FDreamSkillSnapshot
@@ -34,6 +36,9 @@ public:
 	UDreamSkillComponent();
 	bool Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error);
 	void Unequip();
+	bool BindPresentation(UDreamSkillPresentationDriver* Driver, const UDreamSkillSet& Set);
+	void NotifyPresentation(const FDreamSkillNotice& Notice);
+	void InterruptPresentation();
 	/** Optional, idle-only. The component must belong to the same authoritative actor. */
 	bool BindCombat(UDreamSkillCombatDriver* Driver);
 	UDreamSkillCombatDriver* Combat() const { return CombatDriver; }
@@ -103,6 +108,8 @@ private:
 	bool bPlayingAnimation = false;
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamSkillCombatDriver> CombatDriver;
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillPresentationDriver> Presentation;
 	int64 ElapsedBeforeAction = 0;
 	bool AdvanceClock(const FDreamSkillActionHandle& Expected, int32 LocalMs);
 	bool DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs);
