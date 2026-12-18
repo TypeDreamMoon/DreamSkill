@@ -28,6 +28,7 @@ namespace UE::DreamSkill::Editor
 	{
 	public:
 		void Configure(const FWorkspace& Document, FName State);
+		TArray<FName> ShotNames() const;
 		bool HasCamera() const { return bHasCamera; }
 		const TArray<FDskCameraMarker>& Markers() const { return Events; }
 		bool Sample(const USkinnedMeshComponent* Body, int32 AtMs, const FMinimalViewInfo& Base, FMinimalViewInfo& Out) const;

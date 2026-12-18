@@ -66,6 +66,13 @@ namespace UE::DreamSkill::Editor::Insertion
 			for (int32 N = 2; Action.FindWindow(FName(*Resource)); ++N) { Resource = Base + FString::FromInt(N); }
 		}
 		if (Kind == EInsertClip::Hit && Resource.IsEmpty() && !Skill.Hits.IsEmpty()) { Resource = Skill.Hits[0].Id.ToString(); }
+		if (Kind == EInsertClip::Push)
+		{
+			Track = TEXT("camera");
+			const int32 Duration = FMath::Min(250, Action.DurationMs - StartMs);
+			Line = FString::Printf(TEXT("%dms push 30cm over %ss"), StartMs, *FString::SanitizeFloat(Duration * 0.001));
+			return true;
+		}
 		const bool bAnimSet = Kind == EInsertClip::Animation && Resource.StartsWith(TEXT("AnimSet."), ESearchCase::CaseSensitive);
 		if (Resource.Len() >= NAME_SIZE || !Symbol(bAnimSet ? Resource.Mid(8) : Resource))
 		{
@@ -76,6 +83,10 @@ namespace UE::DreamSkill::Editor::Insertion
 		FString Statement;
 		switch (Kind)
 		{
+		case EInsertClip::Cut:
+			Track = TEXT("camera");
+			Statement = TEXT("cut -> ") + Resource + TEXT(" hard");
+			break;
 		case EInsertClip::Animation:
 			Track = TEXT("anim");
 			if (!Animation(Set, Action, StartMs, Resource, Channel, Statement, Error)) { return false; }

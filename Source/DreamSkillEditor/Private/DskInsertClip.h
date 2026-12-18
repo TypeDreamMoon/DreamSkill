@@ -8,7 +8,7 @@ namespace UE::DreamSkill::Editor
 {
 	class FWorkspace;
 
-	enum class EInsertClip : uint8 { Animation, Niagara, Sound, Combo, Cancel, Hit };
+	enum class EInsertClip : uint8 { Animation, Niagara, Sound, Combo, Cancel, Hit, Cut, Push };
 
 	/** Insert into a local Slot.Action and select its .dsk. Resource is a symbol (also AnimSet.X
 	 * for animation). Leave it empty for a unique window name or the first declared Hit.

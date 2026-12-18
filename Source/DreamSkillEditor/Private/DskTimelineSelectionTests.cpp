@@ -2,6 +2,8 @@
 
 #include "SDskTimeline.h"
 #include "SDskWorkspace.h"
+#include "SDskPreview.h"
+#include "DskInsertClip.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
 
@@ -69,6 +71,24 @@ namespace UE::DreamSkill::Editor::Tests
 		Lane.bMagnet = false;
 		TestEqual(TEXT("Disable magnets"), Lane.Snapped(Geo, 145, false), 145);
 		Lane.CancelGesture();
+		TestTrue(TEXT("External shots and restore"), Lane.Cameras.Num() == 4 && Lane.EndTime() == 1150 && Lane.Duration == 900);
+		if (Lane.Cameras.Num() >= 2)
+		{
+			const FVector2f CutPoint(Lane.X(Geo, 330), Lane.Ruler + 8);
+			Lane.OnMouseButtonDown(Geo, FPointerEvent(0, CutPoint, CutPoint, Buttons, EKeys::LeftMouseButton, 0, FModifierKeysState()));
+			TestTrue(TEXT("Shot click seeks and resolves its file"), Panel->PositionMs == 320 && Doc.Current() == TEXT("StrikeCamera.dstage"));
+		}
+		Panel->AddClip(720, EInsertClip::Cut, TEXT("Windup"));
+		if (!TestTrue(TEXT("Create a local cut without rewriting the stage"), Doc.Dirty(TEXT("CrossStrike.dsk"))
+			&& !Doc.Dirty(TEXT("StrikeCamera.dstage")) && Doc.Text().Contains(TEXT("720ms cut -> Windup hard"))))
+		{
+			AddError(Panel->Status);
+			return false;
+		}
+		Panel->AddClip(770, EInsertClip::Push, {});
+		TestTrue(TEXT("Bounded push"), Doc.Text().Contains(TEXT("770ms push 30cm over 0.13s")));
+		TestTrue(TEXT("Undo camera commands without editing authored stage"), Key(EKeys::Z) && Key(EKeys::Z)
+			&& Doc.Set().Fingerprint == Original && !Doc.Dirty());
 		Panel->ClosePanes();
 		return !HasAnyErrors();
 	}

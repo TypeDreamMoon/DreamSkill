@@ -40,7 +40,7 @@ namespace UE::DreamSkill::Editor
 		Menu.BeginSection(NAME_None, FText::FromString(FString::Printf(TEXT("添加轨道片段    /    %d ms"), Time)));
 		auto Add = [this, Time, &Menu](const TCHAR* Label, EInsertClip Kind, FString Resource = {})
 		{
-			const FName Glyph = Kind == EInsertClip::Animation ? "Animation" : Kind == EInsertClip::Niagara ? "Effects" :
+			const FName Glyph = Kind == EInsertClip::Cut || Kind == EInsertClip::Push ? "Preview" : Kind == EInsertClip::Animation ? "Animation" : Kind == EInsertClip::Niagara ? "Effects" :
 				Kind == EInsertClip::Sound ? "Sound" : Kind == EInsertClip::Combo ? "Combo" : Kind == EInsertClip::Cancel ? "Cancel" : "Hit";
 			Menu.AddMenuEntry(FText::FromString(Label), {}, Icons::Get(Glyph), FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this),
 				[this, Time, Kind, Resource]
@@ -70,6 +70,16 @@ namespace UE::DreamSkill::Editor
 		}
 		Add(TEXT("Niagara 特效…"), EInsertClip::Niagara);
 		Add(TEXT("声音…"), EInsertClip::Sound);
+		const auto Shots = Preview->Shots().ShotNames();
+		if (Shots.Num())
+		{
+			Menu.AddMenuSeparator();
+			for (FName Shot : Shots)
+			{
+				Add(*(TEXT("镜头切换    /    ") + Shot.ToString()), EInsertClip::Cut, Shot.ToString());
+			}
+			Add(TEXT("镜头推进    /    30 cm"), EInsertClip::Push);
+		}
 		Menu.AddMenuSeparator();
 		Add(TEXT("连招窗口"), EInsertClip::Combo);
 		Add(TEXT("取消窗口"), EInsertClip::Cancel);

@@ -116,6 +116,18 @@ namespace UE::DreamSkill::Editor
 #endif
 	}
 
+	TArray<FName> FDskCameraPreview::ShotNames() const
+	{
+		TArray<FName> Result;
+#if DSK_WITH_STAGE
+		if (Stage)
+		{
+			for (const auto& Shot : Stage->Shots) { Result.Add(Shot.Name); }
+		}
+#endif
+		return Result;
+	}
+
 	bool FDskCameraPreview::Sample(const USkinnedMeshComponent* Body, int32 AtMs,
 		const FMinimalViewInfo& Base, FMinimalViewInfo& Out) const
 	{
