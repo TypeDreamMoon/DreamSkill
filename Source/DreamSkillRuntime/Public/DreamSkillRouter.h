@@ -53,6 +53,8 @@ protected:
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 
 private:
+	friend class UDreamSkillNetComponent;
+	friend class UDreamSkillComponent;
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamSkillComponent> Skills;
 	UPROPERTY(Transient)

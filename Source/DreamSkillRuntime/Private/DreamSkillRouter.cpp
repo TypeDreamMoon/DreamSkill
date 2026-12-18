@@ -47,6 +47,7 @@ void UDreamSkillRouter::Shutdown()
 		Skills->OnDecision.Remove(Listener);
 		if (Skills->ClockOwner.Get() == this)
 		{
+			Skills->DropRevision();
 			Skills->ClockOwner.Reset();
 			if (Skills->HasPending() && !Skills->bBusy)
 			{

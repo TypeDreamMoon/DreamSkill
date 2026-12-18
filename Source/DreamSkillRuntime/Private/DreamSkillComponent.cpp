@@ -24,6 +24,7 @@ UDreamSkillComponent::FScope::~FScope()
 	}
 	if (Host.bResetRequested) { Host.ResetHost(); }
 	Host.bBusy = false;
+	if (!Host.ClockOwner.IsValid() && Host.HasQueuedRevision()) { Host.TryInstallRevision(); }
 	Host.SetComponentTickEnabled(!Host.ClockOwner.IsValid() && (Host.HasPending() || Host.IsActiveSkill()));
 }
 
@@ -61,6 +62,9 @@ bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapte
 	Equipped = MoveTemp(Loaded);
 	EquippedFingerprint = Set->Fingerprint;
 	EquippedFrameRate = Set->FrameRate;
+	SetVersion = Set->Version;
+	SetId = Set->SetId;
+	SetSource = Set->SourceFile;
 	return !bResetRequested;
 }
 
@@ -127,6 +131,10 @@ void UDreamSkillComponent::ResetHost()
 	Eligibility = {};
 	Equipped.Reset();
 	Controls = {};
+	DropRevision();
+	SetVersion = 0;
+	SetId = NAME_None;
+	SetSource.Reset();
 	EquippedFingerprint.Reset();
 	ClockOwner.Reset();
 	OwnerId.Invalidate();
@@ -198,6 +206,7 @@ bool UDreamSkillComponent::Recover()
 {
 	if (bBusy || !bRecovering || Active || HasPending()) { return false; }
 	bRecovering = false;
+	TryInstallRevision();
 	return true;
 }
 

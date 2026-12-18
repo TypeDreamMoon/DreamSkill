@@ -8,6 +8,8 @@
 #include "DreamSkillControls.h"
 #include "DreamSkillComponent.generated.h"
 
+class UStateTree;
+class UDreamSkillTreeBridge;
 class UDreamSkillCombatDriver;
 struct FDreamSkillPreparedCombat;
 class UDreamSkillAnimationDriver;
@@ -36,6 +38,11 @@ public:
 	UDreamSkillComponent();
 	bool Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error);
 	void Unequip();
+	/** Stage a complete compatible publication. Routed casts change versions only on returning to Idle. */
+	bool QueueRevision(const UDreamSkillSet& NewSet, UStateTree* Tree, FString& Error);
+	bool HasQueuedRevision() const { return NextSet != nullptr; }
+	int32 Revision() const { return SetVersion; }
+	FString Fingerprint() const { return EquippedFingerprint; }
 	bool BindPresentation(UDreamSkillPresentationDriver* Driver, const UDreamSkillSet& Set);
 	void NotifyPresentation(const FDreamSkillNotice& Notice);
 	void InterruptPresentation();
@@ -84,6 +91,17 @@ private:
 	TWeakObjectPtr<UActorComponent> ClockOwner;
 	FString EquippedFingerprint;
 	int32 EquippedFrameRate = 60;
+	int32 SetVersion = 0;
+	FName SetId;
+	FString SetSource;
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillSet> NextSet;
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillTreeBridge> NextBridge;
+	TMap<FName, TSharedPtr<FDreamSkillPublication>> NextDefinitions;
+	FDreamSkillControls NextControls;
+	void TryInstallRevision();
+	void DropRevision();
 	FDreamSkillControls Controls;
 	FDreamSkillReply RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context);
 

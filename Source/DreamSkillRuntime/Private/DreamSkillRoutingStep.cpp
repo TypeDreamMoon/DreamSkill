@@ -16,6 +16,7 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 	{
 		bInStep = false;
 		if (bDeferredShutdown) { Shutdown(); }
+		else if (Skills && Skills->HasQueuedRevision()) { Skills->TryInstallRevision(); }
 	};
 	const int64 Previous = NowMs;
 	NowMs = Now;
