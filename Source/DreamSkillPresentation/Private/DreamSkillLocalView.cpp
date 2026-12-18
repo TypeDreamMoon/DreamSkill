@@ -27,6 +27,7 @@ struct FDreamSkillLocalViewState
 	TWeakObjectPtr<ACameraActor> Shot;
 	TWeakObjectPtr<AHUD> Hidden;
 	FDelegateHandle ControllerChanged;
+	TFunction<void()> StopDirector;
 	int32 LastMs = INDEX_NONE;
 	bool bMove = false, bLook = false, bStopped = false;
 
@@ -72,6 +73,12 @@ struct FDreamSkillLocalViewState
 				if (!Back || Back->IsActorBeingDestroyed() || Back->GetWorld() != PC->GetWorld()) { Back = PC->GetPawn(); }
 				PC->SetViewTarget(Back ? Back : PC);
 			}
+		}
+		if (StopDirector)
+		{
+			auto Close = MoveTemp(StopDirector);
+			Close();
+			return;
 		}
 		if (!IsValid(Camera) || Camera->IsActorBeingDestroyed() || !Camera->GetWorld() || Camera->GetWorld()->bIsTearingDown) { return; }
 		// An external blend still needs its outgoing shot. Let it retire when that transition ends.
@@ -147,7 +154,7 @@ FDreamSkillLocalView::~FDreamSkillLocalView()
 }
 
 bool FDreamSkillLocalView::Begin(APlayerController* Viewer, const FDreamSkillActionHandle& Handle,
-	const FDreamSkillViewSpec& Spec, FString& Error)
+	const FDreamSkillViewSpec& Spec, FString& Error, TFunction<ACameraActor*()> StartDirector, TFunction<void()> StopDirector)
 {
 	Error.Reset();
 	UWorld* World = IsValid(Viewer) ? Viewer->GetWorld() : nullptr;
@@ -207,10 +214,12 @@ bool FDreamSkillLocalView::Begin(APlayerController* Viewer, const FDreamSkillAct
 	Params.Owner = Viewer;
 	Params.ObjectFlags = RF_Transient;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	auto* Shot = World->SpawnActor<ACameraActor>(Params);
+	auto* Shot = StartDirector ? StartDirector() : World->SpawnActor<ACameraActor>(Params);
+	if (Current->bStopped && StopDirector) { StopDirector(); return false; }
+	Current->StopDirector = MoveTemp(StopDirector);
 	if (!IsValid(Shot) || !Current->OwnsSlot())
 	{
-		if (IsValid(Shot)) { Shot->Destroy(); }
+		if (IsValid(Shot) && !Current->StopDirector) { Shot->Destroy(); }
 		return Interrupted();
 	}
 	Current->Shot = Shot;
@@ -226,7 +235,7 @@ bool FDreamSkillLocalView::Begin(APlayerController* Viewer, const FDreamSkillAct
 	if (!Current->OwnsSlot()) { return Interrupted(); }
 	if (Spec.bBlockLook) { Current->bLook = true; Viewer->SetIgnoreLookInput(true); }
 	if (!Current->OwnsSlot()) { return Interrupted(); }
-	Viewer->SetViewTarget(Shot);
+	if (Viewer->GetViewTarget() != Shot) { Viewer->SetViewTarget(Shot); }
 	if (!Current->Active()) { return Interrupted(); }
 	return true;
 }
@@ -272,6 +281,11 @@ bool FDreamSkillLocalView::Sample(const FDreamSkillActionHandle& Expected, int32
 		Lens->PostProcessSettings.AutoExposureBias = Camera.PostProcessSettings.AutoExposureBias + Frame.Exposure;
 	}
 	return true;
+}
+
+void FDreamSkillLocalView::ClearExposure(const FDreamSkillActionHandle& Expected)
+{
+	if (State && State->Handle == Expected) { State->Spec.Mode = EDreamSkillViewMode::World; }
 }
 
 void FDreamSkillLocalView::End(const FDreamSkillActionHandle& Expected)

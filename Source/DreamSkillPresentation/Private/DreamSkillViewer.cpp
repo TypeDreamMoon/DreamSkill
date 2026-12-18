@@ -1,6 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillViewer.h"
+#include "DreamSkillStageShot.h"
+#include "Camera/CameraActor.h"
 #include "DreamSkillLocalView.h"
 #include "DreamSkillCameraSampler.h"
 #include "DreamSkillBackend.h"
@@ -17,7 +19,7 @@ namespace UE::DreamSkill::Views
 {
 	static EDreamSkillViewMode Mode(const FDreamSkillViewSpec& Spec, EDreamSkillViewPolicy Policy)
 	{
-		if (Policy == EDreamSkillViewPolicy::Authored) { return Spec.Mode; }
+		if (Policy == EDreamSkillViewPolicy::Authored || Policy == EDreamSkillViewPolicy::Full || Policy == EDreamSkillViewPolicy::LowBudget) { return Spec.Mode; }
 		return Policy == EDreamSkillViewPolicy::Override ? EDreamSkillViewMode::Override : EDreamSkillViewMode::World;
 	}
 
@@ -30,7 +32,7 @@ namespace UE::DreamSkill::Views
 FDreamSkillViewSample FDreamSkillViewer::Evaluate(const FDreamSkillViewSpec& Spec, EDreamSkillViewPolicy Policy, int32 TimeMs)
 {
 	FDreamSkillViewSample Result;
-	if (!Spec.bEnabled || Policy >= EDreamSkillViewPolicy::Off || TimeMs < 0 ||
+	if (!Spec.bEnabled || (Policy == EDreamSkillViewPolicy::Off || Policy > EDreamSkillViewPolicy::LowBudget) || TimeMs < 0 ||
 		TimeMs >= UE::DreamSkill::Views::End(Spec, Policy)) { return Result; }
 	Result.bActive = true;
 	Result.Mode = UE::DreamSkill::Views::Mode(Spec, Policy);
@@ -47,15 +49,16 @@ FDreamSkillViewSample FDreamSkillViewer::Evaluate(const FDreamSkillViewSpec& Spe
 }
 
 bool FDreamSkillViewer::Begin(APlayerController* Viewer, EDreamSkillViewPolicy Policy, const FDreamSkillRequest& Request,
-	UDataAsset* StageAsset, AActor* Owner, const TMap<FName, AActor*>& Actors, FString& Error)
+	UDataAsset* StageAsset, AActor* Owner, const TMap<FName, AActor*>& Actors, FString& Error, bool bStageDirector)
 {
 	Error.Reset();
 	const auto* Action = Request.Action();
-	if (bStarting || IsPlaying() || !Action || !Action->View.bEnabled || Policy >= EDreamSkillViewPolicy::Off ||
+	if (bStarting || IsPlaying() || !Action || !Action->View.bEnabled || (Policy == EDreamSkillViewPolicy::Off || Policy > EDreamSkillViewPolicy::LowBudget) ||
 		!IsValid(Owner) || !IsValid(Viewer) || !Viewer->IsLocalController() || Viewer->GetWorld() != Owner->GetWorld() ||
 		(!Action->CameraRig.bEnabled && !IsValid(StageAsset)) || !Action->View.Validate(Action->DurationMs, Error)) { return false; }
 	TGuardValue<bool> Guard(bStarting, true);
 	View.Reset();
+	Director.Reset();
 	Roles.Reset();
 	LastMs = INDEX_NONE;
 	Rig = Action->CameraRig;
@@ -80,7 +83,18 @@ bool FDreamSkillViewer::Begin(APlayerController* Viewer, EDreamSkillViewPolicy P
 	}
 	const auto Candidate = MakeShared<FDreamSkillLocalView>();
 	View = Candidate;
-	if (!Candidate->Begin(Viewer, Handle, Settings, Error) || Candidate != View)
+	TFunction<ACameraActor*()> Start;
+	TFunction<void()> Finish;
+	if (bStageDirector && !Rig.bEnabled)
+	{
+		Director = MakeShared<FDreamSkillStageShot>();
+		Start = [Source = Director, Viewer, StageAsset, Channels = Roles]()
+		{
+			return Source->Start(Viewer, StageAsset, Channels, true) ? Source->Camera() : nullptr;
+		};
+		Finish = [Source = Director]() { Source->Stop(); };
+	}
+	if (!Candidate->Begin(Viewer, Handle, Settings, Error, MoveTemp(Start), MoveTemp(Finish)) || Candidate != View)
 	{
 		Stop(Handle);
 		return false;
@@ -172,7 +186,7 @@ bool FDreamSkillViewer::Advance(const FDreamSkillActionHandle& Expected, int32 L
 	if (LocalMs >= EndMs) { Stop(Expected); return true; }
 	FMinimalViewInfo Camera;
 	const auto Active = View;
-	if (CameraAt(LocalMs, Camera) && Active == View && Active->Sample(Expected, LocalMs, Camera)) { return true; }
+	if ((!Director || Director->Advance(LocalMs)) && CameraAt(LocalMs, Camera) && Active == View && Active->Sample(Expected, LocalMs, Camera)) { return true; }
 	Stop(Expected);
 	return false;
 }
@@ -189,4 +203,33 @@ void FDreamSkillViewer::Stop(const FDreamSkillActionHandle& Expected)
 bool FDreamSkillViewer::IsPlaying() const
 {
 	return View && View->IsActive();
+}
+
+bool FDreamSkillViewer::HasDirector() const
+{
+	return IsPlaying() && (Rig.bEnabled || (Director && Director->Valid()));
+}
+
+bool FDreamSkillViewer::CurrentPOV(FMinimalViewInfo& Out) const
+{
+	if (!IsPlaying()) { return false; }
+	auto* Camera = View->CameraActor();
+	if (!IsValid(Camera)) { return false; }
+	Camera->CalcCamera(0.f, Out);
+	return IsPlaying();
+}
+
+void FDreamSkillViewer::Fallback(const FDreamSkillActionHandle& Expected, bool bShort)
+{
+	if (Handle != Expected || !IsPlaying()) { return; }
+	if (bShort)
+	{
+		EndMs = Settings.EnterMs;
+		if (LastMs >= EndMs) { Stop(Expected); return; }
+	}
+	Settings.Mode = EDreamSkillViewMode::World;
+	const auto Active = View;
+	Active->ClearExposure(Expected);
+	FMinimalViewInfo Base;
+	if (LastMs >= 0 && CameraAt(LastMs, Base) && Active == View) { Active->Sample(Expected, LastMs, Base); }
 }

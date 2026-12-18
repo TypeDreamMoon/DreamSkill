@@ -8,6 +8,7 @@
 
 class AActor;
 class APlayerController;
+class ACameraActor;
 struct FDreamSkillActionHandle;
 struct FDreamSkillLocalViewState;
 struct FDreamSkillViewSpec;
@@ -22,9 +23,11 @@ public:
 	FDreamSkillLocalView& operator=(const FDreamSkillLocalView&) = delete;
 	~FDreamSkillLocalView();
 
-	bool Begin(APlayerController* Viewer, const FDreamSkillActionHandle& Handle, const FDreamSkillViewSpec& Spec, FString& Error);
+	bool Begin(APlayerController* Viewer, const FDreamSkillActionHandle& Handle, const FDreamSkillViewSpec& Spec, FString& Error,
+		TFunction<ACameraActor*()> StartDirector = {}, TFunction<void()> StopDirector = {});
 	/** Samples are absolute. A sample reaching RecoverMs succeeds and releases the view. */
 	bool Sample(const FDreamSkillActionHandle& Expected, int32 LocalMs, const FMinimalViewInfo& Camera);
+	void ClearExposure(const FDreamSkillActionHandle& Expected);
 	void End(const FDreamSkillActionHandle& Expected);
 	bool IsActive() const;
 	AActor* CameraActor() const;
