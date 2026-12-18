@@ -7,7 +7,7 @@
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FSkillPropertyRoundTrip; }
+	namespace Tests { class FSkillPropertyRoundTrip; class FStudioWorkflow; }
 	DECLARE_DELEGATE_ThreeParams(FDskPropertyReveal, FString, int32, int32);
 
 	/** Hosted by the details scroll box. */
@@ -25,6 +25,7 @@ namespace UE::DreamSkill::Editor
 
 	private:
 		friend class Tests::FSkillPropertyRoundTrip;
+		friend class Tests::FStudioWorkflow;
 		TSharedRef<SWidget> Actions();
 		TSharedRef<SWidget> Group(const FSkillPropertyGroup& Section);
 		TSharedRef<SWidget> Reveal(int32 Node);

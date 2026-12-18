@@ -4,6 +4,7 @@
 #include "DskSlate.h"
 #include "DskSourceText.h"
 #include "SDskTimeline.h"
+#include "SDskSkillProperties.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "SDskReplay.h"
@@ -190,6 +191,22 @@ SkillSet Rin {
 		Panel->Replay->RunExample();
 		TestTrue(TEXT("Input round links the replay and timeline"), Panel->Side == SDskWorkspace::ESide::Replay && Panel->PositionMs == 100);
 		Panel->Filter->SetText(FText::GetEmpty());
+		Panel->InspectSkill(true);
+		const auto Pending = Panel->Properties;
+		if (!TestTrue(TEXT("Build property sheet"), Pending && Pending->Sheet.Groups().Num() > 0 &&
+			Pending->Sheet.Groups()[0].Fields.Num() > 0)) { return false; }
+		Pending->EditValue(Pending->Sheet.Groups()[0].Fields[0], INVTEXT("新动作名"));
+		Panel->Select(TEXT("Idle"), 0);
+		TestTrue(TEXT("Navigation preserves the origin and pending fields"), Panel->PendingProperties()
+			&& Panel->Properties == Pending && Panel->PropertyState == TEXT("Sword.A1"));
+		Panel->SaveAll();
+		TestTrue(TEXT("Pending form cannot be silently saved"), !Panel->Document->Dirty() && Pending->HasPending());
+		Pending->Apply();
+		TestTrue(TEXT("Apply returns to the correct action and creates one draft"), Panel->Selected == TEXT("Sword.A1")
+			&& Panel->Document->Dirty(TEXT("Slash.dsk")) && Panel->Document->Text().Contains(TEXT("新动作名"))
+			&& !Panel->PendingProperties() && Panel->Properties != Pending);
+		TestTrue(TEXT("Property edit is undoable"), Panel->Document->Undo() && !Panel->Document->Dirty());
+		Panel->Refresh();
 		Panel->Reveal(TEXT("Slash.dsk"), 9);
 		Panel->Source->SetText(INVTEXT("Skill Slash {"));
 		TestTrue(TEXT("Invalid source suspends the timeline"), !Panel->Document->Valid() && Panel->PositionMs == 0);
