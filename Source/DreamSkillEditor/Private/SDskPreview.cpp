@@ -72,6 +72,7 @@ namespace UE::DreamSkill::Editor
 			Body->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 			Scene->AddComponent(Body, FTransform::Identity);
 			// Fill the unlit side of the pose without touching the level's lighting or exposure.
+			Scene->DirectionalLight->SetForwardShadingPriority(1);
 			auto* Fill = NewObject<UDirectionalLightComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			Fill->SetIntensity(1.05f);
 			Fill->SetCastShadows(false);
