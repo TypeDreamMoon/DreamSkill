@@ -183,6 +183,15 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 		}
 		ActionIds.Add(Action.Id);
 		if (!ValidRoles(Action.RoleDeclarations, Error)) { return false; }
+		if (Action.CameraRig.bEnabled)
+		{
+			if (!Action.View.bEnabled) { return Fail(Error, Path, TEXT("CameraRig requires a View.")); }
+			if (!Action.Stage.IsEmpty() || Action.Clips.ContainsByPredicate([](const FDreamSkillClip& Clip) { return Clip.Track == TEXT("camera"); }))
+			{
+				return Fail(Error, Path, TEXT("CameraRig cannot share a camera with Stage or a camera track."));
+			}
+			if (!Action.CameraRig.Validate(Action.View.RecoverMs, Error)) { Error = Path + TEXT(".") + Error; return false; }
+		}
 		if (Action.View.bEnabled)
 		{
 			if (Action.bInstant || Action.Pair.bEnabled) { return Fail(Error, Path, TEXT("View conflicts with Instant or Interaction.")); }
@@ -258,6 +267,14 @@ bool UDreamSkillSet::Validate(FString& Error) const
 		if (!Skill->Validate(Error)) { Error = Slot + TEXT(": ") + Error; return false; }
 		for (const FDreamSkillAction& Action : Skill->Actions)
 		{
+			if (Action.CameraRig.bEnabled)
+			{
+				const FString State = Pair.Key.ToString() + TEXT(".") + Action.Id.ToString();
+				if (State.Len() >= NAME_SIZE || Stages.Contains(FName(*State)))
+				{
+					return Fail(Error, State, TEXT("Invalid CameraRig path or conflicting stage asset."));
+				}
+			}
 			if (!CheckTransitions(*Skill, Action, Slot + TEXT(".") + Action.Id.ToString(), this, Error)) { return false; }
 		}
 	}
