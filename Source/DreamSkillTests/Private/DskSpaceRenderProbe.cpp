@@ -4,6 +4,10 @@
 
 #if DSK_WITH_REALM && DSK_WITH_STAGE
 #include "DskSpaceRenderProbeScene.h"
+#include "DskStarfallEffects.h"
+#include "NiagaraComponent.h"
+#include "Components/LightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "DskGasFixture.h"
 #include "DskStarfallTests.h"
 #include "DskPublish.h"
@@ -126,6 +130,9 @@ struct FDskRealmProbe : TSharedFromThis<FDskRealmProbe>
 	TWeakObjectPtr<APlayerController> Peer;
 	TWeakObjectPtr<AActor> PeerProxy;
 	TWeakObjectPtr<APawn> Pawn;
+	TWeakObjectPtr<UMaterialInterface> HeroMaterial;
+	bool bPerformance = false, bControl = false;
+	bool CheckEffects();
 	TWeakObjectPtr<UGameInstance> Instance;
 	TWeakObjectPtr<ACameraActor> Base;
 	TWeakObjectPtr<AActor> Arena, Proxy, OriginalCamera;
@@ -217,6 +224,16 @@ bool FDskRealmProbe::Start(UWorld& World)
 	}
 	Set.Reset(Published);
 	if (!Set || !Set->FindSkill(TEXT("Ultimate")) || !Set->Stages.Contains(TEXT("Ultimate.Cast"))) { return Fail(TEXT("Starfall stage not published.")); }
+	bPerformance = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPerformance"));
+	bControl = bPerformance && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillNoFilters"));
+	if (bControl)
+	{
+		auto& Actions = Set->Skills.FindChecked(TEXT("Ultimate"))->Definition.Actions;
+		for (auto& Action : Actions)
+		{
+			Action.Effects.RemoveAll([](const auto& E) { return E.Kind == EDreamSkillEffectKind::Screen; });
+		}
+	}
 	Arena = Scenery.Build(World, false);
 	const FVector Position = Ground + FVector(280, 525, 220);
 	Base = World.SpawnActor<ACameraActor>(Position, (Ground + FVector(0, 0, 99) - Position).Rotation());
@@ -309,6 +326,12 @@ bool FDskRealmProbe::Setup(UWorld& World)
 	Show->bAutoTail = false;
 	Show->RegisterComponent();
 	Show->Actors.Add(TEXT("Hero"), Hero.Get());
+	HeroMaterial = Scenery.Body->GetMaterial(0);
+	if (bPerformance && !UE::DreamSkill::Tests::Starfall::BindEffects(*Show.Get(), Error)) { return false; }
+	if (bFilm && bPerformance && !UE::DreamSkill::Tests::Starfall::WriteScore(*Show.Get(), *CastAction, Folder / TEXT("Starfall.wav")))
+	{
+		return Fail(TEXT("Could not render Starfall's action-clock score."));
+	}
 	using EPolicy = EDreamSkillViewPolicy;
 	const EPolicy Policy = Run == ERun::Off ? EPolicy::Off : Run == ERun::Short ? EPolicy::Short :
 		Run == ERun::Budget ? EPolicy::LowBudget : EPolicy::Full;
@@ -517,6 +540,20 @@ bool FDskRealmProbe::Step()
 	}
 	if (Run == ERun::Dual && Time == 1200)
 	{
+		if (bPerformance && FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")))
+		{
+			const auto Before = Show->EffectStatus(Peer.Get());
+			FDreamSkillMix Mute;
+			Mute.bMuted = true;
+			if (!Show->SetMix(Peer.Get(), Mute)) { return Fail(TEXT("Mix update failed")); }
+			const auto After = Show->EffectStatus(Peer.Get());
+			const auto First = Show->EffectStatus(Viewer.Get());
+			Log(FString::Printf(TEXT("MIX before=%d muted=%d other=%d kept_screen=%d"), Before.Voices, After.Voices, First.Voices, After.Screen));
+			if (Before.Voices != 2 || After.Voices || First.Voices != 2 || After.Screen != 1 || !After.bMuted)
+			{
+				return Fail(TEXT("Per-viewer mute crossed the player boundary"));
+			}
+		}
 		if (!Show->SkipViewer(Handle, Peer.Get()) || !Show->IsViewing(Viewer.Get()) || !Host->IsActiveSkill())
 		{
 			return Fail(TEXT("Second viewer could not skip independently."));
@@ -584,6 +621,52 @@ bool FDskRealmProbe::CompareCut()
 	return true;
 }
 
+bool FDskRealmProbe::CheckEffects()
+{
+	const auto S = Show->EffectStatus(Viewer.Get());
+	const bool bInside = ExpectedInside();
+	float Outline = 0, Dissolve = 0;
+	if (bInside && Proxy.IsValid())
+	{
+		const auto* Mesh = Cast<UPoseableMeshComponent>(Proxy->GetRootComponent());
+		if (auto* MID = Mesh ? Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0)) : nullptr)
+		{
+			if (MID == HeroMaterial.Get()) { return Fail(TEXT("Proxy reuses a live actor MID.")); }
+			MID->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Outline")), Outline);
+			MID->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Dissolve")), Dissolve);
+		}
+	}
+	Log(FString::Printf(TEXT("FX run=%s ms=%d realm=%d systems=%d lights=%d slots=%d environment=%d screen=%d voices=%d outline=%.3f dissolve=%.3f control=%d"),
+		Name(), Time, int32(bInside), S.Particles, S.Lights, S.MaterialSlots, S.Environment, S.Screen, S.Voices, Outline, Dissolve, int32(bControl)));
+	if (!HeroMaterial.IsValid() || Scenery.Body->GetMaterial(0) != HeroMaterial.Get()) { return Fail(TEXT("Host material was replaced.")); }
+	if (S.Environment != int32(bInside && Time > 420 && Time < 2690)) { return Fail(TEXT("Environment tint outside its envelope")); }
+	if (FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")) && (Time == 1200 || Time == 2800) &&
+		S.Voices != (Show->IsViewing(Viewer.Get()) ? 2 : 0)) { return Fail(TEXT("Unexpected action-clock voice count")); }
+	if (Time == 1200 && bInside)
+	{
+		const bool bLow = Run == ERun::Budget;
+		if (S.Particles != (bLow ? 1 : 2) || S.Lights != (bLow ? 1 : 2) || !S.MaterialSlots || Outline < 3.7f ||
+			(bLow ? Dissolve != 0.f : Dissolve < .2f) || S.Screen != int32(!bControl)) { return Fail(TEXT("Charge effect mismatch")); }
+		if (Run == ERun::Dual && Show->EffectStatus(Peer.Get()).Num()) { return Fail(TEXT("Skipped peer retained resources")); }
+	}
+	if (Time == 2600 && bInside && S.Screen != (bControl ? 0 : (Run == ERun::Budget ? 1 : 2))) { return Fail(TEXT("Release filters")); }
+	if (Time == 2750 && (S.MaterialSlots || S.Lights || S.Particles || S.Screen)) { return Fail(TEXT("Carry-over at Return")); }
+	if (Time == 2800 && Show->IsViewing(Viewer.Get()))
+	{
+		const int32 Shared = Run == ERun::Dual ? 0 : 1;
+		if (S.Lights != Shared || S.Particles != Shared || S.Screen != (bControl ? 0 : (Run == ERun::Budget ? 1 : 2)))
+		{
+			return Fail(TEXT("Battlefield impact resources"));
+		}
+	}
+	if (!Show->IsViewing(Viewer.Get()) && S.Num()) { return Fail(TEXT("Orphan viewer")); }
+	if (Time >= 3400 && (Hero->FindComponentByClass<ULightComponent>() || Hero->FindComponentByClass<UNiagaraComponent>()))
+	{
+		return Fail(TEXT("Battlefield resources survived recovery"));
+	}
+	return true;
+}
+
 bool FDskRealmProbe::Inspect()
 {
 	using namespace UE::DreamSkill::Tests::RealmProbe;
@@ -601,6 +684,7 @@ bool FDskRealmProbe::Inspect()
 	{
 		return Fail(TEXT("Gameplay identity, position, energy or hit invariant failed."));
 	}
+	if (bPerformance && !CheckEffects()) { return false; }
 	if (Status.bShown != ExpectedInside()) { return Fail(TEXT("Incorrect visible world for this marker.")); }
 	if (Run == ERun::Cold && (Time == 349 || Time == 350 || Time == 2749 || Time == 2750) && !CompareCut()) { return false; }
 	if (Run == ERun::Dual)
@@ -614,6 +698,13 @@ bool FDskRealmProbe::Inspect()
 			Time, int32(Second.bShown), int32(Second.bReleased), Second.Shows, Second.Hides, Second.Bytes, Views->NumViews(), Views->GetTargetBytes()));
 		if (Time >= 350 && Time < 1200)
 		{
+			Log(FString::Printf(TEXT("DUAL viewer=%s camera=%s peer=%s camera=%s ignore=%d/%d hud=%d/%d taken=%d proxy=%d/%d separate=%d outputs=%d/%d different=%d"),
+				*GetNameSafe(Viewer.Get()), *GetNameSafe(Viewer->GetViewTarget()), *GetNameSafe(Peer.Get()), *GetNameSafe(Peer->GetViewTarget()),
+				int32(Viewer->IsLookInputIgnored()), int32(Peer->IsLookInputIgnored()), int32(Viewer->GetHUD()->bShowHUD), int32(Peer->GetHUD()->bShowHUD),
+				int32(Second.bTaken), int32(Proxy.IsValid()), int32(PeerProxy.IsValid()),
+				int32(Proxy.IsValid() && PeerProxy.IsValid() && Proxy->GetWorld() != PeerProxy->GetWorld()),
+				int32(Show->SpaceOutput(Viewer.Get()) != nullptr), int32(Show->SpaceOutput(Peer.Get()) != nullptr),
+				int32(Show->SpaceOutput(Viewer.Get()) != Show->SpaceOutput(Peer.Get()))));
 			if (!Second.bShown || !Second.bTaken || !PeerProxy.IsValid() || !Proxy.IsValid() || Proxy->GetWorld() == PeerProxy->GetWorld()
 				|| !Show->SpaceOutput(Peer.Get()) || Show->SpaceOutput(Peer.Get()) == Show->SpaceOutput(Viewer.Get())
 				|| Peer->GetViewTarget() == Viewer->GetViewTarget() || !Peer->IsLookInputIgnored() || Peer->GetHUD()->bShowHUD)
@@ -753,7 +844,7 @@ void FDskRealmProbe::Update(UWorld& World)
 			Finish(true);
 			return;
 		}
-		if (++Runs == int32(ERun::Count) || bFilm)
+		if (++Runs == int32(ERun::Count) || bFilm || bControl)
 		{
 			if (bFilm && Shots != 360) { Fail(TEXT("Incomplete 100 fps capture")); }
 			Finish(true);
@@ -804,6 +895,7 @@ void FDskRealmProbe::Update(UWorld& World)
 		if (!Inspect()) { Finish(true); return; }
 		const bool bFrame = bFilm && Time < 3600 && (Time % 10) == 0;
 		if (bFrame || (!bFilm && ((Run == ERun::Cold && Time != 2775 && Time != 3600) || Time == 1200 ||
+			(bPerformance && (Run == ERun::Budget || Run == ERun::Dual) && (Time == 2600 || Time == 2800)) ||
 			((Run == ERun::Reject || Run == ERun::Isolated || Run == ERun::Dual) && Time == 350) || (Run == ERun::Jump && Time == 2750))))
 		{
 			if (FScreenshotRequest::IsScreenshotRequested()) { return; }
