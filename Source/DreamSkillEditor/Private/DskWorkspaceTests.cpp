@@ -1,6 +1,11 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskWorkspace.h"
+#include "DskSlate.h"
+#include "DskSourceText.h"
+#include "SDskTimeline.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "SDskReplay.h"
 #include "SDskWorkspace.h"
 #include "Framework/Docking/TabManager.h"
@@ -130,6 +135,65 @@ SkillSet Rin {
 		TestTrue(TEXT("Linked time and windows"), Rows[1].LocalMs == 400 && Rows[1].OpenWindows.Contains(TEXT("Chain")) && Rows[2].OpenWindows.IsEmpty());
 		TestTrue(TEXT("Return to idle"), Rows.Last().State == TEXT("Idle"));
 		TestTrue(TEXT("No stale results on error"), !RunInputs(Files.Document, TEXT("now IA_Light"), Rows, Error) && Rows.IsEmpty() && !Error.IsEmpty());
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStudioWorkflow, "DreamSkill.Editor.Workspace.ActionInspector",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FStudioWorkflow::RunTest(const FString& Parameters)
+	{
+		FSources Files;
+		if (!Files.Open(*this)) { return false; }
+		auto Panel = SNew(SDskWorkspace);
+		if (!TestTrue(TEXT("Open and select a playable entry"), Panel->Open(Files.Root) && Panel->Selected == TEXT("Sword.A1"))) { return false; }
+		const auto* Action = Panel->Document->FindAction(Panel->Selected);
+		if (!TestTrue(TEXT("Window ready"), Action && Action->Clips.Num() == 1)) { return false; }
+		const FGuid Id = Action->Clips[0].StableId;
+		Panel->Filter->SetText(INVTEXT("Sword.A1"));
+		Panel->Pick(Id);
+		TestTrue(TEXT("Pick keeps viewport and follows source"), Panel->PositionMs == 400 && Panel->Clip == Id &&
+			Panel->ViewMode == SDskWorkspace::EView::Preview && Panel->Document->Current() == TEXT("Slash.dsk"));
+		Panel->StepFrame(1);
+		TestEqual(TEXT("One frame at 60 fps"), Panel->PositionMs, 417);
+		Panel->EditTiming(Id, 420, 640);
+		TestTrue(TEXT("Inspector follows the validated draft"), Panel->Document->Dirty() && Panel->PositionMs == 420 &&
+			Panel->Clip == Id && Panel->Document->Text().Contains(TEXT("@Open+20ms..64%")));
+		Panel->EditTiming(Id, 800, 200);
+		TestTrue(TEXT("Invalid timing preserves previous edit"), Panel->PositionMs == 420 && Panel->Document->Valid());
+		Panel->Pick(Id, true);
+		TestTrue(TEXT("Reveal source without writing to disk"), Panel->ViewMode == SDskWorkspace::EView::Source && Panel->Caret == 9);
+		Panel->Visit(TEXT("Sword.A1"));
+		TestTrue(TEXT("Selecting action returns to pose preview"), Panel->ViewMode == SDskWorkspace::EView::Preview && !Panel->Clip.IsValid());
+		TestTrue(TEXT("Undo both endpoints together"), Panel->Document->Undo() && !Panel->Document->Dirty());
+		Panel->Refresh();
+		Panel->Replay->LoadExample();
+		Panel->Replay->RunExample();
+		TestTrue(TEXT("Input round links the replay and timeline"), Panel->Side == SDskWorkspace::ESide::Replay && Panel->PositionMs == 100);
+		Panel->Filter->SetText(FText::GetEmpty());
+		Panel->Reveal(TEXT("Slash.dsk"), 9);
+		Panel->Source->SetText(INVTEXT("Skill Slash {"));
+		TestTrue(TEXT("Invalid source suspends the timeline"), !Panel->Document->Valid() && Panel->PositionMs == 0);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSourceColors, "DreamSkill.Editor.Workspace.ThemeAndSource",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FSourceColors::RunTest(const FString& Parameters)
+	{
+		TestTrue(TEXT("Track colors retain theme keys"), Studio::Tint(TEXT("hit")) == FStyleColors::AccentRed &&
+			Studio::Tint(TEXT("anim")) == FStyleColors::AccentBlue && Studio::Tint(TEXT("combo")) == FStyleColors::AccentGreen);
+		const FString Source = TEXT("Skill Slash {\n\n    Name = \"连斩\" // 2 hits\n    Duration = 250ms\n}\n");
+		const auto Owner = SNew(SBox);
+		const auto Layout = FSlateTextLayout::Create(&Owner.Get(), FTextBlockStyle());
+		FSourceText Marshaller;
+		Marshaller.SetText(Source, *Layout);
+		FString ReadBack;
+		Marshaller.GetText(ReadBack, *Layout);
+		TestEqual(TEXT("Highlighted text preserves spelling, empty lines and trailing newline"),
+			ReadBack.Replace(TEXT("\r"), TEXT("")), Source);
+		const auto& Lines = Layout->GetLineModels();
+		TestTrue(TEXT("Different runs in the declaration and comment lines"),
+			Lines.Num() >= 3 && Lines[0].Runs.Num() > 1 && Lines[2].Runs.Num() > 1);
 		return !HasAnyErrors();
 	}
 
