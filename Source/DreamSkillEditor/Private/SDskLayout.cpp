@@ -48,6 +48,8 @@ namespace UE::DreamSkill::Editor
 		if (!Plugin || !ConfirmDiscard() || !Open(Plugin->GetBaseDir() / TEXT("Examples/Layered/Layered.dsks"))) { return false; }
 		const auto* Action = Document->FindAction(Selected);
 		if (!Action || !Document->Valid()) { return false; }
+		FocusPane(EPane::Timeline);
+		FocusPane(EPane::Preview);
 		const bool bMesh = Preview->LoadMannequin();
 		const FString SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/RadialBurst"));
 		auto* Burst = FPackageName::DoesPackageExist(SystemPath)
@@ -70,7 +72,8 @@ namespace UE::DreamSkill::Editor
 		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
 		if (Plugin && ConfirmDiscard() && Open(Plugin->GetBaseDir() / TEXT("Examples/Training/Training.dsks")))
 		{
-			FocusPane(EPane::Replay);
+			FocusPane(EPane::Timeline);
+			FocusPane(EPane::Preview);
 			Replay->RunExample();
 		}
 	}

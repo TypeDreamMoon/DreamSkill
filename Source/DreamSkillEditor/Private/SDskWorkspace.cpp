@@ -111,10 +111,10 @@ namespace UE::DreamSkill::Editor
 		PositionMs = 0;
 		Expanded.Reset();
 		if (!bPanesReady) { RestorePanes(false); }
-		FocusPane(Document->Valid() ? EPane::Skills : EPane::Files);
-		FocusPane(Document->Valid() ? EPane::Preview : EPane::Source);
-		FocusPane(EPane::Details);
+		if (!Document->Valid()) { FocusPane(EPane::Files); FocusPane(EPane::Source); }
+		else if (!bPersistPanes) { FocusPane(EPane::Preview); FocusPane(EPane::Details); }
 		Filter->SetText(FText::GetEmpty());
+		SourceFilter->SetText(FText::GetEmpty());
 		Timeline->Zoom(0);
 		Horizontal->ScrollToStart();
 		Refresh();

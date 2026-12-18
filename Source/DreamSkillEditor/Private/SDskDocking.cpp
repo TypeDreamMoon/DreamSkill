@@ -149,6 +149,11 @@ namespace UE::DreamSkill::Editor
 				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
 		}
 		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("分层打击示例"), INVTEXT("查看两臂动画、粒子和手部判定"), {},
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenLayered(); })));
+		Menu.AddMenuEntry(INVTEXT("两段连招示例"), INVTEXT("查看输入缓冲和连招窗口"), {},
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenExample(); })));
+		Menu.AddMenuSeparator();
 		Menu.AddMenuEntry(INVTEXT("恢复默认布局"), INVTEXT("保留当前草稿和回放，重新停靠所有工作区面板。"), {},
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { RestorePanes(true); })));
 		return Menu.MakeWidget();
