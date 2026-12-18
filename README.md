@@ -21,7 +21,7 @@ The second press waits for the Link window. At 200 ms, Step.Lean changes to Step
 
 Open **分层打击示例** on the welcome screen or in **窗口** to preview [Layered.dsks](Examples/Layered/Layered.dsks). At 420 ms you can inspect the body and both arm poses, a Niagara burst on the right hand and the selected hit sphere. This example needs DreamStage, the UE mannequin template and the Niagara RadialBurst template.
 
-Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all ten panels with the working copy intact. The layout is saved by Unreal for the local editor.
+Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all eleven panels with the working copy intact. The layout is saved by Unreal for the local editor.
 
 - **技能 / 文件** searches the current set by slot, action or display name and lists its source files. The central tabs switch between **角色预览** (pose), **状态图** (routes) and **源码** (source).
 - **属性** shows markers and clips. Select a clip to edit its start and end in milliseconds, then choose **更新时间**. Edits preserve authored units and anchors. Shared clips link to their library definition. Ctrl+Enter validates the set and Ctrl+S saves the current file.
@@ -106,6 +106,26 @@ For native formula evaluation leave the combat component's EvaluatePower overrid
 For multiplayer, use UDreamSkillNetComponent on a replicated player-owned actor. StartAuthority owns a router. BindClient selects the matching collection. OnPrediction and OnResolution let project code start or revoke cosmetic feedback. The server resolves physical input intents and owns all gameplay effects.
 
 **应用到 PIE** stages the validated draft for a compatible character in a standalone play session. Select one actor if multiple hosts match. A running action keeps its original version until idle. Changing slot identity or ability class requires re-equipping. Network sessions require explicit rebinding.
+
+### Typed roles and direct requests
+
+Open **窗口 → 机关与护盾示例** for [Minimal.dsks](Examples/Minimal/Minimal.dsks). **角色与时钟** links each declaration to its source. During PIE the panel shows active authoritative components equipped from the same source, including participants, write owners and domain times. An offline view shows declarations only.
+
+Declare roles at set or action scope. A local definition takes precedence. Existing bare symbols and two-argument Socket bindings retain their original behavior.
+
+~~~text
+Roles {
+    Hero = Object(Self)
+    Hinge = Component(DoorHinge, Access = Write)
+    Targets = Collection(Enemies, Min = 0, Max = 5, Timing = Hit, Loss = Continue)
+}
+~~~
+
+The host supplies Self. After Equip, use BindRoles to install a server-side provider and share one FDreamSkillLeaseTable among competing writers. Return stable nonzero IDs and advance the generation when recycling one. Give temporary participants a release callback through Own. A preview query can resolve borrowed cast roles and never takes a write lease. A cast-time temporary requires an actual request.
+
+Cast and Release freeze their first results. The Release and Impact markers resolve Release and Hit roles. Projects can also call ResolveRoles with an authoritative occurrence ID. Continuous queries run at entry and each action sample. ReadRole checks the execution handle. SessionSnapshot reports the six clocks. An existing animation or routing driver owns action time. SampleClocks reads history without dispatching events.
+
+[OpenDoor](Examples/Minimal/OpenDoor.dsk) and [PassiveShield](Examples/Minimal/PassiveShield.dsk) use UDreamSkillMinimalBackend. Set Resources, NowMs, CanCommit and the exact Effects callbacks on the authoritative host, then assign the result of MakeExecutor to the component's Execute. See the [runnable fixture](Source/DreamSkillTests/Private/DskMinimalBackendTests.cpp) for direct Request and Trigger calls. The backend supports registered effects and timed or instant actions. It rejects unsupported gameplay tracks. The complete plugin still declares GameplayAbilities as a build dependency.
 
 ## Local tools
 
