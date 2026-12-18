@@ -44,6 +44,7 @@ public:
 	virtual void BeginAction(const FDreamSkillRequest& Request) override;
 	virtual void Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs) override;
 	virtual void Notify(const FDreamSkillNotice& Notice) override;
+	virtual void NotifyInstant(const FDreamSkillNotice& Notice) override;
 	virtual void EndAction(const FDreamSkillActionHandle& Handle, bool bCompleted) override;
 	virtual void Interrupt() override;
 	virtual void Detach() override;

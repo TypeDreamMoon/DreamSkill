@@ -5,6 +5,17 @@
 #include "DreamSkillCombatDriver.h"
 #include "DreamSkillPresentationDriver.h"
 
+namespace UE::DreamSkill::Execution
+{
+	static bool IsCosmetic(const FString& Call)
+	{
+		int32 Open;
+		if (!Call.FindChar(TEXT('('), Open)) { return false; }
+		const FString Verb = Call.Left(Open).TrimStartAndEnd();
+		return Verb == TEXT("SpawnFX") || Verb == TEXT("Sound") || Verb == TEXT("Shake") || Verb == TEXT("HitStop");
+	}
+}
+
 FDreamSkillReply UDreamSkillComponent::Reject(FName Reason) const
 {
 	return {Active && Backend->IsLive(Current()) ? EDreamSkillResult::RejectedAlive : EDreamSkillResult::RejectedStopped, Reason};
@@ -43,7 +54,13 @@ FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 	}
 	for (const auto& Handler : Data.Action()->Handlers)
 	{
-		if (Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && !Execute) { return TEXT("MissingExecutor"); }
+		if (Handler.Event == TEXT("Execute") && !Execute)
+		{
+			for (const auto& Call : Handler.Calls)
+			{
+				if (!IsValid(Presentation) || !UE::DreamSkill::Execution::IsCosmetic(Call)) { return TEXT("MissingExecutor"); }
+			}
+		}
 	}
 	const FName Reason = Backend->Query(Data);
 	if (!Reason.IsNone() || Data.Action()->bInstant) { return Reason; }
@@ -206,10 +223,23 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		if (Reply.Committed()) { OnActionEntered.Broadcast(Handle); }
 		for (const auto& Handler : Data.Action()->Handlers)
 		{
-			if (Reply.Committed() && Handler.Event == TEXT("Execute") && !Handler.Calls.IsEmpty() && (!Execute || !Execute(Data, Handler.Calls)))
+			if (!Reply.Committed() || Handler.Event != TEXT("Execute") || Handler.Calls.IsEmpty()) { continue; }
+			// Preserve legacy executors when no presentation component is bound.
+			TArray<FString> Gameplay, Cosmetics;
+			for (const auto& Call : Handler.Calls)
+			{
+				(IsValid(Presentation) && UE::DreamSkill::Execution::IsCosmetic(Call) ? Cosmetics : Gameplay).Add(Call);
+			}
+			if (!Gameplay.IsEmpty() && (!Execute || !Execute(Data, Gameplay)))
 			{
 				Reply = {E::Faulted, TEXT("ExecutionFailed")};
 				break;
+			}
+			if (!Cosmetics.IsEmpty() && IsValid(Presentation))
+			{
+				FDreamSkillNotice Notice{Handle, FGuid::NewGuid(), {}, MoveTemp(Cosmetics)};
+				if (bRunning) { NotifyPresentation(Notice); }
+				else { Presentation->NotifyInstant(Notice); }
 			}
 		}
 		if (bPassive)

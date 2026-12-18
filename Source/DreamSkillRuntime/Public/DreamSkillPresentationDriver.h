@@ -24,6 +24,8 @@ public:
 	virtual void BeginAction(const FDreamSkillRequest& Request) {}
 	virtual void Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs) {}
 	virtual void Notify(const FDreamSkillNotice& Notice) {}
+	/** Instant abilities can coexist with a foreground cast. Never replace its director. */
+	virtual void NotifyInstant(const FDreamSkillNotice& Notice) {}
 	virtual void EndAction(const FDreamSkillActionHandle& Handle, bool bCompleted) {}
 	virtual void Interrupt() {}
 	virtual void Detach() {}

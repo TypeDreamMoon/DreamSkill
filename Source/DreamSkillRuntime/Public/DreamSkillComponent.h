@@ -70,7 +70,7 @@ public:
 	FLifecycle OnStarted, OnActionEntered, OnFinished, OnElapsed;
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FDecision, FGuid, FDreamSkillActionHandle, FDreamSkillReply);
 	FDecision OnDecision;
-	/** Execute handlers must be bound by a project. Return false to report a post-commit execution fault. */
+	/** With presentation bound, Execute receives only gameplay calls. False reports a post-commit fault. */
 	TFunction<bool(const FDreamSkillRequest&, const TArray<FString>&)> Execute;
 
 protected:

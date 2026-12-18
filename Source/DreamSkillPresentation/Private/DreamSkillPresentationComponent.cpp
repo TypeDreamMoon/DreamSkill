@@ -102,7 +102,7 @@ void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Req
 	Failure.Reset();
 	Current = Request.Handle;
 	bFinishing = false;
-	bSuppressed = !bEnabled;
+	bSuppressed = !bEnabled || !GetOwner() || GetOwner()->GetNetMode() == NM_DedicatedServer;
 	if (bSuppressed || !Request.Action() || !Bound.IsValid()) { return; }
 	ResolveRoles(*Request.Action());
 	const FString Key = Request.Slot.ToString() + TEXT(".") + Current.ActionId.ToString();
@@ -156,7 +156,7 @@ void UDreamSkillPresentationComponent::Gather(const UDataAsset& Asset)
 
 void UDreamSkillPresentationComponent::FireThrough(int32 LocalMs)
 {
-	while (!bSuppressed && Timeline.IsValidIndex(Cursor) && Timeline[Cursor].AtMs <= LocalMs)
+	while (!bSuppressed && Player.IsPlaying() && Timeline.IsValidIndex(Cursor) && Timeline[Cursor].AtMs <= LocalMs)
 	{
 		// Copy and consume before dispatch. A project listener can skip synchronously.
 		FTimed Item = Timeline[Cursor++];
@@ -198,6 +198,26 @@ void UDreamSkillPresentationComponent::Notify(const FDreamSkillNotice& Notice)
 		const FGuid Id = FGuid::NewDeterministicGuid(Notice.Id.ToString(), uint64(Index));
 		if (FDreamSkillFeedbackSink::Parse(Notice.Calls[Index], Current, Id, Notice.HitPoint, ActorsNow, Cue)) { Emit(Cue); }
 		if (bSuppressed || Current != Notice.Handle) { break; }
+	}
+}
+
+void UDreamSkillPresentationComponent::NotifyInstant(const FDreamSkillNotice& Notice)
+{
+	if (!bEnabled || !Bound.IsValid() || !Notice.Id.IsValid() || GetOwner()->GetNetMode() == NM_DedicatedServer) { return; }
+	auto Local = LiveRoles();
+	Local.Add(TEXT("Self"), GetOwner());
+	Local.Add(TEXT("Hero"), GetOwner());
+	for (int32 I = 0; I < Notice.Calls.Num() && bEnabled && Bound.IsValid(); ++I)
+	{
+		FDreamSkillFeedback Cue;
+		const auto Id = FGuid::NewDeterministicGuid(Notice.Id.ToString(), uint64(I));
+		if (!FDreamSkillFeedbackSink::Parse(Notice.Calls[I], Notice.Handle, Id, Notice.HitPoint, Local, Cue)) { continue; }
+		if (bPlayNative && Cue.Kind != EDreamSkillCue::HitStop)
+		{
+			if (auto* Asset = Assets.FindRef(Cue.Asset).Get()) { FDreamSkillFeedbackSink::Play(GetOwner(), Cue, Asset); }
+			else { ++Missing; }
+		}
+		OnCue.Broadcast(Cue);
 	}
 }
 
