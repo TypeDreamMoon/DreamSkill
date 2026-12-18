@@ -14,4 +14,6 @@ struct DREAMSKILLRUNTIME_API FDreamSkillSessionSnapshot
 	TMap<FName, FString> Owners;
 	TMap<FName, int32> Counts;
 	TMap<FName, int64> TimesMs;
+	FName PairVariant, PairOutcome;
+	bool bPairLocked = false, bPairCommitted = false;
 };

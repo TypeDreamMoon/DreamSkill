@@ -14,6 +14,7 @@ namespace UE::DreamSkill::Session
 
 FDreamSkillSession::~FDreamSkillSession()
 {
+	if (Pair) { Pair->Finish(); }
 	if (Table && Lease.Id.IsValid()) { Table->Release(Lease); }
 	Bindings->End(Handle);
 }
@@ -73,6 +74,16 @@ bool FDreamSkillSession::Step(int32 TimeMs, FString& Error)
 	}
 	TArray<FDreamSkillClockEvent> Events;
 	if (!Clocks.AdvanceActionMs(Handle, TimeMs, Events, Error) || !Resolve(EDreamSkillRoleTiming::Continuous, Error)) { return false; }
+	if (Pair && Pair->IsLocked())
+	{
+		if (!Pair->Step(TimeMs, Error)) { return false; }
+		if (Pair->bReleased)
+		{
+			// The recovery tail no longer owns either participant, even if the action continues.
+			if (!Bindings->ReleaseBorrowed(Handle, Pair->Spec.Initiator) ||
+				!Bindings->ReleaseBorrowed(Handle, Pair->Spec.Receiver) || !Reserve(Error)) { return false; }
+		}
+	}
 	for (const auto& Event : Events)
 	{
 		if (!Resolve(Event.Id == UE::DreamSkill::Session::Release ? EDreamSkillRoleTiming::Release : EDreamSkillRoleTiming::Hit, Error)) { return false; }
@@ -131,6 +142,13 @@ FName UDreamSkillComponent::OpenSession(FAttempt& Attempt) const
 		return TEXT("RoleBinding");
 	}
 	Data.Roles = New->Bindings;
+	if (Action.Pair.bEnabled)
+	{
+		if (!New->Table) { return TEXT("PairNeedsSharedTable"); }
+		New->Pair = MakeShared<FDreamSkillInteraction>();
+		const auto Problem = New->Pair->Prepare(Data);
+		if (!Problem.IsNone()) { return Problem; }
+	}
 	TArray<FDreamSkillClockEvent> Events;
 	for (const FName Key : { Release, Impact })
 	{
@@ -138,6 +156,16 @@ FName UDreamSkillComponent::OpenSession(FAttempt& Attempt) const
 	}
 	if (!New->Clocks.BeginAuthority(Data.Handle, Events, Error, EDreamSkillClockDriver::ExternalAction)) { return TEXT("ClockBinding"); }
 	return NAME_None;
+}
+
+bool UDreamSkillComponent::InterruptPair(const FDreamSkillActionHandle& Expected, bool bForced)
+{
+	if (Current() != Expected || !Session || !Session->Pair || !Session->Pair->IsLocked() ||
+		(!bForced && !Session->Pair->CanInterrupt())) { return false; }
+	if (!bBusy) { return Stop(Expected, true); }
+	Session->Pair->bStopRequested = true;
+	bPairAbort = true;
+	return true;
 }
 
 bool UDreamSkillComponent::ReadRole(const FDreamSkillActionHandle& Expected, FName Name, TArray<FDreamSkillRoleValue>& Values) const
@@ -170,12 +198,14 @@ bool UDreamSkillComponent::TransferTemporary(const FDreamSkillActionHandle& Expe
 
 bool UDreamSkillComponent::MapClock(const FDreamSkillActionHandle& Expected, EDreamSkillClock Domain, EDreamSkillClock Source, int32 RatePermille, FString& Error)
 {
-	return !bBusy && Session && Session->Handle == Expected && Session->Clocks.Map(Domain, Source, RatePermille, Error);
+	return !bBusy && Session && Session->Handle == Expected &&
+		(!Session->Pair || Domain != EDreamSkillClock::Interaction) && Session->Clocks.Map(Domain, Source, RatePermille, Error);
 }
 
 bool UDreamSkillComponent::PauseClock(const FDreamSkillActionHandle& Expected, EDreamSkillClock Domain, bool bPaused)
 {
-	return !bBusy && Session && Session->Handle == Expected && Session->Clocks.Pause(Domain, bPaused);
+	return !bBusy && Session && Session->Handle == Expected &&
+		(!Session->Pair || Domain != EDreamSkillClock::Interaction) && Session->Clocks.Pause(Domain, bPaused);
 }
 
 bool UDreamSkillComponent::SampleClocks(const FDreamSkillActionHandle& Expected, int64 AtUs, FDreamSkillClockSample& Out, FString& Error) const
@@ -195,6 +225,13 @@ FDreamSkillSessionSnapshot UDreamSkillComponent::SessionSnapshot() const
 		View.TimesMs.Add(Domains[Index], Session ? Session->Clocks.TimeMs(EDreamSkillClock(Index)) : Active->GetLocalTimeMs());
 	}
 	if (!Session) { return View; }
+	if (Session->Pair)
+	{
+		View.PairVariant = Session->Pair->Frame.Variant;
+		View.PairOutcome = Session->Pair->Frame.Outcome;
+		View.bPairLocked = Session->Pair->IsLocked();
+		View.bPairCommitted = Session->Pair->Frame.bCommitted;
+	}
 	View.Declarations = Session->Roles;
 	for (const auto& Role : View.Declarations)
 	{

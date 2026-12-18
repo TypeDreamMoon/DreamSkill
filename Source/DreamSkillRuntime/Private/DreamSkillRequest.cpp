@@ -2,6 +2,7 @@
 
 #include "DreamSkillComponent.h"
 #include "DreamSkillSessionPrivate.h"
+#include "GameFramework/Actor.h"
 #include "DreamSkillAnimationDriver.h"
 #include "DreamSkillCombatDriver.h"
 #include "DreamSkillPresentationDriver.h"
@@ -49,6 +50,11 @@ FName UDreamSkillComponent::Prepare(FAttempt& Attempt, FName Slot, const FDreamS
 FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 {
 	const auto& Data = Attempt.Data;
+	if (!Data.Definition->bPassive)
+	{
+		const auto* Endpoint = GetOwner()->FindComponentByClass<UDreamSkillPairParticipant>();
+		if (Endpoint && Endpoint->IsPaired()) { return TEXT("PairLocked"); }
+	}
 	if (!Data.bInternal)
 	{
 		const FName Reason = Eligibility.Check(*Data.Definition, Data.Context, *Backend);
@@ -69,7 +75,7 @@ FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 	if (bResetRequested) { return TEXT("Unequipped"); }
 	const FName Reason = Backend->Query(Data);
 	if (!Reason.IsNone() || Data.Action()->bInstant) { return Reason; }
-	if (AnimationDriver)
+	if (AnimationDriver && !Data.Action()->Pair.bEnabled)
 	{
 		const FName Problem = AnimationDriver->Prepare(Data, Attempt.Animation);
 		if (!Problem.IsNone()) { return Problem; }
@@ -238,6 +244,11 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 			(!IsValid(CombatDriver) || !CombatDriver->BeginAction(Data, Attempt.Combat)))
 		{
 			Reply = {E::Faulted, TEXT("CombatStartFailed")};
+		}
+		if (Reply.Committed() && bRunning && Session && Session->Pair &&
+			(bResetRequested || DeferredEnd.IsSet() || !Session->Pair->Begin(this)))
+		{
+			Reply = {E::Faulted, TEXT("PairStartFailed")};
 		}
 		if (Reply.Committed()) { OnActionEntered.Broadcast(Handle); }
 		for (const auto& Handler : Data.Action()->Handlers)

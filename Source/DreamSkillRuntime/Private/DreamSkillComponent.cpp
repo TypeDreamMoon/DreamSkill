@@ -23,6 +23,11 @@ UDreamSkillComponent::FScope::~FScope()
 		Host.DeferredEnd.Reset();
 		Host.Close(bCancelled, false);
 	}
+	if (Host.bPairAbort)
+	{
+		Host.bPairAbort = false;
+		Host.Close(true, true);
+	}
 	if (Host.bResetRequested) { Host.ResetHost(); }
 	Host.bBusy = false;
 	if (!Host.ClockOwner.IsValid() && Host.HasQueuedRevision()) { Host.TryInstallRevision(); }

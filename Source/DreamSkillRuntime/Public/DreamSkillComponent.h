@@ -101,6 +101,10 @@ protected:
 
 private:
 	friend class UDreamSkillRouter;
+	friend struct FDreamSkillInteraction;
+	friend class UDreamSkillPairParticipant;
+	bool InterruptPair(const FDreamSkillActionHandle& Expected, bool bForced);
+	bool bPairAbort = false;
 	// A running router is the sole clock source, including pending deadlines.
 	TWeakObjectPtr<UActorComponent> ClockOwner;
 	FString EquippedFingerprint;
