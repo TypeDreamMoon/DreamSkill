@@ -8,6 +8,8 @@
 #include "SDskReplay.h"
 #include "SDskTimeline.h"
 #include "SDskGraph.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
@@ -27,7 +29,35 @@ namespace UE::DreamSkill::Editor
 				bLayered = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillLayered"));
 				bWelcome = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillWelcome"));
 				bDuel = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillDuel"));
-				if (bDuel)
+				bAuthor = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCombo"));
+				if (bAuthor)
+				{
+					Panel = SNew(SDskWorkspace);
+					Panel->OpenExample();
+					if (!Panel->Document->Valid()) { Test->AddError(TEXT("Missing Training source.")); return true; }
+					const auto Graph = Panel->Graph;
+					Panel->FocusPane(SDskWorkspace::EPane::Graph);
+					Graph->NewAction();
+					Graph->NameField->SetText(INVTEXT("Strike"));
+					Graph->TimeField->SetText(INVTEXT("300"));
+					Graph->Apply();
+					if (!Panel->Document->FindAction(TEXT("Step.Strike"))) { Test->AddError(Graph->Failure); return true; }
+					Graph->EditEdge({}, TEXT("Step.Lean"), TEXT("Step.Strike"));
+					Graph->NameField->SetText(INVTEXT("Counter"));
+					Graph->Window->SetText(INVTEXT("Link"));
+					Graph->Trigger->SetText(INVTEXT("IA_Step"));
+					Graph->Priority->SetText(INVTEXT("High"));
+					Graph->Guard->SetText(INVTEXT("HasTag(Self, State.Ready)"));
+					Graph->Apply();
+					if (!Panel->Document->Dirty(TEXT("Footwork.dtr"))) { Test->AddError(Graph->Failure); return true; }
+					Panel->Replay->Script->SetText(INVTEXT("0 IA_Step\n220 IA_Step Tag=State.Ready\n520"));
+					Panel->Replay->Run(false);
+					Panel->Replay->Jump(1);
+					Test->TestTrue(TEXT("Graph edits drive the live input panel"), Panel->Selected == TEXT("Step.Strike")
+						&& Panel->Document->Dirty(TEXT("Footwork.dsk")) && Graph->Attempt.IsValid());
+					Graph->Mode(false);
+				}
+				else if (bDuel)
 				{
 					Panel = SNew(SDskWorkspace);
 					Panel->OpenDuel();
@@ -113,6 +143,31 @@ namespace UE::DreamSkill::Editor
 				const FString File = FPaths::ProjectSavedDir() / TEXT("DreamSkillWorkspace-") + FGuid::NewGuid().ToString() + TEXT(".png");
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
+			}
+			if (bAuthor && Pass < 3)
+			{
+				++Pass;
+				if (Pass == 1)
+				{
+					Panel->Select(TEXT("Step.Lean"), 220, Panel->Graph->Attempt);
+					Panel->InspectSkill(true);
+				}
+				else if (Pass == 2)
+				{
+					Panel->Reveal(TEXT("Footwork.dtr"));
+					Test->TestTrue(TEXT("Generated route kept in memory"), Panel->Document->Text().Contains(TEXT("Counter from Step.Lean -> Step.Strike"))
+						&& Panel->Document->MatchesDisk(TEXT("Footwork.dtr")) && Panel->Document->MatchesDisk(TEXT("Footwork.dsk")));
+				}
+				else
+				{
+					Panel->Replay->Script->SetText(INVTEXT("0 IA_Step\n220 IA_Step"));
+					Panel->Replay->Run(false);
+					Test->TestEqual(TEXT("Untagged input retains the original path"), Panel->Selected, FName(TEXT("Step.Pivot")));
+					Panel->FocusPane(SDskWorkspace::EPane::Graph);
+					Panel->Graph->Mode(true);
+				}
+				Started = FPlatformTime::Seconds();
+				return false;
 			}
 			if (bDuel && Pass >= 4 && Pass < 7 && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillTracks")))
 			{
@@ -256,7 +311,7 @@ namespace UE::DreamSkill::Editor
 				Started = FPlatformTime::Seconds();
 				return false;
 			}
-			if (!bWelcome && !bDuel && !bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
+			if (!bWelcome && !bAuthor && !bDuel && !bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
 			{
 				++Pass;
 				Started = FPlatformTime::Seconds();
@@ -305,7 +360,7 @@ namespace UE::DreamSkill::Editor
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
-		bool bLayered = false, bWelcome = false, bDuel = false;
+		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false;
 		int32 Pass = 0;
 		double Started = 0;
 	};
