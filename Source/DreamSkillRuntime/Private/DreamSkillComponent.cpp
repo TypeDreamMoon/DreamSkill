@@ -45,6 +45,8 @@ bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapte
 		if (!Publication->Publish(Pair.Value->Definition, Error)) { return false; }
 		Loaded.Add(Pair.Key, Publication);
 	}
+	FDreamSkillControls Ranges;
+	if (!Ranges.Bind(*Set, Error)) { return false; }
 	if (!Adapter->Equip(GetOwner(), *Set, Error))
 	{
 		Adapter->Reset();
@@ -54,6 +56,7 @@ bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapte
 	Backend->OnEnded.BindUObject(this, &UDreamSkillComponent::Ended);
 	Backend->OnResolved.BindUObject(this, &UDreamSkillComponent::Receive);
 	OwnerId = FGuid::NewGuid();
+	Controls = MoveTemp(Ranges);
 	Equipped = MoveTemp(Loaded);
 	EquippedFingerprint = Set->Fingerprint;
 	return !bResetRequested;
@@ -99,6 +102,7 @@ void UDreamSkillComponent::ResetHost()
 	CombatDriver = nullptr;
 	Eligibility = {};
 	Equipped.Reset();
+	Controls = {};
 	EquippedFingerprint.Reset();
 	ClockOwner.Reset();
 	OwnerId.Invalidate();
@@ -168,10 +172,21 @@ bool UDreamSkillComponent::Recover()
 	return true;
 }
 
+bool UDreamSkillComponent::IsInputBlocked(FName Trigger) const
+{
+	return Active && Controls.IsBlocked(Foreground, Current().ActionId, Active->GetLocalTimeMs(), Trigger);
+}
+
+float UDreamSkillComponent::MoveScale() const
+{
+	return Active ? Controls.MoveScale(Foreground, Current().ActionId, Active->GetLocalTimeMs()) : 1.f;
+}
+
 FDreamSkillSnapshot UDreamSkillComponent::Snapshot() const
 {
 	FDreamSkillSnapshot State;
 	State.Slot = Foreground;
+	State.MovementScale = MoveScale();
 	State.Handle = Current();
 	State.bRecovering = bRecovering;
 	if (Pending) { State.PendingId = Pending->Data.RequestId; }

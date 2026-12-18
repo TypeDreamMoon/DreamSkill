@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "DreamSkillBackend.h"
 #include "DreamSkillEligibility.h"
+#include "DreamSkillControls.h"
 #include "DreamSkillComponent.generated.h"
 
 class UDreamSkillCombatDriver;
@@ -17,6 +18,7 @@ struct DREAMSKILLRUNTIME_API FDreamSkillSnapshot
 	FName Slot;
 	FDreamSkillActionHandle Handle;
 	int32 LocalMs = 0;
+	float MovementScale = 1.f;
 	TArray<FName> OpenWindows;
 	FGuid PendingId;
 	bool bRecovering = false;
@@ -52,6 +54,9 @@ public:
 	FName ActiveSlot() const { return Foreground; }
 	FDreamSkillActionHandle Current() const { return Active ? Active->GetHandle() : FDreamSkillActionHandle{}; }
 	FDreamSkillSnapshot Snapshot() const;
+	bool IsInputBlocked(FName Trigger) const;
+	/** Apply to movement input, not root motion or projectile speed. */
+	float MoveScale() const;
 	int32 TimeoutMs = 1000;
 	/** Turn off when driving the clock manually. AdvanceTo samples only, Tick completes at duration. */
 	bool bAutoAdvance = true;
@@ -73,6 +78,7 @@ private:
 	// A running router is the sole clock source, including pending deadlines.
 	TWeakObjectPtr<UActorComponent> ClockOwner;
 	FString EquippedFingerprint;
+	FDreamSkillControls Controls;
 	FDreamSkillReply RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context);
 
 	struct FAttempt

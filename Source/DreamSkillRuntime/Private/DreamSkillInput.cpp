@@ -76,6 +76,25 @@ bool FDreamSkillInput::Matches(const FDreamSkillCommand& Command, int64 Previous
 	return First <= Now && First >= Open && First < Close && First - Command.At < LifetimeMs;
 }
 
+void FDreamSkillInput::DiscardBlocked(TFunctionRef<bool(const FDreamSkillCommand&)> IsBlocked)
+{
+	TSet<uint64> BlockedPresses;
+	for (const auto& Cmd : Queue)
+	{
+		if (Cmd.Id != ReservedId && Cmd.Phase == EDreamSkillInputPhase::Pressed && IsBlocked(Cmd))
+		{
+			BlockedPresses.Add(Cmd.Id);
+			const auto* HeldPress = Held.Find(Cmd.Trigger);
+			if (HeldPress && HeldPress->Id == Cmd.Id) { Held.Remove(Cmd.Trigger); }
+		}
+	}
+	Queue.RemoveAll([&](const FDreamSkillCommand& Cmd)
+	{
+		if (Cmd.Id == ReservedId || Cmd.Phase == EDreamSkillInputPhase::Signal) { return false; }
+		return BlockedPresses.Contains(Cmd.PressId) || (Cmd.Phase == EDreamSkillInputPhase::Released && IsBlocked(Cmd));
+	});
+}
+
 void FDreamSkillInput::Tried(uint64 Id)
 {
 	for (FDreamSkillCommand& Command : Queue)

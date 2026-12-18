@@ -34,6 +34,8 @@ struct DREAMSKILLRUNTIME_API FDreamSkillInput
 	 * Signals and zero-buffer inputs are point events available in their first round only.
 	 * The caller selects by trigger and source. Use [0, MAX_int64) for an unwindowed route. */
 	bool Matches(const FDreamSkillCommand& Command, int64 Previous, int64 Now, int64 Open, int64 Close) const;
+	/** Forget blocked presses and their matching releases without consuming a gameplay command. */
+	void DiscardBlocked(TFunctionRef<bool(const FDreamSkillCommand&)> IsBlocked);
 	void Tried(uint64 Id);
 	bool Consume(uint64 Id);
 	/** Reserved protects a pending command from expiry and replacement until its decision.

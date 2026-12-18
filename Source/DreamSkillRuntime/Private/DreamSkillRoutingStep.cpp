@@ -75,6 +75,15 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 	{
 		Frame.ImmuneToStagger = [&](double At) { return Skills->Combat()->ImmuneToStagger(At); };
 	}
+	// Evaluate the input at its timestamp, even when the same update crosses the unlock.
+	if (Frame.Action)
+	{
+		Input.DiscardBlocked([&](const FDreamSkillCommand& Cmd)
+		{
+			return Cmd.Source == Active && Cmd.At >= Previous && Cmd.At <= Now &&
+				Skills->Controls.IsBlocked(Skills->ActiveSlot(), Active.ActionId, int64(Frame.ActionTime(Cmd.At)), Cmd.Trigger);
+		});
+	}
 	auto Choice = Frame.Choose(Routes, Input);
 	if (Choice.Index == INDEX_NONE && Choice.Candidates != 0)
 	{
