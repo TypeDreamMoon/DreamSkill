@@ -118,6 +118,7 @@ private:
 	TArray<FName> Bindings;
 	FGuid LocalContract;
 	FDreamSkillNetState Visible;
+	int64 SnapshotReceivedMs = 0;
 	FName Rejection;
 	uint32 Sent = 0, Received = 0;
 	TMap<uint8, uint32> LocalHeld, ServerHeld;

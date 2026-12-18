@@ -12,6 +12,8 @@
 #include "Misc/AutomationTest.h"
 #include "StateTree.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::DreamSkill::Tests::Net
 {
@@ -94,7 +96,44 @@ namespace UE::DreamSkill::Tests::Net
 		{
 			Link->ProcessEvent(Link->FindFunctionChecked(TEXT("ServerInput")), &Input);
 		}
+
+		void Deliver(uint32 Sequence, const FDreamSkillNetState& Result)
+		{
+			auto* Function = Link->FindFunctionChecked(TEXT("ClientResult"));
+			FStructOnScope Params(Function);
+			uint8* Memory = Params.GetStructMemory();
+			FindFProperty<FUInt32Property>(Function, TEXT("Sequence"))->SetPropertyValue_InContainer(Memory, Sequence);
+			*FindFProperty<FStructProperty>(Function, TEXT("Result"))->ContainerPtrToValuePtr<FDreamSkillNetState>(Memory) = Result;
+			Link->ProcessEvent(Function, Memory);
+		}
 	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetCallbacks, "DreamSkill.Net.Authority.StaleCallbacks",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskNetCallbacks::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) { return false; }
+		const auto Old = F.Link->Snapshot();
+		F.Link->Shutdown();
+		if (!F.Start(*this)) { return false; }
+		const auto Idle = F.Link->Snapshot();
+		const FGuid First = F.Link->PredictInput(TEXT("IA_Light"));
+		F.Deliver(1, Old);
+		TestTrue(TEXT("Sequence reuse across sessions cannot confirm the new owner"), First.IsValid()
+			&& F.Resolutions.IsEmpty() && F.Link->Snapshot().Session == Idle.Session);
+		if (!F.Link->StepAuthority(0)) { return false; }
+		const auto Active = F.Link->Snapshot();
+		F.Deliver(1, Active);
+		TestTrue(TEXT("Duplicate confirmation ignored"), F.Resolutions.Num() == 1 && F.Resolutions[0] == First);
+		const FGuid Second = F.Link->PredictInput(TEXT("IA_Light"));
+		F.Deliver(2, Idle);
+		TestTrue(TEXT("Old revision can only retire its own preview"), F.Resolutions.Num() == 2
+			&& F.Resolutions[1] == Second && F.Reasons[1] == TEXT("Superseded")
+			&& F.Link->Snapshot().Execution == Active.Execution && F.Host->IsActiveSkill());
+		return !HasAnyErrors();
+	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetPrediction, "DreamSkill.Net.Authority.PredictAndRelease",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

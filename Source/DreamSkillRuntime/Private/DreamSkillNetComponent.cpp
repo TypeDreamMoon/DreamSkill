@@ -58,7 +58,15 @@ int64 UDreamSkillNetComponent::ServerTime() const
 {
 	const UWorld* World = GetWorld();
 	const auto* Clock = World->GetGameState();
-	return FMath::RoundToInt64(1000. * (Clock ? Clock->GetServerWorldTimeSeconds() : World->GetTimeSeconds()));
+	const int64 Local = FMath::RoundToInt64(1000. * World->GetTimeSeconds());
+	const int64 Synced = Clock ? FMath::RoundToInt64(1000. * Clock->GetServerWorldTimeSeconds()) : Local;
+	if (GetNetMode() == NM_Client && Visible.Session.IsValid())
+	{
+		// The owning actor can replicate before GameState's initial clock correction.
+		const int64 Estimate = Visible.ServerMs + (Local - SnapshotReceivedMs);
+		if (!Clock || Synced < Estimate - 100 || Synced > Estimate + 500) { return Estimate; }
+	}
+	return Synced;
 }
 
 bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamSkillRouter* Router,
@@ -207,6 +215,7 @@ void UDreamSkillNetComponent::Accept(const FDreamSkillNetState& State)
 	if (!bChanged && (Visible.Revision > State.Revision ||
 		(Visible.Revision == State.Revision && Visible.ServerMs >= State.ServerMs && Visible.LocalMs >= State.LocalMs))) { return; }
 	Visible = State;
+	if (State.Session.IsValid()) { SnapshotReceivedMs = FMath::RoundToInt64(1000. * GetWorld()->GetTimeSeconds()); }
 	if (bChanged)
 	{
 		Sent = 0;
@@ -258,5 +267,9 @@ void UDreamSkillNetComponent::ClientResult_Implementation(uint32 Sequence, FName
 {
 	if (Result.Session != Visible.Session || Result.Contract != LocalContract || !Pending.Contains(Sequence)) { return; }
 	Accept(Result);
+	// Replication may already show a later action or death. Never adopt that pose as
+	// confirmation of the old preview, even if the old command did commit on the server.
+	if (Result.Session != Visible.Session || Result.Contract != LocalContract) { return; }
+	if (Reason.IsNone() && Result.Revision < Visible.Revision) { Reason = TEXT("Superseded"); }
 	Resolve(Sequence, Reason);
 }
