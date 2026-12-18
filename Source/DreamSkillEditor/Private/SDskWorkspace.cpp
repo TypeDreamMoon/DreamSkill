@@ -82,6 +82,23 @@ namespace UE::DreamSkill::Editor
 			else { Clip.Invalidate(); BuildDetails(); }
 		};
 		Timeline->OnBatchMove = [this](TArray<FGuid> Ids, int32 Delta) { ShiftClips(MoveTemp(Ids), Delta); };
+		Timeline->OnShot = [this](FDskCameraMarker Shot)
+		{
+			bPlaying = false;
+			if (Shot.ClipId.IsValid()) { Timeline->SetSelection({Shot.ClipId}); Pick(Shot.ClipId); }
+			else
+			{
+				Timeline->SetSelection({});
+				Clip.Invalidate();
+				BuildDetails();
+				FocusPane(EPane::Details);
+				if (!Shot.SourceFile.IsEmpty()) { Show(Shot.SourceFile, Shot.SourceLine); BuildLibrary(); }
+			}
+			FocusPane(EPane::Preview);
+			Seek(Shot.StartMs);
+			Preview->FollowCamera(true);
+			Status = FString::Printf(TEXT("%s    ·    %d ms    ·    %s   第 %d 行"), *Shot.Label, Shot.StartMs, *Shot.SourceFile, Shot.SourceLine);
+		};
 		Timeline->OnCommand = [this](EClipCommand Command) { TimelineCommand(Command); };
 		Timeline->OnCommit = [this](FGuid Id, int32 Start, int32 End) { EditTiming(Id, Start, End); };
 		Replay->OnFrame = [this](const FDreamSkillSimFrame& Row)

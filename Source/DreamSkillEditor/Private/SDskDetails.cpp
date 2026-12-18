@@ -135,6 +135,26 @@ namespace UE::DreamSkill::Editor
 		}
 		Field(TEXT("当前时间"), SNew(STextBlock).ColorAndOpacity(FStyleColors::AccentBlue)
 			.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%d ms"), PositionMs)); }));
+		if (Preview->Shots().Markers().Num())
+		{
+			Details->AddSlot().Padding(0, 6)[Studio::Label(TEXT("镜头轨道   /   DreamStage"), FStyleColors::AccentBlue, 10, true)];
+			for (const auto& Shot : Preview->Shots().Markers())
+			{
+				Details->AddSlot().Padding(0, 1)
+				[
+					Studio::Surface(FStyleColors::Header, SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1)
+					[
+						Studio::Click(SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Shot.Label, FStyleColors::ForegroundHeader, 9)]
+							+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::FromInt(Shot.StartMs) + TEXT(" ms"), FStyleColors::Foreground, 9)],
+							[this, Shot] { Timeline->OnShot(Shot); }, TEXT("跳到镜头并开启跟随"), FMargin(7, 4))
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[Studio::Tool("Icons.C++", {}, [this, Shot] { Reveal(Shot.SourceFile, Shot.SourceLine); }, Shot.SourceFile)], 0, true)
+				];
+			}
+		}
 		Field(TEXT("时间标记"), Studio::Label(FString::FromInt(Action->Markers.Num())));
 		TMap<FName, int32> Pins = Action->Markers;
 		Pins.ValueSort([](int32 A, int32 B) { return A < B; });

@@ -105,9 +105,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::Seek(int32 AtMs)
 	{
-		const auto* Action = Document->FindAction(Selected);
-		const int32 End = Action ? Action->DurationMs : 0;
-		PositionMs = FMath::Clamp(AtMs, 0, End);
+		PositionMs = FMath::Clamp(AtMs, 0, Timeline->EndTime());
 		Timeline->Seek(PositionMs);
 		Preview->Sample(PositionMs);
 	}
@@ -118,7 +116,7 @@ namespace UE::DreamSkill::Editor
 		const auto* Action = Document->FindAction(Selected);
 		if (!Action || !Action->DurationMs) { return; }
 		bPlaying = true;
-		ElapsedMs = PositionMs == Action->DurationMs ? 0 : PositionMs;
+		ElapsedMs = PositionMs == Timeline->EndTime() ? 0 : PositionMs;
 		if (!Clock.IsValid())
 		{
 			Clock = RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SDskWorkspace::Play));
@@ -131,13 +129,14 @@ namespace UE::DreamSkill::Editor
 		if (bPlaying && Action)
 		{
 			ElapsedMs += Delta * Speed * 1000.0;
-			if (bLoop && Action->DurationMs && ElapsedMs >= Action->DurationMs)
+			const int32 End = Timeline->EndTime();
+			if (bLoop && End && ElapsedMs >= End)
 			{
-				ElapsedMs = FMath::Fmod(ElapsedMs, double(Action->DurationMs));
+				ElapsedMs = FMath::Fmod(ElapsedMs, double(End));
 			}
-			ElapsedMs = FMath::Min(ElapsedMs, double(Action->DurationMs));
+			ElapsedMs = FMath::Min(ElapsedMs, double(End));
 			Seek(int32(ElapsedMs));
-			if (PositionMs < Action->DurationMs) { return EActiveTimerReturnType::Continue; }
+			if (PositionMs < End) { return EActiveTimerReturnType::Continue; }
 		}
 		bPlaying = false;
 		Clock.Reset();
@@ -174,7 +173,7 @@ namespace UE::DreamSkill::Editor
 		FString Slot, Action;
 		if (State.ToString().Split(TEXT("."), &Slot, &Action)) { Expanded.Add(FName(*Slot)); }
 		Preview->Configure(*Document, State);
-		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate);
+		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers());
 		BuildLibrary();
 		BuildDetails();
 		Seek(AtMs);

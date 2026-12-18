@@ -186,7 +186,7 @@ namespace UE::DreamSkill::Editor
 			if (Mesh() && Size.X > 0 && Size.Y > 0 && !Size.Equals(LastSize, 1.f))
 			{
 				LastSize = Size;
-				Frame();
+				if (!FreeCamera.IsSet()) { Frame(); }
 			}
 		}
 
@@ -203,8 +203,40 @@ namespace UE::DreamSkill::Editor
 			Client->Invalidate();
 		}
 
+		void PositionCamera(const FMinimalViewInfo& Desired)
+		{
+			Client->SetViewLocation(Desired.Location);
+			Client->SetViewRotation(Desired.Rotation);
+			Client->ViewFOV = Desired.FOV;
+			Client->Invalidate();
+		}
+
+		void ReleaseCamera()
+		{
+			if (FreeCamera.IsSet())
+			{
+				PositionCamera(FreeCamera.GetValue());
+				FreeCamera.Reset();
+			}
+		}
+
+		void EvaluateCamera(const FDskCameraPreview& Camera, int32 Ms)
+		{
+			if (!FreeCamera.IsSet())
+			{
+				auto& Base = FreeCamera.Emplace();
+				Base.Location = Client->GetViewLocation();
+				Base.Rotation = Client->GetViewRotation();
+				Base.FOV = Client->ViewFOV;
+			}
+			FMinimalViewInfo Desired;
+			Camera.Sample(Body, Ms, FreeCamera.GetValue(), Desired);
+			PositionCamera(Desired);
+		}
+
 		void ResetView()
 		{
+			ReleaseCamera();
 			Client->SetViewRotation(FRotator(-9.f, 135.f, 0.f));
 			Frame();
 		}
@@ -218,6 +250,7 @@ namespace UE::DreamSkill::Editor
 
 		void SetBody(USkeletalMesh* Asset)
 		{
+			ReleaseCamera();
 			Effects.Reset();
 			Body->SetSkinnedAssetAndUpdate(Asset);
 			if (Asset) { ResetView(); }
@@ -263,6 +296,7 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<FShapeDraft> Resizing;
 		FDreamSkillHitDefinition OriginalShape;
 		double GrabX = 0;
+		TOptional<FMinimalViewInfo> FreeCamera;
 		FVector2f LastSize = FVector2f::ZeroVector;
 	};
 
@@ -326,8 +360,19 @@ namespace UE::DreamSkill::Editor
 				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(8, 6)
 				[
 					SNew(SHorizontalBox).Visibility_Lambda([this] { return View && View->Mesh() ? EVisibility::Visible : EVisibility::Collapsed; })
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBox).Visibility_Lambda([this] { return StageCamera.HasCamera() ? EVisibility::Visible : EVisibility::Collapsed; })
+						[
+							Studio::Surface(FStyleColors::SelectParent, Studio::Click(
+								SNew(STextBlock).Font(Studio::Font(9, true))
+								.Text_Lambda([this] { return bFollowCamera ? FText::FromString(FString::Printf(TEXT("退出镜头   %.1f°"), ViewAngle())) : INVTEXT("跟随镜头"); })
+								.ColorAndOpacity_Lambda([this] { return bFollowCamera ? FStyleColors::AccentBlue : FStyleColors::ForegroundHeader; }),
+								[this] { FollowCamera(!bFollowCamera); }, TEXT("按当前动作时间采样 DreamStage 机位，关闭后恢复自由视角。"), FMargin(8, 5)), 0, true)
+						]
+					]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Visible", TEXT("网格"), [this] { View->ToggleFloor(); }, TEXT("切换地面参考线，间距 50 cm"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Refresh", TEXT("复位"), [this] { View->ResetView(); }, TEXT("重置预览相机"))]
+					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Refresh", TEXT("复位"), [this] { FollowCamera(false); View->ResetView(); }, TEXT("重置预览相机"))]
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(12, 8)
 				[
@@ -371,6 +416,8 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::Configure(const FWorkspace& Document, FName State)
 	{
+		StageCamera.Configure(Document, State);
+		if (State != Current || !StageCamera.HasCamera()) { FollowCamera(false); }
 		Current = State;
 		Plan = {};
 		PlanError.Reset();
@@ -389,6 +436,19 @@ namespace UE::DreamSkill::Editor
 		}
 		if (View) { View->Effects.Reset(); }
 		RebuildBindings();
+	}
+
+	float SDskPreview::ViewAngle() const
+	{
+		return View ? View->GetViewportClient()->ViewFOV : 0.f;
+	}
+
+	void SDskPreview::FollowCamera(bool Enable)
+	{
+		bFollowCamera = Enable && StageCamera.HasCamera();
+		if (!View) { return; }
+		if (bFollowCamera && View->Mesh()) { View->EvaluateCamera(StageCamera, TimeMs); }
+		else { View->ReleaseCamera(); }
 	}
 
 	void SDskPreview::Sample(int32 AtMs)
@@ -425,6 +485,7 @@ namespace UE::DreamSkill::Editor
 			if (!Key.IsNone()) { View->Effects.Bind(Key, Cast<UNiagaraSystem>(Bound(Key))); }
 		}
 		View->Pose(Current, Action, AtMs, Input, PoseError, &LayerCount);
+		if (bFollowCamera) { View->EvaluateCamera(StageCamera, AtMs); }
 	}
 
 	bool SDskPreview::CanBind(UObject* Asset, FString& Error) const
@@ -485,6 +546,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ClearBindings()
 	{
+		FollowCamera(false);
 		Resources.Reset();
 		if (View) { View->Effects.ClearBindings(); }
 		Message = FText::GetEmpty();

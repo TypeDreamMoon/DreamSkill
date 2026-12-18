@@ -1,0 +1,11 @@
+stage StrikeCamera
+  duration 0.9s
+  shots
+    Windup local (340, -490, 125) of Hero look Hero fov 55
+    Strike local (630, 240, 152) of Hero look Hero fov 44
+  camera
+    0s cut -> Windup hard
+    0.32s cut -> Strike hard
+    0.55s push 25cm over 0.2s
+  restore
+    camera blend back 0.25s

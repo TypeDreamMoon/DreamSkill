@@ -4,6 +4,7 @@
 
 #include "DreamSkillAnimPlan.h"
 #include "DskShapeEditor.h"
+#include "DskCameraPreview.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SBox;
@@ -23,6 +24,9 @@ namespace UE::DreamSkill::Editor
 		void Construct(const FArguments&);
 		void Configure(const FWorkspace& Document, FName State);
 		void Sample(int32 AtMs);
+		void FollowCamera(bool Enable);
+		float ViewAngle() const;
+		const FDskCameraPreview& Shots() const { return StageCamera; }
 		void ClearBindings();
 		bool LoadMannequin();
 		TSharedRef<SWidget> BindingPanel();
@@ -46,6 +50,8 @@ namespace UE::DreamSkill::Editor
 		TMap<FName, TStrongObjectPtr<UObject>> Resources;
 		FDreamSkillAction Action;
 		FDreamSkillAnimPlanData Plan;
+		FDskCameraPreview StageCamera;
+		bool bFollowCamera = false;
 		FName Current;
 		int32 TimeMs = 0, LayerCount = 0;
 		float Phase = 0.f;

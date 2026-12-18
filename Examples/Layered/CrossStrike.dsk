@@ -17,6 +17,9 @@ Skill CrossStrike
 
     Action Cast {
         Duration = 900ms
+        Stage = "StrikeCamera.dstage"
+        StageClock = Action
+        Roles { Hero = Self }
         Markers { Impact = 420ms }
         Timeline {
             anim
