@@ -8,6 +8,7 @@
 #include "DskSourceText.h"
 #include "DskLivePreview.h"
 #include "SDskPreview.h"
+#include "SDskPair.h"
 #include "SDskTimeline.h"
 #include "SDskReplay.h"
 #include "Interfaces/IPluginManager.h"
@@ -42,6 +43,22 @@ namespace UE::DreamSkill::Editor
 			Replay->LoadExample(FName(*(TEXT("IA_") + Slot)));
 		}
 		Status = TEXT("已创建并校验  ") + State.ToString() + TEXT("    ·    在输入回放中运行新技能");
+	}
+
+	bool SDskWorkspace::OpenPaired()
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		if (!Plugin || !ConfirmDiscard() || !Open(Plugin->GetBaseDir() / TEXT("Examples/Paired/Paired.dsks"))) { return false; }
+		const auto* Action = Document->FindAction(TEXT("Moon.PairUp"));
+		if (!Action || !Action->Pair.bEnabled) { return false; }
+		for (FName Name : { FName(TEXT("Moon")), FName(TEXT("Chase")), FName(TEXT("Rescue")) }) { Expanded.Add(Name); }
+		Select(TEXT("Moon.PairUp"), Action->Markers.FindRef(TEXT("Commit")));
+		FocusPane(EPane::Skills);
+		FocusPane(EPane::Timeline);
+		FocusPane(EPane::Details);
+		FocusPane(EPane::Pair);
+		Status = TEXT("双人交互    ·    点击角色轨道标题固定单方姿态，拖动标尺检查另一方。");
+		return Paired->LoadExample();
 	}
 
 	bool SDskWorkspace::OpenMinimal()
@@ -171,8 +188,11 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("多人对战示例"), [this] { OpenDuel(); }), 4, true)]
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 10, 0, 0)
-			[Studio::Tool("Icons.Play", TEXT("机关与护盾示例    ·    角色与时钟"), [this] { OpenMinimal(); },
-				TEXT("查看无骨架开门和被动护盾的显式角色"), FStyleColors::AccentBlue)]
+			[SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Play", TEXT("机关与护盾示例    ·    角色与时钟"), [this] { OpenMinimal(); },
+					TEXT("查看无骨架开门和被动护盾的显式角色"), FStyleColors::AccentBlue)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Tool("Icons.Play", TEXT("双人交互示例    ·    月影 / 追击 / 救援"),
+					[this] { OpenPaired(); }, TEXT("在同一视口检查两套骨架、接触与同步"), FStyleColors::AccentBlue)]]
 		];
 	}
 

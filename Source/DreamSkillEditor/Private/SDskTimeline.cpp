@@ -22,6 +22,8 @@ namespace UE::DreamSkill::Editor
 		Selection.Reset();
 		Before.Reset();
 		Cameras = Shots;
+		PairSpec = Action ? Action->Pair : FDreamSkillPairSpec{};
+		HeldA = HeldB = INDEX_NONE;
 		ActionId = Action ? Action->StableId : FGuid();
 		ChannelsByName.Reset();
 		Channels.GetKeys(ChannelsByName);
@@ -97,7 +99,8 @@ namespace UE::DreamSkill::Editor
 		}
 		Box(1, 0, 0, Size.X, Ruler - 1, FStyleColors::Panel);
 		const bool bAnimation = Rows.IsValidIndex(Drag) && Rows[Drag].Track == TEXT("anim") && !bTrim && Selection.Num() == 1;
-		Label(9, 5, FString::Printf(TEXT("%d 段 · 选中 %d"), Rows.Num(), Selection.Num()), FStyleColors::ForegroundHeader, true);
+		Label(9, 5, PairSpec.bEnabled && Rows.IsEmpty() ? FString(TEXT("双人同步轨道"))
+			: FString::Printf(TEXT("%d 段 · 选中 %d"), Rows.Num(), Selection.Num()), FStyleColors::ForegroundHeader, true);
 		if (TrackCounts.Num() > 1) { Label(103, 5, TEXT("拖柄排序"), FStyleColors::AccentBlue); }
 		if (!MovingTrack.IsNone()) { Label(9, 23, TEXT("移动轨道组   /   ") + MovingTrack.ToString(), FStyleColors::AccentBlue); }
 		else if (!DropIssue.IsEmpty()) { Label(9, 23, DropIssue, FStyleColors::Warning); }
@@ -154,6 +157,41 @@ namespace UE::DreamSkill::Editor
 					Last = Left + Measure->Measure(Marker.Label, Studio::Font(9)).X + 10;
 				}
 			}
+		}
+		if (PairSpec.bEnabled)
+		{
+			const int32 Times[] = { 0, Markers.FindRef(TEXT("Align")), Markers.FindRef(TEXT("Contact")),
+				Markers.FindRef(TEXT("Commit")), Markers.FindRef(TEXT("Release")), Duration };
+			for (int32 I = 0; I < 2; ++I)
+			{
+				const float Y = PairTop() + I * RowHeight;
+				const int32 Held = I ? HeldB : HeldA;
+				const auto Tint = I ? FStyleColors::AccentPurple : FStyleColors::AccentBlue;
+				const auto Name = I ? PairSpec.Receiver : PairSpec.Initiator;
+				const auto Pose = I ? PairSpec.ReceiverPose : PairSpec.InitiatorPose;
+				Box(1, 0, Y, Size.X, RowHeight - 1, FStyleColors::Recessed);
+				Box(3, 0, Y, 4, RowHeight - 1, Tint);
+				Label(12, Y + 5, Name.ToString().Left(10), Tint, true);
+				Label(105, Y + 5, Held >= 0 ? TEXT("已固定") : TEXT("同步"), FStyleColors::Foreground);
+				for (int32 K = 0; K < 5; ++K)
+				{
+					const float Left = X(Geo, Times[K]);
+					const int32 Time = Held >= 0 ? Held : CursorMs;
+					const float Alpha = Time >= Times[K] && Time < Times[K + 1] ? .48f : .19f;
+					Box(3, Left, Y + 3, FMath::Max(1.f, X(Geo, Times[K + 1]) - Left - 2), RowHeight - 7,
+						FMath::Lerp(FStyleColors::Panel.GetColor(Style), Tint.GetColor(Style), Alpha), true);
+				}
+				Label(Header + 8, Y + 5, Pose.ToString(), FStyleColors::ForegroundHover, true);
+				if (Held >= 0) { Box(7, X(Geo, Held) - 2, Y + 1, 4, RowHeight - 2, Tint); }
+			}
+			const float Y = PairTop() + 2 * RowHeight;
+			const float Start = X(Geo, Times[2]);
+			const float WidthPx = X(Geo, Times[3]) - Start;
+			Label(12, Y + 5, TEXT("接触约束"), FStyleColors::AccentOrange, true);
+			Box(3, Start, Y + 3, WidthPx, RowHeight - 7, FStyleColors::SelectParent, true);
+			Box(4, Start, Y + 3, 3, RowHeight - 7, FStyleColors::AccentOrange);
+			Box(4, X(Geo, Times[3]), Y + 3, 3, RowHeight - 7, FStyleColors::AccentOrange);
+			Label(Start + 7, Y + 5, PairSpec.FromBone.ToString() + TEXT(" → ") + PairSpec.ToBone.ToString(), FStyleColors::AccentOrange);
 		}
 		const auto Fonts = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		auto Fit = [&](const FString& Value, int32 Pixels, bool Bold)
@@ -349,7 +387,7 @@ namespace UE::DreamSkill::Editor
 			bScrub = true;
 			if (OnSeek) { OnSeek(Anchor); }
 		}
-		else if (Point.Y < Top())
+		else if (Point.Y < PairTop())
 		{
 			const FDskCameraMarker* Chosen = nullptr;
 			for (const auto& Shot : Cameras)
@@ -359,6 +397,17 @@ namespace UE::DreamSkill::Editor
 			if (Chosen && OnShot) { OnShot(*Chosen); }
 			else if (OnSeek) { OnSeek(Anchor); }
 			return Focus();
+		}
+		else if (Point.Y < Top())
+		{
+			const int32 Actor = FMath::FloorToInt((Point.Y - PairTop()) / RowHeight);
+			if (Point.X < Header)
+			{
+				if (Actor < 2 && OnPairHold) { OnPairHold(Actor); }
+				return Focus();
+			}
+			bScrub = true;
+			if (OnSeek) { OnSeek(Anchor); }
 		}
 		else if (I != INDEX_NONE)
 		{

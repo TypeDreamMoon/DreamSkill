@@ -6,6 +6,7 @@
 #include "Misc/MessageDialog.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "SDskPreview.h"
+#include "SDskPair.h"
 #include "SDskTimeline.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -216,6 +217,10 @@ namespace UE::DreamSkill::Editor
 			Details->AddSlot().Padding(0, 2)[Studio::Tool("Icons.ArrowLeft", TEXT("返回动作属性"), [this] { Select(Selected, PositionMs); })];
 			Field(TEXT("源位置"), Studio::Label(FString::Printf(TEXT("%s   ·   %d"), *Site->File, Site->Site.Line), FStyleColors::AccentBlue, 9));
 			return;
+		}
+		if (Action->Pair.bEnabled)
+		{
+			Details->AddSlot()[Paired->Inspector([this] { FocusPane(EPane::Pair); })];
 		}
 		Field(TEXT("当前时间"), SNew(STextBlock).ColorAndOpacity(FStyleColors::AccentBlue)
 			.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%d ms"), PositionMs)); }));

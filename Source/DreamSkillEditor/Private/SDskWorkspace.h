@@ -25,6 +25,8 @@ namespace UE::DreamSkill::Editor
 	class SDskPreview;
 	class SDskReplay;
 	class SDskRoles;
+	class SDskPair;
+	namespace Tests { class FPairWorkspace; }
 
 	class SDskWorkspace final : public SCompoundWidget
 	{
@@ -43,14 +45,15 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FAuthoringFlow;
 		friend class Tests::FTimelineSelectionTest;
 		friend class Tests::FRoleDiagnostics;
+		friend class Tests::FPairWorkspace;
 #endif
 
 	private:
 		TSharedRef<SWidget> Button(FString Label, TFunction<void()> Action);
-		enum class EView { Preview, Graph, Source, Roles };
+		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Count };
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -82,6 +85,7 @@ namespace UE::DreamSkill::Editor
 		void OpenExample();
 		bool OpenLayered();
 		bool OpenMinimal();
+		bool OpenPaired();
 		void OpenDuel();
 		void NewSkill(bool Append);
 		void Visit(FName State);
@@ -125,6 +129,7 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<SDskPreview> Preview;
 		TSharedPtr<SDskReplay> Replay;
 		TSharedPtr<SDskRoles> Roles;
+		TSharedPtr<SDskPair> Paired;
 		FName Selected;
 		FClipClipboard Clipboard;
 		FGuid Clip;

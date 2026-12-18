@@ -7,6 +7,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "SDskPreview.h"
+#include "SDskPair.h"
 #include "SDskReplay.h"
 #include "SDskTimeline.h"
 #include "DesktopPlatformModule.h"
@@ -145,6 +146,7 @@ namespace UE::DreamSkill::Editor
 		PropertyScroll->ClearChildren();
 		bSkillSheet = false;
 		Preview->ClearBindings();
+		Paired->ClearBindings();
 		Selected = NAME_None;
 		PositionMs = 0;
 		Expanded.Reset();

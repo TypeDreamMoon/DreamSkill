@@ -5,6 +5,8 @@
 #include "SDskPreview.h"
 #include "SDskReplay.h"
 #include "SDskRoles.h"
+#include "SDskPair.h"
+#include "SDskTimeline.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -32,7 +34,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Bindings", TEXT("资源"), "Bindings" },
 			{ "DreamSkill.Duel", TEXT("对战"), "Duel" },
 			{ "DreamSkill.Timeline", TEXT("时间轴"), "Timeline" },
-			{ "DreamSkill.Roles", TEXT("角色与时钟"), "Action" }
+			{ "DreamSkill.Roles", TEXT("角色与时钟"), "Action" },
+			{ "DreamSkill.Pair", TEXT("双人交互"), "Duel" }
 		};
 	}
 
@@ -70,6 +73,12 @@ namespace UE::DreamSkill::Editor
 			if (!Preview->Arena->bEnabled) { Preview->UpdatePartners(1, true); }
 		};
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
+		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
+		Paired->OnJump = [this](int32 Time) { bPlaying = false; Seek(Time); };
+		Paired->OnMessage = [this](FString Text) { Status = MoveTemp(Text); };
+		Paired->OnHold = [this](int32 A, int32 B) { Timeline->PairHolds(A, B); };
+		Paired->OnExample = [this] { OpenPaired(); };
+		Timeline->OnPairHold = [this](int32 Index) { Paired->ToggleHold(Index); };
 		PaneContent[int32(EPane::Roles)] = SAssignNew(Roles, SDskRoles);
 		Roles->OnReveal = [this](const FDreamSkillRoleDeclaration& Role)
 		{
@@ -120,7 +129,7 @@ namespace UE::DreamSkill::Editor
 				->Split(Stack(0.185f, { EPane::Skills, EPane::Files }))
 				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.815f)
 					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
-						->Split(Stack(0.60f, { EPane::Preview, EPane::Graph, EPane::Source, EPane::Roles }))
+						->Split(Stack(0.60f, { EPane::Preview, EPane::Pair, EPane::Graph, EPane::Source, EPane::Roles }))
 						->Split(Stack(0.40f, { EPane::Details, EPane::Replay, EPane::Bindings, EPane::Duel })))
 					->Split(Stack(0.44f, { EPane::Timeline }))));
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
@@ -128,6 +137,8 @@ namespace UE::DreamSkill::Editor
 		{
 			// Extend earlier layouts without replacing the user's dock arrangement.
 			FLayoutExtender Extender;
+			Extender.ExtendLayout(FTabId("DreamSkill.Preview"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId("DreamSkill.Pair"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Bindings"), ELayoutExtensionPosition::After,
 				FTabManager::FTab(FTabId("DreamSkill.Duel"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Source"), ELayoutExtensionPosition::After,
@@ -151,6 +162,7 @@ namespace UE::DreamSkill::Editor
 		case EPane::Source: ViewMode = EView::Source; break;
 		case EPane::Preview: ViewMode = EView::Preview; break;
 		case EPane::Roles: ViewMode = EView::Roles; Roles->Poll(); break;
+		case EPane::Pair: ViewMode = EView::Pair; break;
 		case EPane::Details: Side = ESide::Details; break;
 		case EPane::Replay: Side = ESide::Replay; break;
 		default: break;
@@ -176,6 +188,8 @@ namespace UE::DreamSkill::Editor
 				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
 		}
 		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("双人交互示例"), INVTEXT("检查月影、追击与救援的接触姿态和同步标记"), Icons::Get("Duel"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenPaired(); })));
 		Menu.AddMenuEntry(INVTEXT("机关与护盾示例"), INVTEXT("查看双开关、门轴与被动护盾的角色声明和运行时钟"), Icons::Get("Action"),
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenMinimal(); })));
 		Menu.AddMenuEntry(INVTEXT("多人对战示例"), INVTEXT("查看多个对手的接触和反应"), Icons::Get("Duel"),

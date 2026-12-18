@@ -4,6 +4,7 @@
 #include "DskSlate.h"
 #include "SDskPreview.h"
 #include "SDskRoles.h"
+#include "SDskPair.h"
 #include "SDskTimeline.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
@@ -119,6 +120,7 @@ namespace UE::DreamSkill::Editor
 		PositionMs = FMath::Clamp(AtMs, 0, Timeline->EndTime());
 		Timeline->Seek(PositionMs);
 		Preview->Sample(PositionMs);
+		Paired->Sample(PositionMs);
 	}
 
 	void SDskWorkspace::TogglePlay()
@@ -187,6 +189,7 @@ namespace UE::DreamSkill::Editor
 		Preview->Configure(*Document, State);
 		Roles->Configure(Document->Set(), Document->FindAction(State), State);
 		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers(), Document->Set().Channels);
+		Paired->Configure(Document->FindAction(State));
 		BuildLibrary();
 		BuildDetails();
 		Seek(AtMs);

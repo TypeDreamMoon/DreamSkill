@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DreamSkillDefinition.h"
+#include "DreamSkillPair.h"
 #include "DskCameraPreview.h"
 #include "Widgets/SLeafWidget.h"
 
@@ -10,7 +11,7 @@ struct FAssetData;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FTimelineSelectionTest; class FLaneGestureTest; }
+	namespace Tests { class FTimelineSelectionTest; class FLaneGestureTest; class FPairWorkspace; }
 
 	enum class EClipCommand : uint8 { Copy, Paste, Duplicate, Remove, Undo, Redo, Save, Play, Back, Forward };
 
@@ -34,6 +35,8 @@ namespace UE::DreamSkill::Editor
 		bool bSnap = true;
 		float MinimumWidth() const { return Width; }
 		void Seek(int32 Ms);
+		void PairHolds(int32 A, int32 B) { HeldA = A; HeldB = B; Invalidate(EInvalidateWidgetReason::Paint); }
+		TFunction<void(int32)> OnPairHold;
 		TFunction<void(int32)> OnSeek;
 		TFunction<void(FGuid, int32, int32)> OnCommit;
 		TFunction<void(FGuid)> OnPick;
@@ -48,6 +51,7 @@ namespace UE::DreamSkill::Editor
 
 	private:
 		friend class Tests::FTimelineSelectionTest;
+		friend class Tests::FPairWorkspace;
 		friend class Tests::FLaneGestureTest;
 		friend class FWorkspaceCapture;
 		static constexpr float Header = 166.f, Ruler = 43.f, RowHeight = 27.f;
@@ -71,7 +75,8 @@ namespace UE::DreamSkill::Editor
 		void NotifySelection();
 		void CancelGesture();
 		int32 Snapped(const FGeometry& Geo, int32 Delta, bool bFree);
-		float Top() const { return Ruler + (Cameras.Num() ? RowHeight : 0.f); }
+		float PairTop() const { return Ruler + (Cameras.Num() ? RowHeight : 0.f); }
+		float Top() const { return PairTop() + (PairSpec.bEnabled ? 3.f * RowHeight : 0.f); }
 		virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent&) override;
 		virtual bool SupportsKeyboardFocus() const override { return true; }
 		virtual FVector2D ComputeDesiredSize(float) const override;
@@ -88,6 +93,8 @@ namespace UE::DreamSkill::Editor
 		float X(const FGeometry& Geometry, int32 Ms) const;
 		int32 ToTime(const FGeometry& Geometry, float Pixel, bool bFree) const;
 		TArray<FDreamSkillClip> Rows;
+		FDreamSkillPairSpec PairSpec;
+		int32 HeldA = INDEX_NONE, HeldB = INDEX_NONE;
 		TArray<FDskCameraMarker> Cameras;
 		TArray<FLane> Lanes;
 		FGuid ActionId;
