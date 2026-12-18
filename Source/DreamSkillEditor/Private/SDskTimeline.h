@@ -15,6 +15,8 @@ namespace UE::DreamSkill::Editor
 		void Construct(const FArguments&) { SetClipping(EWidgetClipping::ClipToBounds); }
 		void Populate(const FDreamSkillAction* Action, int32 Rate);
 		void Zoom(float Factor);
+		void FocusClip(FGuid Id) { Selected = Id; Invalidate(EInvalidateWidgetReason::Paint); }
+		bool bSnap = true;
 		float MinimumWidth() const { return Width; }
 		void Seek(int32 Ms);
 		TFunction<void(int32)> OnSeek;
