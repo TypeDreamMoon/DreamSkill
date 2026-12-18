@@ -5,7 +5,7 @@ Text-authored combat skills for Unreal Engine 5.8. The plugin compiles skill set
 ## First replay
 
 1. Place this plugin in a C++ project under `Plugins/DreamSkill`, enable DreamSkill and rebuild the editor target.
-2. Open **Tools → DreamSkill Workspace** and select **打开两段连招示例** to load [Training.dsks](Examples/Training/Training.dsks) and run the example. For personal edits, copy the Training folder and open the copy with **打开** (Ctrl+O).
+2. Open **Tools → DreamSkill Workspace** and select **两段连招** to load [Training.dsks](Examples/Training/Training.dsks) and run the example. For personal edits, copy the Training folder and open the copy with **打开** (Ctrl+O).
 3. Open **输入回放** and select **运行** to repeat the following rounds. Each timestamp is in milliseconds.
 
 ~~~text
@@ -19,12 +19,25 @@ The second press waits for the Link window. At 200 ms, Step.Lean changes to Step
 
 ## Workspace
 
+Open **分层打击示例** on the welcome screen or in **窗口** to preview [Layered.dsks](Examples/Layered/Layered.dsks). At 420 ms you can inspect the body and both arm poses, a Niagara burst on the right hand and the selected hit sphere. This example needs DreamStage, the UE mannequin template and the Niagara RadialBurst template.
+
+Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all nine panels with the working copy intact. The layout is saved by Unreal for the local editor.
+
 - **技能 / 文件** searches the current set by slot, action or display name and lists its source files. The central tabs switch between **角色预览** (pose), **状态图** (routes) and **源码** (source).
 - **属性** shows markers and clips. Select a clip to edit its start and end in milliseconds, then choose **更新时间**. Edits preserve authored units and anchors. Shared clips link to their library definition. Ctrl+Enter validates the set and Ctrl+S saves the current file.
 - Click the timeline to give it focus. Space toggles playback and the arrow keys step one frame. Use the transport bar to change speed, loop, toggle snapping or fit the action.
 - **试用 UE 模板人偶** binds the installed UE mannequin and a sample sequence to the current action for preview. Template content must be available. A project Characters directory takes precedence over engine templates. The grid spacing is 50 cm and the reference circle has a radius of 75 cm.
 
-The preview viewport accepts a skeletal mesh and one compatible animation sequence per action. Scrubbing samples a pose without dispatching gameplay. The offline simulator models routing, input ownership, costs and cooldowns. Use a game world to verify collision, abilities, layered animation and rendering.
+### Create and edit
+
+1. **新建技能集** creates a skill, set and route tree. **添加技能** adds a skill, slot, input and entry route to the current set. Save pending edits first. Review the file list before confirming. Creation writes files after validation. The wizard checks name conflicts and external changes.
+2. On the **时间轴** tab, right-click a time or use **+ 轨道**. Insert an animation, Niagara system, sound, combo or cancel window, or reference a hit declared by the skill. Drag a single animation sequence, Niagara system or sound from the Content Browser onto the timeline. The orange playhead marks the drop time. Use **指定动画通道** to choose a specific channel.
+3. Edits to an open timeline update the in-memory skill source. Ctrl+Z undoes one edit. Invalid insertions leave the draft intact. Saving stores resource symbols in the source. The **资源** panel binds assets to symbols for the current preview session. Project runtime bindings are still required.
+4. Select a hit clip. Adjust its bone or socket and dimensions in **属性**, or hold Shift and drag horizontally in the viewport to resize the volume. Escape cancels the gesture. **应用碰撞参数** validates and applies the draft. Shared and inherited definitions remain read-only.
+
+### Preview limits
+
+The preview samples full animation sequences using the compiled action clock, per-layer bone masks and additive settings. Montage sections, facial curves, game-world collision results and notify dispatch require separate in-game verification. Sounds are authored silently. Preview playback can seek backward. Niagara is limited to eight systems and ten seconds of history. Very expensive warm-ups and tiny fixed time steps are skipped. Seeking reconstructs effects at the current pose and cannot restore the historical path of a world-space trail.
 
 ## Building content
 
@@ -63,4 +76,4 @@ For multiplayer, use UDreamSkillNetComponent on a replicated player-owned actor.
 - [VS Code extension](Tools/vscode-dreamskill/README.md) for navigation, syntax, snippets and manual commandlet checks.
 - [DreamMCP manifest](Resources/DreamMCP.json) for read-only status, validation and routing simulation. Start an interactive editor with `-DreamSkillMCP` to opt in. Keep accessible sources under `DreamSource/Skill/`. The service binds to loopback. Do not share the local session record.
 
-Run editor automation with the filter `DreamSkill.` in an isolated project with UE template mannequin content. To verify the revision handoff, use `-DreamSkillPIE` and filter `DreamSkillPIE.ApplyRevision` in an idle test editor. To capture the workspace with a rendering RHI, use `-DreamSkillCapture -DreamSkillSample=<absolute set path>` and filter `DreamSkillCapture.Workspace`. Add `-DreamSkillViews` to also capture the graph, clip inspector and source view.
+Run editor automation with the filter `DreamSkill.` in an isolated project with UE template mannequin content. To verify the revision handoff, use `-DreamSkillPIE` and filter `DreamSkillPIE.ApplyRevision` in an idle test editor. To capture the workspace with a rendering RHI, use `-DreamSkillCapture -DreamSkillSample=<absolute set path>` and filter `DreamSkillCapture.Workspace`. Add `-DreamSkillViews` to also capture the graph, clip inspector and source view. For the built-in example, run the same filter with `-DreamSkillCapture -DreamSkillLayered` to check layer and effect counts and capture both the inspector and the binding panel.
