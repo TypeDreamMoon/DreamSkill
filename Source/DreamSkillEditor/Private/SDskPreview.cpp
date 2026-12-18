@@ -22,6 +22,13 @@
 namespace UE::DreamSkill::Editor
 {
 	/** No ticking world, actor, gameplay animation blueprint or notify dispatch. */
+	class FSkillViewportClient final : public FEditorViewportClient
+	{
+	public:
+		using FEditorViewportClient::FEditorViewportClient;
+		virtual FLinearColor GetBackgroundColor() const override { return FLinearColor(0.052f, 0.069f, 0.083f); }
+	};
+
 	class SDskPreviewViewport final : public SEditorViewport
 	{
 	public:
@@ -96,14 +103,16 @@ namespace UE::DreamSkill::Editor
 		{
 			// SceneViewport can keep the client alive after this widget releases its own reference.
 			TSharedRef<FEditorViewportClient> Result = MakeShareable(
-				new FEditorViewportClient(nullptr, &Scene.Get(), SharedThis(this)),
+				new FSkillViewportClient(nullptr, &Scene.Get(), SharedThis(this)),
 				[KeepAlive = Scene](FEditorViewportClient* Old) { delete Old; });
 			Result->SetViewMode(VMI_Lit);
 			Result->SetRealtime(false);
 			return Result;
 		}
 
-		TSharedRef<FPreviewScene> Scene = MakeShared<FPreviewScene>(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false).SetTransactional(false));
+		TSharedRef<FPreviewScene> Scene = MakeShared<FPreviewScene>(FPreviewScene::ConstructionValues()
+			.SetLightRotation(FRotator(-32.f, 112.f, 0.f)).SetLightBrightness(2.15f)
+			.SetCreatePhysicsScene(false).SetTransactional(false));
 		USkeletalMeshComponent* Body = nullptr; // Referenced by Scene.
 		TMap<FName, TStrongObjectPtr<UAnimSequence>> Clips;
 		TWeakObjectPtr<UAnimSequence> Shown;
@@ -172,6 +181,17 @@ namespace UE::DreamSkill::Editor
 		Phase = DurationMs > 0 ? FMath::Clamp(float(AtMs) / DurationMs, 0.f, 1.f) : 0.f;
 		if (View) { View->Pose(Current, Phase); }
 	}
+
+	#if WITH_DEV_AUTOMATION_TESTS
+	bool SDskPreview::BindPreview(USkeletalMesh* Mesh, UAnimSequence* Sequence)
+	{
+		if (!View) { Host->SetContent(SAssignNew(View, SDskPreviewViewport)); }
+		View->SetBody(Mesh);
+		if (!View->Bind(Current, Sequence)) { return false; }
+		View->Pose(Current, Phase);
+		return true;
+	}
+#endif
 
 	void SDskPreview::ClearBindings()
 	{

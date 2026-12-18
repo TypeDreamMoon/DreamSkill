@@ -24,6 +24,9 @@ namespace UE::DreamSkill::Editor
 		TFunction<void(const FDreamSkillSimFrame&)> OnFrame;
 
 	private:
+		#if WITH_DEV_AUTOMATION_TESTS
+		friend class FWorkspaceCapture;
+#endif
 		void Run(bool bStep);
 		void Jump(int32 Index);
 		TSharedPtr<FWorkspace> Document;

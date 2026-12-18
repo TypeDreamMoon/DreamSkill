@@ -22,6 +22,9 @@ namespace UE::DreamSkill::Editor
 		void Construct(const FArguments&);
 		bool ConfirmDiscard() const;
 		bool Open(const FString& Path);
+#if WITH_DEV_AUTOMATION_TESTS
+		friend class FWorkspaceCapture;
+#endif
 
 	private:
 		TSharedRef<SWidget> Button(FString Label, TFunction<void()> Action);

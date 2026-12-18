@@ -74,11 +74,12 @@ namespace UE::DreamSkill::Editor
 				+ SSplitter::Slot().Value(0.54f)
 				[
 					SNew(SSplitter)
-					+ SSplitter::Slot().Value(0.16f)[SAssignNew(Files, SScrollBox)]
-					+ SSplitter::Slot().Value(0.52f)
+					+ SSplitter::Slot().Value(0.135f)[SAssignNew(Files, SScrollBox)]
+					+ SSplitter::Slot().Value(0.545f)
 					[
 						SAssignNew(Source, SMultiLineEditableTextBox)
-						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
+						.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
+						.AutoWrapText(true)
 						.IsReadOnly_Lambda([this] { return Document->Current().IsEmpty(); })
 						.OnTextChanged_Lambda([this](const FText& Text)
 						{

@@ -31,10 +31,13 @@ namespace UE::DreamSkill::Editor
 			auto Node = [this, Current](FName Id)
 			{
 				const FName Target = Id == TEXT("End") ? FName(TEXT("Idle")) : Id;
-				return SNew(SButton).Text(FText::FromName(Id)).ToolTipText(FText::FromName(Target))
+				const FString Caption = Id.ToString().Replace(TEXT("."), TEXT(".\n"));
+				return SNew(SButton).ContentPadding(FMargin(3, 5)).ToolTipText(FText::FromName(Target))
 					.Clipping(EWidgetClipping::ClipToBounds)
 					.ButtonColorAndOpacity(Target == Current ? FLinearColor(0.08f, 0.64f, 0.68f) : FLinearColor(0.41f, 0.48f, 0.58f))
-					.OnClicked_Lambda([this, Target] { if (OnState) { OnState(Target); } return FReply::Handled(); });
+					.OnClicked_Lambda([this, Target] { if (OnState) { OnState(Target); } return FReply::Handled(); })
+					[ SNew(STextBlock).Text(FText::FromString(Caption)).Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+						.Justification(ETextJustify::Center) ];
 			};
 			for (int32 I = 0; I < Count; ++I)
 			{
@@ -125,7 +128,16 @@ namespace UE::DreamSkill::Editor
 			if (Route.From == Selected) { Outgoing.Add(Route); }
 			else if (Via.IsValid() && Via == Route.StableId) { Group({Route}); }
 		}
-		if (!Outgoing.IsEmpty()) { Group(Outgoing); }
+		if (!Outgoing.IsEmpty())
+		{
+			// Expose a rejected attempt even when the remaining outgoing edges require scrolling.
+			if (Via.IsValid())
+			{
+				const int32 Row = Outgoing.IndexOfByPredicate([Via](const auto& Route) { return Route.StableId == Via; });
+				if (Row > 0) { Outgoing.Swap(0, Row); }
+			}
+			Group(Outgoing);
+		}
 		else if (!Selected.IsNone()) { Routes->AddSlot()[Button(Selected.ToString() + TEXT("   /   Idle"), [this] { Select(TEXT("Idle"), 0); })]; }
 		Routes->ScrollToStart();
 	}
