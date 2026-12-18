@@ -9,12 +9,13 @@ class UPoseableMeshComponent;
 
 namespace UE::DreamSkill::Editor
 {
-	/** Borrowed input for one sample. Root overrides the plan mask with a mesh bone. */
+	/** Borrow one sequence or montage for this sample. Root overrides the plan mask with a mesh bone. */
 	struct FDskPoseLayer
 	{
 		FDreamSkillAnimLayer Layer;
 		UAnimSequence* Sequence = nullptr;
 		FName Root;
+		UAnimMontage* Montage = nullptr;
 	};
 
 	/** Sequence phase at an absolute action time, or -1 outside the live interval. */
@@ -23,7 +24,9 @@ namespace UE::DreamSkill::Editor
 	/**
 	 * Rebuild the local pose from reference in input order, base first. An empty view resets
 	 * the mesh. Invalid active layers are skipped and the first diagnostic is returned.
-	 * The caller owns the component and sequence lifetimes on the game thread.
+	 * OutActiveLayers counts only layers that contributed a valid pose.
+	 * The caller owns the component and asset lifetimes on the game thread.
 	 */
-	bool SamplePoseLayers(UPoseableMeshComponent& Body, int32 AtMs, TConstArrayView<FDskPoseLayer> Layers, FString& Error);
+	bool SamplePoseLayers(UPoseableMeshComponent& Body, int32 AtMs, TConstArrayView<FDskPoseLayer> Layers,
+		FString& Error, int32* OutActiveLayers = nullptr);
 }

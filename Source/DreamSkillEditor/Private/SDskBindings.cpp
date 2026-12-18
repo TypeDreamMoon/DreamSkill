@@ -4,6 +4,7 @@
 #include "DskEffectPreview.h"
 #include "DskSlate.h"
 #include "Animation/AnimSequence.h"
+#include "DreamSkillMontageBuilder.h"
 #include "NiagaraSystem.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Sound/SoundBase.h"
@@ -54,7 +55,7 @@ namespace UE::DreamSkill::Editor
 	{
 		Error.Reset();
 		FName Key = PrimaryKey();
-		UClass* Expected = UAnimSequence::StaticClass();
+		UClass* Expected = UAnimSequenceBase::StaticClass();
 		if (Id.IsValid())
 		{
 			const auto* Clip = Action.Clips.FindByPredicate([Id](const auto& Row) { return Row.StableId == Id; });
@@ -69,10 +70,28 @@ namespace UE::DreamSkill::Editor
 			return false;
 		}
 		if (!CanBind(Asset, Error)) { return false; }
-		if (const auto* Sequence = Cast<UAnimSequence>(Asset))
+		if (auto* Montage = Cast<UAnimMontage>(Asset))
+		{
+			if (Plan.Layers.IsEmpty() && Montage->SlotAnimTracks.Num() != 1)
+			{
+				Error = TEXT("无动画通道的动作需要单轨蒙太奇。");
+				return false;
+			}
+			for (const auto& Layer : Plan.Layers)
+			{
+				FDreamSkillBoundLayer Check;
+				if (FName(*Layer.Source) == Key && !FDreamSkillMontageBuilder::Build(Layer, Montage, Montage->GetSkeleton(), Check, Error)) { return false; }
+			}
+		}
+		else if (const auto* Sequence = Cast<UAnimSequence>(Asset))
 		{
 			for (const auto& Layer : Plan.Layers)
 			{
+				if (FName(*Layer.Source) == Key && !Layer.Section.IsNone())
+				{
+					Error = TEXT("片段指定了 Section，请绑定对应的蒙太奇。");
+					return false;
+				}
 				if (FName(*Layer.Source) == Key && Layer.bAdditive != Sequence->IsValidAdditive())
 				{
 					Error = Layer.bAdditive ? TEXT("该层需要叠加动画序列。") : TEXT("该层需要普通动画序列。");
@@ -102,7 +121,7 @@ namespace UE::DreamSkill::Editor
 			if (Key.IsNone()) { continue; }
 			const bool bAnim = Clip.Track == TEXT("anim");
 			const bool bSound = Clip.Track == TEXT("audio");
-			UClass* Type = bAnim ? UAnimSequence::StaticClass() : bSound ? USoundBase::StaticClass() : UNiagaraSystem::StaticClass();
+			UClass* Type = bAnim ? UAnimSequenceBase::StaticClass() : bSound ? USoundBase::StaticClass() : UNiagaraSystem::StaticClass();
 			const FString Channel = bAnim ? Clip.Channel.ToString() : (bSound ? TEXT("声音") : TEXT("Niagara"));
 			BindingRows->AddSlot().Padding(0, 2)
 			[
@@ -116,6 +135,10 @@ namespace UE::DreamSkill::Editor
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(SObjectPropertyEntryBox).AllowedClass(Type).DisplayThumbnail(false)
+					.OnShouldFilterAsset_Lambda([bAnim](const FAssetData& Asset)
+					{
+						return bAnim && !Asset.IsInstanceOf(UAnimSequence::StaticClass()) && !Asset.IsInstanceOf(UAnimMontage::StaticClass());
+					})
 					.ObjectPath_Lambda([this, Key] { return Bound(Key) ? Bound(Key)->GetPathName() : FString(); })
 					.OnObjectChanged_Lambda([this, Id = Clip.StableId](const FAssetData& Data)
 					{
