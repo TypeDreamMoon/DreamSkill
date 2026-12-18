@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillExtension.h"
+#include "Internationalization/TextChar.h"
 
 namespace UE::DreamSkill::Extensions
 {
@@ -16,11 +17,20 @@ namespace UE::DreamSkill::Extensions
 		{
 			return false;
 		}
+		// Expressions resolve these names before dispatching project functions.
+		static const FName Builtins[] = {TEXT("true"), TEXT("false"), TEXT("Clamp"), TEXT("Min"),
+			TEXT("Max"), TEXT("Table"), TEXT("Curve")};
+		for (FName Builtin : Builtins) { if (Spec.Name == Builtin) { return false; } }
+		const FString Name = Spec.Name.ToString();
 		bool bFirst = true;
-		for (TCHAR C : Spec.Name.ToString())
+		for (int32 I = 0; I < Name.Len(); )
 		{
-			if (!bFirst && C == '.') { bFirst = true; continue; }
-			if (C != '_' && !FChar::IsAlpha(C) && (bFirst || !FChar::IsDigit(C))) { return false; }
+			int32 Width = 1;
+			const UTF32CHAR Ch = FTextChar::GetCodepoint(*Name + I, &Width);
+			I += Width;
+			if (!bFirst && Ch == TEXT('.')) { bFirst = true; continue; }
+			if (Ch != TEXT('_') && !(Ch >= 0x3400 && Ch <= 0x4DBF) && !(Ch >= 0x4E00 && Ch <= 0x9FFF)
+				&& !FTextChar::IsAlpha(Ch) && (bFirst || !FTextChar::IsDigit(Ch))) { return false; }
 			bFirst = false;
 		}
 		return !bFirst;
