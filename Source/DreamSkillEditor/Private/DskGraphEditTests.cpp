@@ -111,6 +111,57 @@ namespace UE::DreamSkill::Editor::GraphEdit::Tests
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGraphRemoveAction, "DreamSkill.Editor.Workspace.GraphEdit.RemoveAction",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FGraphRemoveAction::RunTest(const FString& Parameters)
+	{
+		FWorkspace Doc;
+		if (!TestTrue(TEXT("Open Training"), Open(Doc))) { return false; }
+		FString Error;
+		const FString File = TEXT("Footwork.dsk");
+		const FString Tree = TEXT("Footwork.dtr");
+		const FString OriginalTree = Doc.Draft(Tree);
+		TestTrue(TEXT("Host, entry and referenced action cannot be removed"),
+			!RemoveAction(Doc, TEXT("Idle"), Error) && !RemoveAction(Doc, TEXT("Step.Lean"), Error) &&
+			!RemoveAction(Doc, TEXT("Step.Pivot"), Error) && Error.Contains(TEXT("LinkStep")) && !Doc.Dirty());
+
+		const FName State = TEXT("Step.Turn");
+		const FString Block = TEXT("Action Turn {\r\n        Duration = 200ms\r\n        Transitions { Exit -> End on Completed }\r\n    }");
+		const FString Decorated = Doc.Draft(File).Replace(TEXT("\r\n"), TEXT("\n")).Replace(TEXT("\n"), TEXT("\r\n"))
+			.Replace(TEXT("    Action Pivot"), *(TEXT("    // before\r\n    ") + Block + TEXT(" // after\r\n    Action Pivot")));
+		if (!Doc.ApplyDraft(File, Decorated, Error)) { AddError(Error); return false; }
+		FEdge Edge;
+		const FGuid Link = RouteId(Doc, TEXT("Step.Lean"), TEXT("LinkStep"));
+		if (!ReadEdge(Doc, Link, Edge, Error)) { AddError(Error); return false; }
+		Edge.Fallback = State;
+		if (!WriteEdge(Doc, Link, Edge, Error)) { AddError(Error); return false; }
+		TestTrue(TEXT("Local fallback counts as a reference"), !RemoveAction(Doc, State, Error) && Error.Contains(TEXT("LinkStep")) && Doc.Undo());
+		Edge = {};
+		Edge.Id = TEXT("Back");
+		Edge.From = State;
+		Edge.To = TEXT("Step.Lean");
+		Edge.Trigger = TEXT("Input.Step");
+		if (!WriteEdge(Doc, {}, Edge, Error)) { AddError(Error); return false; }
+		TestTrue(TEXT("External outgoing edge blocks removal without editing the tree"),
+			!RemoveAction(Doc, State, Error) && Error.Contains(TEXT("Back")) && Doc.Current() == Tree && Doc.Undo());
+		Edge.From = TEXT("Step.Pivot");
+		Edge.To = State;
+		if (!WriteEdge(Doc, {}, Edge, Error)) { AddError(Error); return false; }
+		TestTrue(TEXT("External incoming edge also blocks removal"), !RemoveAction(Doc, State, Error) && Error.Contains(TEXT("Back")) && Doc.Undo());
+
+		const FString Set = TEXT("Training.dsks");
+		const FString Shared = Doc.Draft(Set).Replace(TEXT("Skills { Step = Footwork }"), TEXT("Skills {\n        Step = Footwork\n        Clone = Footwork\n    }"));
+		if (!Doc.ApplyDraft(Set, Shared, Error)) { AddError(Error); return false; }
+		TestTrue(TEXT("Protect shared skill"), Doc.FindAction(TEXT("Clone.Turn")) && !RemoveAction(Doc, State, Error) && Doc.Undo());
+		if (!RemoveAction(Doc, State, Error)) { AddError(Error); return false; }
+		TestTrue(TEXT("Only the requested block disappears, preserving comments and CRLF"),
+			!Doc.FindAction(State) && Doc.Text().Equals(Decorated.Replace(*Block, TEXT("")), ESearchCase::CaseSensitive) &&
+			Doc.Draft(Tree).Equals(OriginalTree, ESearchCase::CaseSensitive) && !Doc.Dirty(Set) && !Doc.Dirty(Tree) && Doc.MatchesDisk(File));
+		TestTrue(TEXT("One undo restores the entire action"), Doc.Undo() && Doc.FindAction(State) &&
+			Doc.Text().Equals(Decorated, ESearchCase::CaseSensitive) && Doc.Undo(true) && !Doc.FindAction(State));
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGraphReject, "DreamSkill.Editor.Workspace.GraphEdit.RejectInvalid",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FGraphReject::RunTest(const FString& Parameters)

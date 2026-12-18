@@ -315,7 +315,7 @@ namespace UE::DreamSkill::Editor
 			HoverWire = Wire;
 			FString Tip;
 			if (Gesture == EGesture::None && Wire != INDEX_NONE) { Tip = Wires[Wire].Hint; }
-			if (Gesture == EGesture::None && Node != INDEX_NONE) { Tip = Cards[Node].State.ToString() + TEXT("\n单击选择，拖动布局，双击定位源码"); }
+			if (Gesture == EGesture::None && Node != INDEX_NONE) { Tip = Cards[Node].State.ToString() + TEXT("\n单击选择，拖动布局，双击定位源码，Delete 删除当前动作"); }
 			SetToolTipText(FText::FromString(Tip));
 			Invalidate(EInvalidateWidgetReason::Paint);
 		}
@@ -403,6 +403,11 @@ namespace UE::DreamSkill::Editor
 		if (Form->GetVisibility() == EVisibility::Collapsed && !Event.IsControlDown())
 		{
 			if (Event.GetKey() == EKeys::F) { Fit(); return FReply::Handled(); }
+			if (Event.GetKey() == EKeys::Delete && !Wires.IsValidIndex(HoverWire))
+			{
+				ConfirmRemoveAction();
+				return FReply::Handled();
+			}
 			if (Event.GetKey() == EKeys::Delete && Wires.IsValidIndex(HoverWire))
 			{
 				EditEdge(Wires[HoverWire].Id);

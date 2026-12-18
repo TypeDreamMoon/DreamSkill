@@ -63,6 +63,13 @@ namespace UE::DreamSkill::Editor
 				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, Id = Wire.Id] { EditEdge(Id); })));
 		}
 		if (Wires.IsEmpty()) { Menu.AddWidget(Studio::Label(TEXT("从节点右侧端口拖出一条转移")), FText::GetEmpty()); }
+		if (Document->FindAction(Selected))
+		{
+			Menu.AddMenuSeparator();
+			Menu.AddMenuEntry(INVTEXT("删除当前动作…"), INVTEXT("入口、仍被引用或共享的动作不能删除。"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+				FUIAction(FExecuteAction::CreateSP(this, &SDskGraph::ConfirmRemoveAction)));
+		}
 		return Menu.MakeWidget();
 	}
 
@@ -127,7 +134,7 @@ namespace UE::DreamSkill::Editor
 		if (!bLocked)
 		{
 			Buttons->AddSlot().AutoWidth()[Studio::Surface(FStyleColors::SelectInactive,
-				Studio::Tool("Icons.Check", bCreating ? TEXT("创建") : TEXT("应用"), [this] { Apply(); }), 0, true)];
+				Studio::Tool(bRemoveAction ? "Icons.Delete" : "Icons.Check", bRemoveAction ? TEXT("确认删除动作") : bCreating ? TEXT("创建") : TEXT("应用"), [this] { Apply(); }), 0, true)];
 		}
 		auto Content = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 4, 6)[Studio::Label(Title, FStyleColors::ForegroundHeader, 11, true)]
@@ -138,7 +145,7 @@ namespace UE::DreamSkill::Editor
 					.Text_Lambda([this] { return FText::FromString(Failure); }).AutoWrapText(true)
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Buttons];
-		FLinearColor Back = FLinearColor::Black;
+		FLinearColor Back = FStyleColors::Background.GetSpecifiedColor();
 		Back.A = 0.54f;
 		Form->SetContent(Studio::Surface(Back, SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 			[SNew(SBox).WidthOverride(494)
@@ -231,13 +238,22 @@ namespace UE::DreamSkill::Editor
 		ShowForm((Route.IsValid() ? TEXT("编辑转移    ·    ") : TEXT("创建转移    ·    ")) + Edge.From.ToString(), Fields);
 	}
 
+	void SDskGraph::ConfirmRemoveAction()
+	{
+		if (!Document->FindAction(Selected)) { return; }
+		CloseForm();
+		bRemoveAction = true;
+		ShowForm(TEXT("删除动作    ·    ") + Selected.ToString(), SNew(STextBlock).AutoWrapText(true)
+			.Text(INVTEXT("将从技能草稿移除此动作及其内部声明。请先断开关联的转移。删除后可以撤销。")));
+	}
+
 	void SDskGraph::CloseForm()
 	{
 		Form->SetVisibility(EVisibility::Collapsed);
 		Form->SetContent(SNullWidget::NullWidget);
 		Failure.Reset();
 		Editing.Invalidate();
-		bCreating = bConfirm = bLocked = false;
+		bCreating = bConfirm = bLocked = bRemoveAction = false;
 	}
 
 	void SDskGraph::Apply()
@@ -245,6 +261,21 @@ namespace UE::DreamSkill::Editor
 		if (bLocked || Revision != Document->Set().Fingerprint) { Failure = TEXT("请重新选择要编辑的动作或转移。"); return; }
 		bConfirm = false;
 		Failure.Reset();
+		if (bRemoveAction)
+		{
+			const FName State = Selected;
+			if (GraphEdit::RemoveAction(*Document, State, Failure))
+			{
+				for (auto& Pair : Positions) { Pair.Value.Remove(State); }
+				Positions.Remove(State);
+				FString Slot, Id;
+				State.ToString().Split(TEXT("."), &Slot, &Id);
+				const auto* Skill = Document->Set().Slots.Find(FName(*Slot));
+				const FName Next = Skill ? FName(*(Slot + TEXT(".") + Skill->Entry.ToString())) : FName(TEXT("Idle"));
+				Changed(Next, TEXT("已移除动作    ·    ") + State.ToString());
+			}
+			return;
+		}
 		auto Read = [&](const TSharedPtr<SEditableTextBox>& Input) -> FName
 		{
 			const FString Text = Input->GetText().ToString().TrimStartAndEnd();

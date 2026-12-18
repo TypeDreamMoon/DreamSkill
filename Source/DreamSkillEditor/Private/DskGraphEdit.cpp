@@ -3,6 +3,7 @@
 #include "DskGraphEdit.h"
 #include "Algo/Find.h"
 #include "DskWorkspace.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/Paths.h"
 
 namespace UE::DreamSkill::Editor::GraphEdit
@@ -268,22 +269,96 @@ namespace UE::DreamSkill::Editor::GraphEdit
 		});
 	}
 
+	static void EraseStatement(FString& Source, Lang::FSpan Span)
+	{
+		int32 Start = Span.Offset, End = Span.End();
+		while (Start > 0 && (Source[Start - 1] == ' ' || Source[Start - 1] == '\t')) { --Start; }
+		while (End < Source.Len() && (Source[End] == ' ' || Source[End] == '\t')) { ++End; }
+		if ((Start == 0 || Source[Start - 1] == '\r' || Source[Start - 1] == '\n') &&
+			End < Source.Len() && (Source[End] == '\r' || Source[End] == '\n'))
+		{
+			if (Source[End++] == '\r' && End < Source.Len() && Source[End] == '\n') { ++End; }
+			Source.RemoveAt(Start, End - Start);
+		}
+		else { Source.RemoveAt(Span.Offset, Span.Length); } // Keep inline closing braces and comments.
+	}
+
+	bool RemoveAction(FWorkspace& Workspace, FName State, FString& Error)
+	{
+		Error.Reset();
+		FString SlotName, ActionName;
+		if (!State.ToString().Split(TEXT("."), &SlotName, &ActionName) || !Workspace.FindAction(State))
+		{
+			return Fail(Error, TEXT("请选择有效的技能动作。宿主状态不能删除。"));
+		}
+		const FName Slot(*SlotName), Id(*ActionName);
+		const auto& Set = Workspace.Set();
+		if (Set.Slots.FindChecked(Slot).Entry == Id) { return Fail(Error, TEXT("不能删除入口动作，请先更换技能入口。")); }
+		const FString File = LocalFile(Workspace, Slot);
+		if (File.IsEmpty()) { return Fail(Error, TEXT("不能删除多个槽位共用的动作。")); }
+		const FString Path = Workspace.Root() / File;
+		IPlatformFile& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		if (File != FPaths::GetCleanFilename(File) || Disk.IsReadOnly(*Path) || Disk.IsSymlink(*Path) == ESymlinkResult::Symlink)
+		{
+			return Fail(Error, TEXT("仅可删除本地可写技能文件中的动作。"));
+		}
+		if (!Workspace.MatchesDisk(File)) { return Fail(Error, TEXT("技能文件已被外部修改，请先核对并重新打开。")); }
+		Lang::FDocument Doc;
+		TArray<Lang::FDiagnostic> Diagnostics;
+		if (!Lang::Parse(Workspace.Draft(File), Doc, Diagnostics, File)) { return Fail(Error, TEXT("无法定位技能源码。")); }
+		const auto* Local = Doc.Nodes.FindByPredicate([&](const Lang::FNode& Node)
+		{
+			return Node.Parent == Doc.Root && Node.Kind == Lang::ENodeKind::Action && FName(*Node.Name) == Id;
+		});
+		if (!Local || Local->bOverride || Local->ValueSpan.Length != 0)
+		{
+			return Fail(Error, TEXT("不能删除模板、继承或覆盖的动作。"));
+		}
+
+		auto Connected = [&](FName From, const FDreamSkillTransition& Edge)
+		{
+			Error = FString::Printf(TEXT("请先断开连接  %s · %s  (%s:%d)"), *From.ToString(), *Edge.Id.ToString(), *Edge.SourceFile, Edge.SourceLine);
+			return false;
+		};
+		for (const auto& Route : Set.Routes)
+		{
+			if (Route.Edge.SourceFile.EndsWith(TEXT(".dtr")) &&
+				(Route.From == State || Route.Edge.Target == State || Route.Edge.Fallback == State))
+			{
+				return Connected(Route.From, Route.Edge);
+			}
+		}
+		// An external override can hide a reference that still exists in the authored skill.
+		for (const auto& Pair : Set.Slots)
+		{
+			for (const auto& Action : Pair.Value.Actions)
+			{
+				if (Pair.Key == Slot && Action.Id == Id) { continue; }
+				for (const auto& Edge : Action.Transitions)
+				{
+					if (Edge.Target == State || Edge.Fallback == State || (Pair.Key == Slot && (Edge.Target == Id || Edge.Fallback == Id)))
+					{
+						return Connected(FName(*(Pair.Key.ToString() + TEXT(".") + Action.Id.ToString())), Edge);
+					}
+				}
+			}
+		}
+		TArray<FName> Expected = Workspace.States();
+		Expected.Remove(State);
+		EraseStatement(Doc.Source, Local->Span);
+		return Workspace.ApplyDraft(File, MoveTemp(Doc.Source), Error, [&](const FWorkspace& Candidate)
+		{
+			return Candidate.States() == Expected || Fail(Error, TEXT("该动作被其他技能继承，删除会影响多个节点。"));
+		});
+	}
+
 	bool RemoveEdge(FWorkspace& Workspace, FGuid Route, FString& Error)
 	{
 		Error.Reset();
 		FSite Site;
 		FEdge Original;
 		if (!Locate(Workspace, Route, Site, Original, Error)) { return false; }
-		int32 Start = Site.Span.Offset, End = Site.Span.End();
-		while (Start > 0 && (Site.Source[Start - 1] == ' ' || Site.Source[Start - 1] == '\t')) { --Start; }
-		while (End < Site.Source.Len() && (Site.Source[End] == ' ' || Site.Source[End] == '\t')) { ++End; }
-		if ((Start == 0 || Site.Source[Start - 1] == '\r' || Site.Source[Start - 1] == '\n') &&
-			End < Site.Source.Len() && (Site.Source[End] == '\r' || Site.Source[End] == '\n'))
-		{
-			if (Site.Source[End++] == '\r' && End < Site.Source.Len() && Site.Source[End] == '\n') { ++End; }
-			Site.Source.RemoveAt(Start, End - Start);
-		}
-		else { Site.Source.RemoveAt(Site.Span.Offset, Site.Span.Length); } // Keep inline closing braces and comments.
+		EraseStatement(Site.Source, Site.Span);
 		return Workspace.ApplyDraft(Site.File, MoveTemp(Site.Source), Error, [&](const FWorkspace& Candidate)
 		{
 			const auto* Remaining = Find(Candidate, Original.From, Original.Id);

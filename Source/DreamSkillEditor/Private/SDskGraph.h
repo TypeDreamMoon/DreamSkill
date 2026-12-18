@@ -81,6 +81,8 @@ namespace UE::DreamSkill::Editor
 			TArray<FString> Choices = {}, bool bFixed = false, FString Hint = {});
 		void ShowForm(FString Title, TSharedRef<SWidget> Fields);
 		void NewAction();
+		void ConfirmRemoveAction();
+		bool bRemoveAction = false;
 		void EditEdge(FGuid Route, FName From = NAME_None, FName To = NAME_None);
 		void CloseForm();
 		void Apply();

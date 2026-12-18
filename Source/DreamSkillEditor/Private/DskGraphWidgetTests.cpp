@@ -106,6 +106,10 @@ namespace UE::DreamSkill::Editor::Tests
 			AddError(Graph->Failure);
 			return false;
 		}
+		Graph->ConfirmRemoveAction();
+		TestTrue(TEXT("Delete opens a separate confirmation"), Graph->bRemoveAction && Doc->FindAction(TEXT("Step.Strike")));
+		Graph->CloseForm();
+		TestTrue(TEXT("Cancel preserves new action"), !Graph->bRemoveAction && Doc->FindAction(TEXT("Step.Strike")));
 		auto Find = [&](FName State) { return Graph->Cards.IndexOfByPredicate([State](const auto& Card) { return Card.State == State; }); };
 		const int32 A = Find(TEXT("Step.Lean")), B = Find(TEXT("Step.Strike"));
 		if (!TestTrue(TEXT("Both endpoints visible"), A >= 0 && B >= 0)) { return false; }
