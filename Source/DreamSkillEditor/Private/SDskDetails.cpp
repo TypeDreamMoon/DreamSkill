@@ -2,6 +2,7 @@
 
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
+#include "SDskPreview.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -17,6 +18,8 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::BuildDetails()
 	{
+		Preview->Shapes->Select(*Document, Clip);
+		Preview->InvalidateShape();
 		Details->ClearChildren();
 		Details->ScrollToStart();
 		const auto* Action = Document->FindAction(Selected);
@@ -47,6 +50,16 @@ namespace UE::DreamSkill::Editor
 		];
 		if (Item && Site)
 		{
+			Details->AddSlot()[Preview->Shapes->Controls(Document, [this, Id = Clip](FString Error)
+			{
+				if (!Error.IsEmpty()) { Status = Error; return; }
+				Refresh();
+				Pick(Id);
+			}, [this] { Preview->InvalidateShape(); })];
+			if (Item->Track == TEXT("anim") || Item->Track == TEXT("vfx") || Item->Track == TEXT("audio"))
+			{
+				Details->AddSlot()[Studio::Tool("Icons.Link", TEXT("预览资源绑定"), [this] { FocusPane(EPane::Bindings); })];
+			}
 			Details->AddSlot().Padding(0, 0, 0, 4)
 			[
 				Studio::Surface(FStyleColors::Header, SNew(SVerticalBox)

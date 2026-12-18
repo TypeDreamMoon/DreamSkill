@@ -4,7 +4,11 @@
 #include "DskSlate.h"
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetData.h"
-#include "Components/SkeletalMeshComponent.h"
+#include "DskEffectPreview.h"
+#include "DskPoseLayers.h"
+#include "DskWorkspace.h"
+#include "NiagaraSystem.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -34,6 +38,7 @@ namespace UE::DreamSkill::Editor
 		virtual void Draw(const FSceneView* InView, FPrimitiveDrawInterface* PDI) override
 		{
 			FEditorViewportClient::Draw(InView, PDI);
+			if (Shapes) { Shapes->Draw(PDI, Target.Get()); }
 			if (!bFloor) { return; }
 			const auto Grid = FStyleColors::Panel.GetSpecifiedColor();
 			const auto Axis = FStyleColors::Secondary.GetSpecifiedColor();
@@ -55,6 +60,8 @@ namespace UE::DreamSkill::Editor
 		}
 
 		bool bFloor = true;
+		TSharedPtr<FShapeEditor> Shapes;
+		TWeakObjectPtr<UPoseableMeshComponent> Target;
 	};
 
 	class SDskPreviewViewport final : public SEditorViewport
@@ -63,13 +70,14 @@ namespace UE::DreamSkill::Editor
 		SLATE_BEGIN_ARGS(SDskPreviewViewport) {}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments&)
+		void Construct(const FArguments& Args, TSharedPtr<FShapeEditor> Shapes = nullptr)
 		{
 			SEditorViewport::Construct(SEditorViewport::FArguments());
-			Body = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			Body = NewObject<UPoseableMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 			Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Body->SetDisablePostProcessBlueprint(true);
-			Body->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+			auto& Camera = static_cast<FSkillViewportClient&>(*Client);
+			Camera.Shapes = Shapes;
+			Camera.Target = Body;
 			Scene->AddComponent(Body, FTransform::Identity);
 			// Fill the unlit side of the pose without touching the level's lighting or exposure.
 			Scene->DirectionalLight->SetForwardShadingPriority(1);
@@ -88,6 +96,7 @@ namespace UE::DreamSkill::Editor
 		virtual void Tick(const FGeometry& Geo, double Now, float Delta) override
 		{
 			SEditorViewport::Tick(Geo, Now, Delta);
+			if (Effects.Tick()) { Client->Invalidate(); }
 			const FVector2f Size = Geo.GetLocalSize();
 			if (Mesh() && Size.X > 0 && Size.Y > 0 && !Size.Equals(LastSize, 1.f))
 			{
@@ -124,54 +133,28 @@ namespace UE::DreamSkill::Editor
 
 		void SetBody(USkeletalMesh* Asset)
 		{
-			ResetClips();
-			Body->SetSkeletalMesh(Asset);
+			Effects.Reset();
+			Body->SetSkinnedAssetAndUpdate(Asset);
 			if (Asset) { ResetView(); }
 			Client->Invalidate();
 		}
 
-		USkeletalMesh* Mesh() const { return Body->GetSkeletalMeshAsset(); }
-		UAnimSequence* Clip(FName State) const
+		USkeletalMesh* Mesh() const { return Cast<USkeletalMesh>(Body->GetSkinnedAsset()); }
+		void Pose(FName State, const FDreamSkillAction& Action, int32 AtMs, TConstArrayView<FDskPoseLayer> Input, FString& Error)
 		{
-			const auto* Found = Clips.Find(State);
-			return Found ? Found->Get() : nullptr;
-		}
-
-		void ResetClips()
-		{
-			Clips.Reset();
-			Body->SetAnimation(nullptr);
-			Shown.Reset();
-			Client->Invalidate();
-		}
-
-		bool Bind(FName State, UAnimSequence* Asset)
-		{
-			if (Asset && (!Mesh() || !Mesh()->GetSkeleton() || Asset->GetSkeleton() != Mesh()->GetSkeleton())) { return false; }
-			if (Asset) { Clips.Add(State, TStrongObjectPtr<UAnimSequence>(Asset)); }
-			else { Clips.Remove(State); }
-			return true;
-		}
-
-		void Pose(FName State, float Phase)
-		{
-			if (!Mesh()) { return; }
-			UAnimSequence* Sequence = Clip(State);
-			if (Sequence != Shown.Get())
+			if (Mesh())
 			{
-				Body->SetAnimation(Sequence);
-				Shown = Sequence;
+				SamplePoseLayers(*Body, FMath::Min(AtMs, FMath::Max(0, Action.DurationMs - 1)), Input, Error);
+				Body->UpdateBounds();
+				Body->MarkRenderDynamicDataDirty();
+				Effects.Sample(Scene.Get(), Body, State, &Action, AtMs);
 			}
-			if (Sequence) { Body->SetPosition(Phase * Sequence->GetPlayLength(), false); }
-			Body->TickAnimation(0.f, false);
-			Body->RefreshBoneTransforms();
-			Body->UpdateBounds();
-			Body->MarkRenderDynamicDataDirty();
 			Client->Invalidate();
 		}
 
 	private:
 		friend class FDskPreviewSample;
+		friend class SDskPreview;
 		virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override
 		{
 			// SceneViewport can keep the client alive after this widget releases its own reference.
@@ -190,9 +173,8 @@ namespace UE::DreamSkill::Editor
 		TSharedRef<FPreviewScene> Scene = MakeShared<FPreviewScene>(FPreviewScene::ConstructionValues()
 			.SetLightRotation(FRotator(-32.f, 112.f, 0.f)).SetLightBrightness(2.55f)
 			.SetCreatePhysicsScene(false).SetTransactional(false));
-		USkeletalMeshComponent* Body = nullptr; // Referenced by Scene.
-		TMap<FName, TStrongObjectPtr<UAnimSequence>> Clips;
-		TWeakObjectPtr<UAnimSequence> Shown;
+		UPoseableMeshComponent* Body = nullptr; // Referenced by Scene.
+		FDskEffectPreview Effects;
 		FVector2f LastSize = FVector2f::ZeroVector;
 	};
 
@@ -216,7 +198,7 @@ namespace UE::DreamSkill::Editor
 						Message = FText::GetEmpty();
 					})
 				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 7, 0)[Studio::Label(TEXT("动画序列"), FStyleColors::Foreground, 9)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 7, 0)[Studio::Label(TEXT("主动画"), FStyleColors::Foreground, 9)]
 				+ SHorizontalBox::Slot().FillWidth(1)
 				[
 					SNew(SObjectPropertyEntryBox).DisplayThumbnail(false)
@@ -224,18 +206,13 @@ namespace UE::DreamSkill::Editor
 					.IsEnabled_Lambda([this] { return View && View->Mesh() && !Current.IsNone(); })
 					.ObjectPath_Lambda([this]
 					{
-						const auto* Asset = View ? View->Clip(Current) : nullptr;
+						const auto* Asset = Bound(PrimaryKey());
 						return Asset ? Asset->GetPathName() : FString();
 					})
 				.OnObjectChanged_Lambda([this](const FAssetData& Asset)
 				{
-					if (!View || !View->Bind(Current, Cast<UAnimSequence>(Asset.GetAsset())))
-					{
-						Message = NSLOCTEXT("DreamSkill", "SkeletonMismatch", "Choose a sequence using the selected mesh skeleton.");
-						return;
-					}
-					Message = FText::GetEmpty();
-					View->Pose(Current, Phase);
+					FString Error;
+						if (!BindAsset({}, Asset.GetAsset(), Error)) { Message = FText::FromString(Error); }
 				})
 				], FMargin(10, 5))
 			]
@@ -271,7 +248,12 @@ namespace UE::DreamSkill::Editor
 						{
 							if (!Message.IsEmpty()) { return Message; }
 							if (!View || !View->Mesh()) { return FText::GetEmpty(); }
-							return View->Clip(Current) ? INVTEXT("姿态预览") : INVTEXT("当前动作未绑定序列");
+							if (!PlanError.IsEmpty()) { return FText::FromString(PlanError); }
+							if (!PoseError.IsEmpty()) { return FText::FromString(PoseError); }
+							FString Summary = FString::Printf(TEXT("动画 %d 层    ·    特效 %d"), LayerCount, ActiveEffects());
+							const FString Hint = Shapes->Hint(View->Body);
+							if (!Hint.IsEmpty()) { Summary += TEXT("    /    ") + Hint; }
+							return FText::FromString(Summary);
 						})
 				]
 			]
@@ -280,16 +262,94 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::SetMesh(USkeletalMesh* Asset)
 	{
-		if (!View && Asset) { Host->SetContent(SAssignNew(View, SDskPreviewViewport)); }
-		if (View) { View->SetBody(Asset); }
+		if (!View && Asset) { Host->SetContent(SAssignNew(View, SDskPreviewViewport, Shapes)); }
+		if (View)
+		{
+			View->SetBody(Asset);
+			Sample(TimeMs);
+		}
 	}
 
-
-	void SDskPreview::Sample(FName Action, int32 AtMs, int32 DurationMs)
+	void SDskPreview::InvalidateShape()
 	{
-		Current = Action;
-		Phase = DurationMs > 0 ? FMath::Clamp(float(AtMs) / DurationMs, 0.f, 1.f) : 0.f;
-		if (View) { View->Pose(Current, Phase); }
+		if (View) { View->GetViewportClient()->Invalidate(); }
+	}
+
+	int32 SDskPreview::ActiveEffects() const
+	{
+		return View ? View->Effects.NumActive() : 0;
+	}
+
+	void SDskPreview::Configure(const FWorkspace& Document, FName State)
+	{
+		Current = State;
+		Plan = {};
+		PlanError.Reset();
+		Message = FText::GetEmpty();
+		const auto* Selected = Document.FindAction(State);
+		Action = Selected ? *Selected : FDreamSkillAction();
+		if (Selected)
+		{
+			const auto& Set = Document.Set();
+			for (const auto& Pair : Set.Roles) { Action.Roles.FindOrAdd(Pair.Key, Pair.Value); }
+			auto* Context = NewObject<UDreamSkillSet>();
+			Context->Channels = Set.Channels;
+			Context->ChannelSettings = Set.ChannelSettings;
+			Context->AnimSet = Set.AnimSet;
+			FDreamSkillAnimPlan::Build(*Context, Action, Plan, PlanError);
+		}
+		if (View) { View->Effects.Reset(); }
+		RebuildBindings();
+	}
+
+	void SDskPreview::Sample(int32 AtMs)
+	{
+		TimeMs = AtMs;
+		Phase = Action.DurationMs > 0 ? FMath::Clamp(float(AtMs) / Action.DurationMs, 0.f, 1.f) : 0.f;
+		LayerCount = 0;
+		PoseError.Reset();
+		if (!View || !View->Mesh()) { return; }
+		TArray<FDskPoseLayer, TInlineAllocator<6>> Input;
+		for (const auto& Layer : Plan.Layers)
+		{
+			if (auto* Asset = Cast<UAnimSequence>(Bound(FName(*Layer.Source))))
+			{
+				Input.Add({Layer, Asset, NAME_None});
+			}
+		}
+		if (!Plan.Layers.Num() && PlanError.IsEmpty() && Action.DurationMs)
+		{
+			if (auto* Asset = Cast<UAnimSequence>(Bound(PrimaryKey())))
+			{
+				FDreamSkillAnimLayer Main;
+				Main.EndMs = Action.DurationMs;
+				Main.Sync = EDreamSkillSync::Master;
+				Main.bAdditive = Asset->IsValidAdditive();
+				Input.Add({Main, Asset, NAME_None});
+			}
+		}
+		for (const auto& Layer : Input)
+		{
+			const int32 Local = FMath::Min(AtMs, FMath::Max(0, Action.DurationMs - 1));
+			if (PoseLayerPhase(Layer.Layer, Local, Layer.Sequence->GetPlayLength(), Layer.Sequence->RateScale) >= 0.f) { ++LayerCount; }
+		}
+		for (const auto& Clip : Action.Clips)
+		{
+			const FName Key = FDskEffectPreview::Resource(Clip);
+			if (!Key.IsNone()) { View->Effects.Bind(Key, Cast<UNiagaraSystem>(Bound(Key))); }
+		}
+		View->Pose(Current, Action, AtMs, Input, PoseError);
+	}
+
+	bool SDskPreview::CanBind(UObject* Asset, FString& Error) const
+	{
+		if (auto* Sequence = Cast<UAnimSequence>(Asset); Sequence && View && View->Mesh() &&
+			Sequence->GetSkeleton() != View->Mesh()->GetSkeleton())
+		{
+			Error = TEXT("序列和预览网格需要使用同一套骨架。");
+			return false;
+		}
+		return true;
 	}
 
 	bool SDskPreview::LoadMannequin()
@@ -311,15 +371,26 @@ namespace UE::DreamSkill::Editor
 		auto* Sequence = LoadObject<UAnimSequence>(nullptr, *(PosePath + TEXT(".MM_Attack_01")));
 		if (!Mesh || !Sequence || !Mesh->GetSkeleton() || Mesh->GetSkeleton() != Sequence->GetSkeleton()) { return false; }
 		SetMesh(Mesh);
-		if (!View->Bind(Current, Sequence)) { return false; }
-		View->Pose(Current, Phase);
+		if (!Bound(PrimaryKey())) { SetResource(PrimaryKey(), Sequence); }
+		if (Plan.Layers.Num() > 1)
+		{
+			const FString Idle = Root + TEXT("Mannequins/Anims/Unarmed/MM_Idle");
+			auto* Stand = FPackageName::DoesPackageExist(Idle) ? LoadObject<UAnimSequence>(nullptr, *(Idle + TEXT(".MM_Idle"))) : nullptr;
+			for (const auto& Layer : Plan.Layers)
+			{
+				const FName Key(*Layer.Source);
+				if (!Layer.bAdditive && !Bound(Key)) { SetResource(Key, Layer.Channel == TEXT("LeftArm") && Stand ? Stand : Sequence); }
+			}
+		}
+		Sample(TimeMs);
 		Message = FText::GetEmpty();
 		return true;
 	}
 
 	void SDskPreview::ClearBindings()
 	{
-		if (View) { View->ResetClips(); }
+		Resources.Reset();
+		if (View) { View->Effects.ClearBindings(); }
 		Message = FText::GetEmpty();
 	}
 #if WITH_DEV_AUTOMATION_TESTS
@@ -349,14 +420,23 @@ namespace UE::DreamSkill::Editor
 		Viewport->SetBody(Mesh);
 		const auto* Body = Viewport->Body;
 		if (!TestTrue(TEXT("Preview world only"), Body->IsRegistered() && Body->GetWorld() && Body->GetWorld()->WorldType == EWorldType::EditorPreview
-			&& !Body->GetOwner() && Viewport->Bind(TEXT("Sword.A1"), Sequence))) { return false; }
-		Viewport->Pose(TEXT("Sword.A1"), 0.75f);
-		TestEqual(TEXT("Sample sequence"), Body->GetPosition(), Sequence->GetPlayLength() * 0.75f, 0.00001f);
-		Viewport->Pose(TEXT("Sword.A1"), 0.25f);
-		TestEqual(TEXT("Scrub backwards"), Body->GetPosition(), Sequence->GetPlayLength() * 0.25f, 0.00001f);
-		TestFalse(TEXT("Sampling leaves player stopped"), Body->IsPlaying());
-		Viewport->ResetClips();
-		TestNull(TEXT("Clear action binding"), Viewport->Clip(TEXT("Sword.A1")));
+			&& !Body->GetOwner())) { return false; }
+		FDreamSkillAction TestAction;
+		TestAction.DurationMs = 1000;
+		FDskPoseLayer Layer;
+		Layer.Layer.Sync = EDreamSkillSync::Master;
+		Layer.Layer.EndMs = 1000;
+		Layer.Sequence = Sequence;
+		const TArray<FDskPoseLayer> Layers = { Layer };
+		FString Error;
+		Viewport->Pose(TEXT("Sword.A1"), TestAction, 250, Layers, Error);
+		const auto Hand = Body->GetSocketTransform(TEXT("hand_r"));
+		Viewport->Pose(TEXT("Sword.A1"), TestAction, 750, Layers, Error);
+		Viewport->Pose(TEXT("Sword.A1"), TestAction, 250, Layers, Error);
+		TestTrue(TEXT("Repeatable reverse seek"), Error.IsEmpty() && Body->DoesSocketExist(TEXT("hand_r"))
+			&& Hand.Equals(Body->GetSocketTransform(TEXT("hand_r")), 0.001));
+		Viewport->Pose(TEXT("Sword.A1"), TestAction, 250, {}, Error);
+		TestTrue(TEXT("Restores reference pose"), Error.IsEmpty());
 		TestTrue(TEXT("Source packages unchanged"), Mesh->GetPackage()->IsDirty() == bMeshDirty && Sequence->GetPackage()->IsDirty() == bSequenceDirty);
 		return !HasAnyErrors();
 	}

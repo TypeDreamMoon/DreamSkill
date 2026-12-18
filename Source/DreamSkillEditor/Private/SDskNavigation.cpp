@@ -94,7 +94,7 @@ namespace UE::DreamSkill::Editor
 		const int32 End = Action ? Action->DurationMs : 0;
 		PositionMs = FMath::Clamp(AtMs, 0, End);
 		Timeline->Seek(PositionMs);
-		Preview->Sample(Selected, PositionMs, End);
+		Preview->Sample(PositionMs);
 	}
 
 	void SDskWorkspace::TogglePlay()
@@ -158,6 +158,7 @@ namespace UE::DreamSkill::Editor
 		Clip.Invalidate();
 		FString Slot, Action;
 		if (State.ToString().Split(TEXT("."), &Slot, &Action)) { Expanded.Add(FName(*Slot)); }
+		Preview->Configure(*Document, State);
 		BuildLibrary();
 		BuildDetails();
 		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate);

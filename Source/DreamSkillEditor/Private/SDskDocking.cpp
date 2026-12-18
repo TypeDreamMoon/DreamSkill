@@ -27,6 +27,7 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Source", TEXT("源码"), "Icons.C++" },
 			{ "DreamSkill.Details", TEXT("属性"), "Icons.Settings" },
 			{ "DreamSkill.Replay", TEXT("输入回放"), "Icons.Play" },
+			{ "DreamSkill.Bindings", TEXT("资源"), "Icons.Link" },
 			{ "DreamSkill.Timeline", TEXT("时间轴"), "Icons.EditHierarchy" }
 		};
 	}
@@ -56,6 +57,7 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Source)] = SourcePane();
 		PaneContent[int32(EPane::Details)] = Studio::Surface(FStyleColors::Panel, SAssignNew(Details, SScrollBox), FMargin(10, 7));
 		PaneContent[int32(EPane::Replay)] = Studio::Surface(FStyleColors::Panel, SAssignNew(Replay, SDskReplay, Document), FMargin(9, 5));
+		PaneContent[int32(EPane::Bindings)] = Preview->BindingPanel();
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
 		for (int32 I = 0; I < PaneContent.Num(); ++I)
 		{
@@ -97,13 +99,13 @@ namespace UE::DreamSkill::Editor
 			for (auto Id : Members) { Group->AddTab(Docking::Panes[int32(Id)].Id, ETabState::OpenedTab); }
 			return Group->SetForegroundTab(Docking::Panes[int32(*Members.begin())].Id);
 		};
-		const auto Default = FTabManager::NewLayout("DreamSkillWorkspace_Layout_v1")->AddArea(
+		const auto Default = FTabManager::NewLayout("DreamSkillWorkspace_Layout_v2")->AddArea(
 			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
 				->Split(Stack(0.185f, { EPane::Skills, EPane::Files }))
 				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.815f)
 					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
 						->Split(Stack(0.65f, { EPane::Preview, EPane::Graph, EPane::Source }))
-						->Split(Stack(0.35f, { EPane::Details, EPane::Replay })))
+						->Split(Stack(0.35f, { EPane::Details, EPane::Replay, EPane::Bindings })))
 					->Split(Stack(0.44f, { EPane::Timeline }))));
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
