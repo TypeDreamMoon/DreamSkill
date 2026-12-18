@@ -8,10 +8,10 @@ stage Starfall
     Battlefield local (300, 520, 235) rot (-12, -120, 0) of Hero fov 58
   camera
     0s cut -> Windup hard
-    0.35s cut -> Ascent hard
+    0.2s blend -> Ascent 0.15s
     0.48s push 24cm over 0.55s
     1.2s cut -> Charge hard
     1.5s push 12cm over 0.88s
     2.6s cut -> Release hard
-    2.75s cut -> Battlefield hard
+    2.63s blend -> Battlefield 0.12s
     3.2s blend back 0.2s
