@@ -49,6 +49,7 @@ namespace UE::DreamSkill::Editor
 	private:
 		friend class Tests::FTimelineSelectionTest;
 		friend class Tests::FLaneGestureTest;
+		friend class FWorkspaceCapture;
 		static constexpr float Header = 166.f, Ruler = 43.f, RowHeight = 27.f;
 		static constexpr float Grip = Header - 20.f;
 		struct FLane

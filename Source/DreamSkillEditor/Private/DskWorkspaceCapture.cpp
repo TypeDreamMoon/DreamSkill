@@ -114,6 +114,58 @@ namespace UE::DreamSkill::Editor
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
 			}
+			if (bDuel && Pass >= 4 && Pass < 7 && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillTracks")))
+			{
+				auto& Lane = *Panel->Timeline;
+				const auto Geo = Lane.GetCachedGeometry();
+				const TSet<FKey> Held{EKeys::LeftMouseButton};
+				auto Mouse = [&](float X, int32 Row)
+				{
+					const auto Point = Geo.LocalToAbsolute(FVector2f(X, Lane.Top() + (Row + .45f) * Lane.RowHeight));
+					return FPointerEvent(0, Point, Point, Held, EKeys::LeftMouseButton, 0, FModifierKeysState());
+				};
+				++Pass;
+				if (Pass == 5)
+				{
+					const int32 Hit = Lane.Lanes.IndexOfByPredicate([](const auto& Item) { return Item.Track == TEXT("hit"); });
+					if (Hit >= 0)
+					{
+						Lane.OnMouseButtonDown(Geo, Mouse(Lane.Grip + 10, Hit));
+						Lane.OnMouseMove(Geo, Mouse(40, 0));
+					}
+					Test->TestTrue(TEXT("Drag hit group to front"), Hit >= 0 && Lane.InsertLine == 0);
+				}
+				else if (Pass == 6)
+				{
+					Lane.OnMouseButtonUp(Geo, Mouse(40, 0));
+					Test->TestTrue(TEXT("Reordering is visual only"), Lane.Lanes.Num() && Lane.Lanes[0].Track == TEXT("hit")
+						&& !Panel->Document->Dirty());
+					const int32 Right = Lane.Rows.IndexOfByPredicate([](const auto& Row) { return Row.Channel == TEXT("RightArm"); });
+					if (Lane.Rows.IsValidIndex(Right))
+					{
+						Lane.SetSelection({ Lane.Rows[Right].StableId });
+						Panel->TimelineCommand(EClipCommand::Remove);
+					}
+					const int32 A = Lane.Lanes.IndexOfByPredicate([](const auto& Row) { return Row.Channel == TEXT("LeftArm"); });
+					const int32 B = Lane.Lanes.IndexOfByPredicate([](const auto& Row) { return Row.Channel == TEXT("RightArm"); });
+					if (A >= 0 && B >= 0)
+					{
+						Lane.OnMouseButtonDown(Geo, Mouse(Lane.X(Geo, 50), A));
+						Lane.OnMouseMove(Geo, Mouse(Lane.X(Geo, 100), B));
+					}
+					Test->TestTrue(TEXT("Empty right channel highlighted"), B >= 0 && Lane.TargetLane == B);
+				}
+				else
+				{
+					const int32 To = Lane.TargetLane;
+					if (To >= 0) { Lane.OnMouseButtonUp(Geo, Mouse(Lane.X(Geo, 100), To)); }
+					Test->TestTrue(TEXT("Cross-track move preserves authored time"), Panel->Document->Text().Contains(TEXT("50ms play MM_Attack_02 on RightArm sync Normalized")));
+					Panel->Seek(420);
+					Panel->FocusPane(SDskWorkspace::EPane::Bindings);
+				}
+				Started = FPlatformTime::Seconds();
+				return false;
+			}
 			if (bDuel && Pass < 4)
 			{
 				auto& Arena = *Panel->Preview->Arena;

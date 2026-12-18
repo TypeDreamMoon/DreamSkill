@@ -89,6 +89,11 @@ namespace UE::DreamSkill::Editor
 		const FMinimalViewInfo Gather = View;
 		const FVector Burst = Origin.TransformPosition(FVector(50, -650, 390));
 		TestTrue(TEXT("Second shot at exact boundary"), Sample(1600) && View.Location.Equals(Burst, 0.001) && View.FOV == 58.f);
+		auto* Opponent = NewObject<UPoseableMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		const FTransform Other(FRotator(0, -90, 0), FVector(300, 160, 5));
+		Opponent->SetWorldTransform(Other);
+		TestTrue(TEXT("TargetOrSelf follows the selected opponent"), Camera.Sample(Body, 1600, Base, View, Opponent)
+			&& View.Location.Equals(Other.TransformPosition(FVector(50, -650, 390)), 0.001) && View.FOV == 58.f);
 		const FVector Forward = (Origin.GetLocation() - Burst).GetSafeNormal();
 		TestTrue(TEXT("Half push at 1850"), Sample(1850) && View.Location.Equals(Burst + Forward * 15, 0.001));
 		TestTrue(TEXT("Full push"), Sample(2100) && View.Location.Equals(Burst + Forward * 30, 0.001));
