@@ -183,6 +183,18 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 		}
 		ActionIds.Add(Action.Id);
 		if (!ValidRoles(Action.RoleDeclarations, Error)) { return false; }
+		if (Action.View.bEnabled)
+		{
+			if (Action.bInstant || Action.Pair.bEnabled) { return Fail(Error, Path, TEXT("View conflicts with Instant or Interaction.")); }
+			if (!Action.View.Validate(Action.DurationMs, Error)) { Error = Path + TEXT(".") + Error; return false; }
+			for (const auto& Clip : Action.Clips)
+			{
+				if (Clip.bPresentation && (Clip.Track != TEXT("camera") || Clip.Verb == TEXT("shake")))
+				{
+					return Fail(Error, Path, TEXT("View accepts camera presentation only."));
+				}
+			}
+		}
 		if (Action.Pair.bEnabled && bPassive) { return Fail(Error, Path, TEXT("Interaction cannot be passive.")); }
 		if (Action.Pair.bEnabled && !Action.Pair.Validate(Action, Error))
 		{

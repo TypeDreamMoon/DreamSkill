@@ -124,6 +124,32 @@ namespace UE::DreamSkill::Compiler::Assembly
 		{
 			return Fail(Issues, Doc, *Source, TEXT("DSK3202"), TEXT("Presentation duration must match the action clock."));
 		}
+		if (Action.View.bEnabled)
+		{
+			// The viewer consumes sampled camera poses only. Do not silently run an
+			// external director's world, HUD, sound or restoration commands.
+			auto Reject = [&](int32 At, const TCHAR* Message)
+			{
+				if (const auto* Site = Locations.FindRef(At)) { return Fail(Issues, Doc, *Site, TEXT("DSK4103"), Message); }
+				Issues.Add(FIssue{ Path, { TEXT("DSK4103"), Message, { 0, 0, FMath::Max(1, At), 1 } } });
+				return false;
+			};
+			const auto& Data = Build.Performance;
+			if (!Data.GameplayTag.IsNone() || Build.Business.Num()) { return Reject(Data.SourceLine, TEXT("View does not accept gameplay bindings.")); }
+			if (Data.Marks.Num()) { return Reject(Data.Marks[0].SourceLine, TEXT("View does not accept blocking marks.")); }
+			if (Data.Restore.Num()) { return Reject(Data.Restore[0].SourceLine, TEXT("View must blend back within the camera track before Recover.")); }
+			for (const auto& Entry : Data.Entries)
+			{
+				if (Entry.Track != EDnaStageTrack::Camera || Entry.Verb == EDnaStageVerb::Shake)
+				{
+					return Reject(Entry.SourceLine, TEXT("View only accepts camera poses and blends."));
+				}
+				if (FMath::Max(Entry.End, Entry.Start + Entry.Over) * 1000.f > Action.View.RecoverMs + 0.5f)
+				{
+					return Reject(Entry.SourceLine, TEXT("Camera movement must finish by View.Recover."));
+				}
+			}
+		}
 		const FString Key = Slot.ToString() + TEXT(".") + Action.Id.ToString();
 		Set.Stages.Add(FName(*Key), MakeShared<FDnaStageData>(MoveTemp(Build.Performance)));
 		return true;

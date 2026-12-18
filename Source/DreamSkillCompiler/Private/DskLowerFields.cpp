@@ -147,7 +147,8 @@ namespace UE::DreamSkill::Compiler::Lowering
 					return Invalid(Member, TEXT("Unknown action field or invalid stage binding."));
 				}
 			}
-			else if (Member.Kind == ENodeKind::Timeline || (Member.Kind == ENodeKind::Group && K.Equals(TEXT("Markers")))) { continue; }
+			else if (Member.Kind == ENodeKind::Timeline || (Member.Kind == ENodeKind::Group
+				&& (K.Equals(TEXT("Markers")) || K.Equals(TEXT("View"))))) { continue; }
 			else if (Member.Kind == ENodeKind::Handler || (Member.Kind == ENodeKind::Group && K.Equals(TEXT("Execute"))))
 			{
 				auto& Handler = Out.Handlers.AddDefaulted_GetRef();

@@ -113,7 +113,14 @@ namespace UE::DreamSkill::Compiler::Timeline
 			{
 				return Error(TEXT("DSK3101"), TEXT("Range end must be later than its start at millisecond resolution."));
 			}
-			if (Clip.bPresentation) { return true; }
+			if (Clip.bPresentation)
+			{
+				if (Action.View.bEnabled && (Clip.Track != TEXT("camera") || Clip.Verb == TEXT("shake")))
+				{
+					return Error(TEXT("DSK4103"), TEXT("View supports camera poses only. Conflicting track: ") + Clip.Track.ToString());
+				}
+				return true;
+			}
 
 			const FWords W(Clock.Doc, Node.ValueSpan);
 			const auto BadArgs = [&]() { return Error(TEXT("DSK3104"), TEXT("Invalid arguments for ") + Node.Name + TEXT(": ") + Clip.Arguments); };
@@ -240,6 +247,7 @@ namespace UE::DreamSkill::Compiler
 		Out.DurationMs = Result.DurationMs;
 		Out.bInstant = Result.bInstant;
 		Out.Markers = MoveTemp(Result.Markers);
+		Out.View = Result.View;
 		Out.Windows = MoveTemp(Result.Windows);
 		Out.HitEvents = MoveTemp(Result.HitEvents);
 		Out.Motions = MoveTemp(Result.Motions);

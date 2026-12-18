@@ -99,10 +99,14 @@ namespace UE::DreamSkill::Compiler::Timeline
 	{
 		const FNode* Length = nullptr;
 		const FNode* Definitions = nullptr;
+		const FNode* ViewGroup = nullptr;
+		const FNode* PairGroup = nullptr;
 		for (int32 Index : Action.Children)
 		{
 			const FNode& Node = Doc.Nodes[Index];
 			if (Node.Kind == ENodeKind::Timeline) { Tracks = &Node; }
+			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("View")) { ViewGroup = &Node; }
+			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Interaction")) { PairGroup = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Markers")) { Definitions = &Node; }
 			else if (Node.Kind == ENodeKind::Field && Node.Name == TEXT("Duration")) { Length = &Node; }
 			else if (Node.Kind == ENodeKind::Field && Node.Name == TEXT("Instant"))
@@ -126,6 +130,10 @@ namespace UE::DreamSkill::Compiler::Timeline
 			}
 		}
 
+		if (ViewGroup && (Result.bInstant || PairGroup))
+		{
+			return Fail(Issues, Doc, *ViewGroup, TEXT("DSK4103"), TEXT("View conflicts with Instant or Interaction."));
+		}
 		if (Result.bInstant ? (Length || Tracks) : !Length)
 		{
 			return Fail(Issues, Doc, Action, TEXT("DSK3105"), TEXT("Specify Duration or Instant = true. Instant actions cannot have a timeline."));
@@ -171,6 +179,6 @@ namespace UE::DreamSkill::Compiler::Timeline
 				Result.Markers.Add(FName(*Node.Name), int32(FMath::RoundToInt64(Marker.Ms)));
 			}
 		}
-		return true;
+		return !ViewGroup || ReadView(*ViewGroup, Result);
 	}
 }

@@ -7,6 +7,7 @@
 #include "GameplayTagContainer.h"
 #include "DreamSkillRoles.h"
 #include "DreamSkillPair.h"
+#include "DreamSkillView.h"
 #include "DreamSkillDefinition.generated.h"
 
 /** Compiled action-local interval [StartMs, EndMs). Window names are scoped to the action. */
@@ -325,6 +326,9 @@ struct DREAMSKILLCORE_API FDreamSkillAction
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	FDreamSkillPairSpec Pair;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
+	FDreamSkillViewSpec View;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TArray<FDreamSkillTransition> Transitions;

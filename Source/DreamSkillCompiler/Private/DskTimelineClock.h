@@ -46,6 +46,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 		bool Interval(const FToken& Value, double& Ms, bool bAllowPercent = false) const;
 
 	private:
+		bool ReadView(const FNode& Group, FDreamSkillAction& Result) const;
 		bool Read(const FNode& Node, FSpan Span, FMarker& Value) const;
 		bool Resolve(FMarker& Marker);
 	};
