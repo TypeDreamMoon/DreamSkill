@@ -88,7 +88,7 @@ void UDreamSkillPresentationComponent::RetireEffects()
 			if (auto Released = MoveTemp(Battlefield)) { Released->Stop(); }
 			Entry.Effects->Stop();
 		}
-		else if (Entry.Space && Entry.Space->Status().bFallback && Entry.Effects->Status().bRealm)
+		else if (Entry.Space && Entry.Space->Status().bFallback && Entry.Effects->WasShowingRealm())
 		{
 			SampleEffects(EffectTime);
 			return;

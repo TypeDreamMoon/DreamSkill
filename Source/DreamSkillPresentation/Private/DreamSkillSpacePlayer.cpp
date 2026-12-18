@@ -276,7 +276,7 @@ struct FDreamSkillSpaceRun
 			Fallback(TEXT("Stage pose or view unavailable"));
 			return;
 		}
-		if (Effects) { Effects->BeforeCapture(Realm.Proxy(), Realm.Output(), At); }
+		if (Effects) { Effects->BeforeCapture(Realm.Proxy(), Realm.Output(), At, POV); }
 		if (bClosing || !Realm.Proxy()) { return; }
 		Realm.Advance(At);
 		if (Realm.Capture(POV)) { Presented = At; }

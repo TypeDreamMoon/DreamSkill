@@ -9,6 +9,7 @@
 #include "DreamSkillScreenFX.h"
 
 class UDreamSkillPresentationComponent;
+struct FMinimalViewInfo;
 
 class FDreamSkillBattlefieldFX
 {
@@ -28,8 +29,9 @@ class FDreamSkillEffectPlayer
 public:
 	FDreamSkillEffectPlayer(UDreamSkillPresentationComponent* Component, APlayerController* Local,
 		TSharedRef<const TArray<FDreamSkillEffect>> Tracks, bool bLow);
-	void BeforeCapture(AActor* Proxy, UTextureRenderTarget2D* Output, int32 Ms);
+	void BeforeCapture(AActor* Proxy, UTextureRenderTarget2D* Output, int32 Ms, FMinimalViewInfo& POV);
 	void LeaveRealm();
+	bool WasShowingRealm() const { return bLastShown; }
 	void Sample(int32 Ms, bool bShown, const FDreamSkillMix& Mix);
 	void Stop();
 	FDreamSkillEffectStatus Status() const;
@@ -42,7 +44,8 @@ private:
 	FDreamSkillMaterialFX Material;
 	FDreamSkillScreenFX Screen;
 	int32 Time = INDEX_NONE;
-	bool bBudget, bRealm = false, bMuted = false, bClosed = false, bBusy = false;
+	int32 Grades = 0;
+	bool bBudget, bRealm = false, bLastShown = false, bMuted = false, bClosed = false, bBusy = false;
 	bool Active(const FDreamSkillEffect& Clip, int32 Ms, bool bInside) const;
 	void Clear();
 };

@@ -55,6 +55,8 @@ namespace UE::DreamSkill::Realm
 		Out.DepthOfFieldMinFstop = In.DepthOfFieldMinFstop;
 		Out.bOverride_BloomIntensity = In.bOverride_BloomIntensity;
 		Out.BloomIntensity = In.BloomIntensity;
+		Out.bOverride_SceneColorTint = In.bOverride_SceneColorTint;
+		Out.SceneColorTint = In.SceneColorTint;
 		Out.bOverride_VignetteIntensity = In.bOverride_VignetteIntensity;
 		Out.VignetteIntensity = In.VignetteIntensity;
 		Out.bOverride_MotionBlurAmount = In.bOverride_MotionBlurAmount;

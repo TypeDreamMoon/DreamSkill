@@ -3,6 +3,7 @@
 #include "DreamSkillEffectPlayer.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Camera/CameraTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/ScopeExit.h"
 
@@ -74,7 +75,7 @@ bool FDreamSkillEffectPlayer::Active(const FDreamSkillEffect& Clip, int32 Ms, bo
 	return UE::DreamSkill::Playback::Visible(Clip, Ms, bBudget, bInside);
 }
 
-void FDreamSkillEffectPlayer::BeforeCapture(AActor* Proxy, UTextureRenderTarget2D* Output, int32 Ms)
+void FDreamSkillEffectPlayer::BeforeCapture(AActor* Proxy, UTextureRenderTarget2D* Output, int32 Ms, FMinimalViewInfo& POV)
 {
 	using namespace UE::DreamSkill::Playback;
 	auto* Host = Owner.Get();
@@ -83,6 +84,7 @@ void FDreamSkillEffectPlayer::BeforeCapture(AActor* Proxy, UTextureRenderTarget2
 	ON_SCOPE_EXIT { bBusy = false; if (bClosed) { Clear(); } };
 	if (!bRealm) { Screen.Stop(); }
 	bRealm = true;
+	Grades = 0;
 	TArray<FDreamSkillEffect> LightsAndFX, Materials, Filters;
 	for (const auto& E : *Clips)
 	{
@@ -90,6 +92,20 @@ void FDreamSkillEffectPlayer::BeforeCapture(AActor* Proxy, UTextureRenderTarget2
 		switch (E.Kind)
 		{
 		case K::Light:
+			if (E.Parameter == TEXT("Environment"))
+			{
+				// The outgoing capture is a value. Never mutate a global volume, sky or shared material.
+				auto& PP = POV.PostProcessSettings;
+				const float Weight = FMath::Clamp(E.Weight(Ms) * E.Strength, 0.f, 1.f);
+				if (Weight <= 0.f) { break; }
+				const auto Base = PP.bOverride_SceneColorTint ? PP.SceneColorTint : FLinearColor::White;
+				PP.bOverride_SceneColorTint = true;
+				PP.SceneColorTint = Base * FMath::Lerp(FLinearColor::White, E.Color, Weight);
+				if (POV.PostProcessBlendWeight <= 0.f) { POV.PostProcessBlendWeight = 1.f; }
+				++Grades;
+				break;
+			}
+			[[fallthrough]];
 		case K::Niagara: LightsAndFX.Add(E); break;
 		case K::Screen: Filters.Add(E); break;
 		case K::Material: Materials.Add(E); break;
@@ -105,6 +121,7 @@ void FDreamSkillEffectPlayer::LeaveRealm()
 {
 	if (!bRealm) { return; }
 	bRealm = false;
+	Grades = 0;
 	Screen.Stop();
 	Material.Stop();
 	Scene.Stop();
@@ -118,6 +135,7 @@ void FDreamSkillEffectPlayer::Sample(int32 Ms, bool bShown, const FDreamSkillMix
 	bBusy = true;
 	ON_SCOPE_EXIT { bBusy = false; if (bClosed) { Clear(); } };
 	Time = Ms;
+	bLastShown = bShown;
 	bMuted = Mix.bMuted;
 	if (!bShown) { LeaveRealm(); }
 	TArray<FDreamSkillEffect> Sounds, Filters;
@@ -144,6 +162,7 @@ void FDreamSkillEffectPlayer::Clear()
 	Material.Stop();
 	Scene.Stop();
 	bRealm = false;
+	Grades = 0;
 }
 
 FDreamSkillEffectStatus FDreamSkillEffectPlayer::Status() const
@@ -154,6 +173,7 @@ FDreamSkillEffectStatus FDreamSkillEffectPlayer::Status() const
 	Out.bMuted = bMuted;
 	Out.Particles = Scene.Particles();
 	Out.Lights = Scene.Lights();
+	Out.Environment = Grades;
 	Out.MaterialSlots = Material.Num();
 	Out.Screen = Screen.Num();
 	Out.Voices = Audio.Num();
