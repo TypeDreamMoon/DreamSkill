@@ -23,7 +23,12 @@ namespace UE::DreamSkill::Editor
 			if (!Panel)
 			{
 				bLayered = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillLayered"));
-				if (bLayered)
+				bWelcome = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillWelcome"));
+				if (bWelcome)
+				{
+					Panel = SNew(SDskWorkspace);
+				}
+				else if (bLayered)
 				{
 					Panel = SNew(SDskWorkspace);
 					if (!Panel->OpenLayered())
@@ -57,13 +62,20 @@ namespace UE::DreamSkill::Editor
 					Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
 					if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
 				}
-				Window = SNew(SWindow).Title(INVTEXT("DreamSkill Workspace")).ClientSize(FVector2D(1600, 960))
+				Window = SNew(SWindow).Title(INVTEXT("DreamSkill Workspace")).ClientSize(bWelcome ? FVector2D(1004, 570) : FVector2D(1600, 960))
 					.SizingRule(ESizingRule::FixedSize).SupportsMaximize(false).SupportsMinimize(false)[Panel.ToSharedRef()];
 				FSlateApplication::Get().AddWindow(Window.ToSharedRef());
 				Started = FPlatformTime::Seconds();
 				return false;
 			}
 			if (FPlatformTime::Seconds() - Started < (Pass == 0 ? 4.0 : 0.75)) { return false; }
+			if (bWelcome)
+			{
+				const auto Logo = Panel->WelcomeMark.Pin();
+				const FVector2f Size = Logo ? FVector2f(Logo->GetCachedGeometry().GetLocalSize()) : FVector2f::ZeroVector;
+				Test->TestTrue(TEXT("Welcome mark remains square beside wide actions"), Size.X > 0 && FMath::IsNearlyEqual(Size.X, Size.Y, 0.1f));
+				Test->AddInfo(FString::Printf(TEXT("Welcome logo %.1f x %.1f Slate units"), Size.X, Size.Y));
+			}
 			TArray<FColor> Pixels;
 			FIntVector Size;
 			if (!FSlateApplication::Get().TakeScreenshot(Panel.ToSharedRef(), Pixels, Size) || Pixels.IsEmpty())
@@ -79,14 +91,14 @@ namespace UE::DreamSkill::Editor
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
 			}
-			if (bLayered && Pass == 0)
+			if (!bWelcome && bLayered && Pass == 0)
 			{
 				++Pass;
 				Panel->FocusPane(SDskWorkspace::EPane::Bindings);
 				Started = FPlatformTime::Seconds();
 				return false;
 			}
-			if (!bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
+			if (!bWelcome && !bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
 			{
 				++Pass;
 				Started = FPlatformTime::Seconds();
@@ -114,7 +126,7 @@ namespace UE::DreamSkill::Editor
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
-		bool bLayered = false;
+		bool bLayered = false, bWelcome = false;
 		int32 Pass = 0;
 		double Started = 0;
 	};

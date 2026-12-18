@@ -32,6 +32,7 @@ namespace UE::DreamSkill::Editor
 		bool Open(const FString& Path);
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FWorkspaceCapture;
+		TWeakPtr<SWidget> WelcomeMark;
 		friend class Tests::FStudioWorkflow;
 		friend class Tests::FDockingWorkflow;
 		friend class Tests::FAuthoringFlow;

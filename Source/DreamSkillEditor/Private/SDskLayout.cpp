@@ -119,10 +119,14 @@ namespace UE::DreamSkill::Editor
 
 	TSharedRef<SWidget> SDskWorkspace::Welcome()
 	{
+		const auto Mark = Studio::Glyph("DreamSkill", FStyleColors::AccentBlue, 44);
+#if WITH_DEV_AUTOMATION_TESTS
+		WelcomeMark = Mark;
+#endif
 		return SNew(SBox).VAlign(VAlign_Center).HAlign(HAlign_Center)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Studio::Glyph("DreamSkill", FStyleColors::AccentBlue, 38)]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Mark]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 6)[Studio::Label(TEXT("技能工作区"), FStyleColors::ForegroundHeader, 21, true)]
 			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("创建或打开 .dsks 技能集，编排动作、调整窗口并回放输入。"), FStyleColors::Foreground, 11)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 24, 0, 0)
