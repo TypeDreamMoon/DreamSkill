@@ -68,7 +68,7 @@ namespace UE::DreamSkill::Editor
 						}
 					}
 				}
-				else { Panel->Reveal(Panel->Document->Current()); }
+				else { Panel->Reveal(Panel->Document->Current(), Panel->Caret); }
 				return false;
 			}
 			Window->RequestDestroyWindow();

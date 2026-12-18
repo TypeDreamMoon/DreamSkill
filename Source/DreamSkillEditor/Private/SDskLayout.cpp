@@ -2,6 +2,7 @@
 
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
+#include "DskSourceText.h"
 #include "DskLivePreview.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
@@ -129,7 +130,7 @@ namespace UE::DreamSkill::Editor
 					+ SVerticalBox::Slot().FillHeight(1)
 					[
 						SAssignNew(Source, SMultiLineEditableTextBox).Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
-						.AutoWrapText(true).Padding(10)
+						.Marshaller(MakeShared<FSourceText>()).AutoWrapText(true).Padding(10)
 						.IsReadOnly_Lambda([this] { return Document->Current().IsEmpty(); })
 						.OnTextChanged_Lambda([this](const FText& Text)
 						{
