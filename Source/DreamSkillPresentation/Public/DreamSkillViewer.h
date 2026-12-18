@@ -4,6 +4,7 @@
 
 #include "DreamSkillExecution.h"
 #include "DreamSkillView.h"
+#include "DreamSkillCameraRig.h"
 
 struct FDreamSkillRequest;
 class APlayerController;
@@ -42,6 +43,7 @@ private:
 	TMap<FName, TWeakObjectPtr<AActor>> Roles;
 	FDreamSkillActionHandle Handle;
 	FDreamSkillViewSpec Settings;
+	FDreamSkillCameraRig Rig;
 	int32 LastMs = INDEX_NONE;
 	int32 EndMs = 0;
 	bool bStarting = false;

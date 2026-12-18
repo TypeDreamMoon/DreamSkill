@@ -2,6 +2,7 @@
 
 #include "DreamSkillViewer.h"
 #include "DreamSkillLocalView.h"
+#include "DreamSkillCameraSampler.h"
 #include "DreamSkillBackend.h"
 #include "Camera/CameraTypes.h"
 #include "Engine/DataAsset.h"
@@ -52,11 +53,13 @@ bool FDreamSkillViewer::Begin(APlayerController* Viewer, EDreamSkillViewPolicy P
 	const auto* Action = Request.Action();
 	if (bStarting || IsPlaying() || !Action || !Action->View.bEnabled || Policy >= EDreamSkillViewPolicy::Off ||
 		!IsValid(Owner) || !IsValid(Viewer) || !Viewer->IsLocalController() || Viewer->GetWorld() != Owner->GetWorld() ||
-		!IsValid(StageAsset) || !Action->View.Validate(Action->DurationMs, Error)) { return false; }
+		(!Action->CameraRig.bEnabled && !IsValid(StageAsset)) || !Action->View.Validate(Action->DurationMs, Error)) { return false; }
 	TGuardValue<bool> Guard(bStarting, true);
 	View.Reset();
 	Roles.Reset();
 	LastMs = INDEX_NONE;
+	Rig = Action->CameraRig;
+	if (Rig.bEnabled && !Rig.Validate(Action->DurationMs, Error)) { return false; }
 	Settings = Action->View;
 	Settings.Mode = UE::DreamSkill::Views::Mode(Settings, Policy);
 	EndMs = UE::DreamSkill::Views::End(Settings, Policy);
@@ -96,14 +99,30 @@ bool FDreamSkillViewer::Begin(APlayerController* Viewer, EDreamSkillViewPolicy P
 
 bool FDreamSkillViewer::CameraAt(int32 TimeMs, FMinimalViewInfo& Out) const
 {
-#if DSK_WITH_STAGE
-	const auto* Asset = Cast<UDreamStageAsset>(Stage.Get());
 	auto* Previous = OriginalTarget.Get();
-	if (!Asset || !Origin.IsValid() || !Previous || Previous->GetWorld() != Origin->GetWorld()) { return false; }
-	const auto& Data = Asset->GetStage();
-	if (Data.bLineRelative || !FMath::IsFinite(Data.Duration) || Data.Duration <= 0.f) { return false; }
+	if (!Origin.IsValid() || !Previous || Previous->GetWorld() != Origin->GetWorld()) { return false; }
 	FMinimalViewInfo Base;
 	Previous->CalcCamera(0.f, Base);
+	if (!Origin.IsValid()) { return false; }
+	if (Rig.bEnabled)
+	{
+		auto ResolveFrame = [&](FName Name, FTransform& Frame)
+		{
+			const AActor* Subject = Roles.FindRef(Name).Get();
+			if (!IsValid(Subject) || Subject->IsActorBeingDestroyed() || Subject->GetWorld() != Origin->GetWorld()) { return false; }
+			Frame = Subject->GetActorTransform();
+			return true;
+		};
+		FTransform Anchor, Target;
+		if (!ResolveFrame(Rig.Anchor, Anchor) || (!Rig.LookAt.IsNone() && !ResolveFrame(Rig.LookAt, Target))) { return false; }
+		Out = Base;
+		return FDreamSkillCameraSampler::Sample(Rig, TimeMs, Anchor, Rig.LookAt.IsNone() ? nullptr : &Target, Out);
+	}
+#if DSK_WITH_STAGE
+	const auto* Asset = Cast<UDreamStageAsset>(Stage.Get());
+	if (!Asset) { return false; }
+	const auto& Data = Asset->GetStage();
+	if (Data.bLineRelative || !FMath::IsFinite(Data.Duration) || Data.Duration <= 0.f) { return false; }
 	const float Time = TimeMs * .001f;
 	const auto Pose = ::DreamStage::SampleDnaStage(Data, Time).Camera;
 	if (!Pose.bActive) { Out = Base; return true; }

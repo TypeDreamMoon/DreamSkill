@@ -186,7 +186,7 @@ void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Req
 	ResolveRoles(*Request.Action());
 	const FString Key = Request.Slot.ToString() + TEXT(".") + Current.ActionId.ToString();
 	UDataAsset* Asset = Stages.FindRef(FName(*Key));
-	if (!IsValid(Asset))
+	if (!Request.Action()->CameraRig.bEnabled && !IsValid(Asset))
 	{
 		if (!Request.Action()->Stage.IsEmpty()) { Failure = TEXT("Missing presentation: ") + Key; }
 		return;
