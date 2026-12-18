@@ -35,7 +35,8 @@ namespace UE::DreamSkill::Editor
 				bAuthor = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCombo"));
 				bRoles = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"));
 				bPaired = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired"));
-				bStarfall = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"));
+				bSpace = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillSpace"));
+				bStarfall = bSpace || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"));
 				bRig = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig"));
 				if (bRig)
 				{
@@ -65,7 +66,7 @@ namespace UE::DreamSkill::Editor
 						for (const auto& Issue : Panel->Document->Diagnostics()) { Test->AddError(Issue.Diagnostic.Message); }
 						return true;
 					}
-					Panel->Preview->SetViewPolicy(EDreamSkillViewPolicy::World);
+					Panel->Preview->SetViewPolicy(bSpace ? EDreamSkillViewPolicy::Full : EDreamSkillViewPolicy::World);
 					TArray<UObject*> Assets;
 					for (const auto& Pair : Panel->Preview->Resources) { Assets.Add(Pair.Value.Get()); }
 					FAssetCompilingManager::Get().FinishCompilationForObjects(Assets);
@@ -175,7 +176,7 @@ namespace UE::DreamSkill::Editor
 					Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
 					if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
 				}
-				if (bStarfall && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfallFrames")))
+				if (bStarfall && !bSpace && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfallFrames")))
 				{
 					FrameFolder = FPaths::ProjectSavedDir() / (TEXT("DreamSkillStarfall-") + FGuid::NewGuid().ToString());
 					if (!IFileManager::Get().MakeDirectory(*FrameFolder, true)) { Test->AddError(TEXT("Cannot create capture directory.")); return true; }
@@ -222,6 +223,27 @@ namespace UE::DreamSkill::Editor
 						*Panel->Selected.ToString(), SampleMs, Preview.RigDrawn(), bRigFollow, Lens.Location.X, Lens.Location.Y, Lens.Location.Z,
 						Lens.Rotation.Roll, Lens.FOV, Lens.PostProcessSettings.DepthOfFieldFocalDistance, Lens.PostProcessSettings.DepthOfFieldFstop));
 				}
+			}
+			else if (bSpace)
+			{
+				const auto& Preview = *Panel->Preview;
+				const auto State = Preview.SpaceSample(Panel->PositionMs);
+				const auto& Step = SpaceSteps[Pass];
+				const auto& Spec = Preview.Action.Space;
+				Test->TestTrue(TEXT("Offline Space track and camera at requested action time"),
+					Spec.bEnabled && Panel->Timeline->Space.bEnabled && !Panel->Document->Dirty()
+					&& Panel->PositionMs == Step.Time && Preview.ViewPolicy() == Step.Mode && Preview.LayerCount == 1
+					&& Preview.PoseError.IsEmpty() && Preview.ViewerCamera() == Preview.ViewerSample().bActive);
+				Test->TestTrue(TEXT("Expected entry, return and fallback state"), State.bInside == Step.bInside
+					&& State.bSkipped == Step.bSkip && State.bFallback == !Step.bReady);
+				if (State.bInside)
+				{
+					Test->TestTrue(TEXT("Declared budget only"), State.Size == (Step.Mode == EDreamSkillViewPolicy::LowBudget ? Spec.BudgetSize : Spec.Size));
+				}
+				if (Pass == 0) { WorldFov = Preview.ViewAngle(); }
+				if (Pass == 1) { Test->TestEqual(TEXT("Same offline camera with smaller request"), Preview.ViewAngle(), WorldFov); }
+				Test->AddInfo(FString::Printf(TEXT("Space offline timing only   %s   %d ms   %.1f deg   %s"),
+					Step.Label, Step.Time, Preview.ViewAngle(), *Preview.SpaceStatus()));
 			}
 			else if (bStarfall)
 			{
@@ -331,6 +353,18 @@ namespace UE::DreamSkill::Editor
 					Started = FPlatformTime::Seconds();
 				}
 				Settle = 2;
+				return false;
+			}
+			if (bSpace)
+			{
+				if (++Pass >= int32(UE_ARRAY_COUNT(SpaceSteps))) { Window->RequestDestroyWindow(); return true; }
+				const auto& Step = SpaceSteps[Pass];
+				Panel->Preview->SetViewPolicy(Step.Mode);
+				Panel->Preview->SetSpaceReady(Step.bReady);
+				Panel->Seek(Step.Time);
+				if (Step.bSkip) { Panel->Preview->SkipLocalView(true); }
+				Settle = 2;
+				Started = FPlatformTime::Seconds();
 				return false;
 			}
 			if (bStarfall)
@@ -601,7 +635,26 @@ namespace UE::DreamSkill::Editor
 		FString FrameFolder;
 		int32 SampleIndex = 0, Settle = 0;
 		bool bRig = false, bRigFollow = false;
-		bool bStarfall = false;
+		bool bStarfall = false, bSpace = false;
+		struct FSpaceStep
+		{
+			const TCHAR* Label;
+			EDreamSkillViewPolicy Mode;
+			int32 Time;
+			bool bReady, bSkip, bInside;
+		};
+		static constexpr FSpaceStep SpaceSteps[] = {
+			{TEXT("Full"), EDreamSkillViewPolicy::Full, 1200, true, false, true},
+			{TEXT("LowBudget"), EDreamSkillViewPolicy::LowBudget, 1200, true, false, true},
+			{TEXT("Short"), EDreamSkillViewPolicy::Short, 1200, true, false, false},
+			{TEXT("Off"), EDreamSkillViewPolicy::Off, 1200, true, false, false},
+			{TEXT("Skip"), EDreamSkillViewPolicy::Full, 1200, true, true, false},
+			{TEXT("Fallback"), EDreamSkillViewPolicy::Full, 1200, false, false, false},
+			{TEXT("Before entry"), EDreamSkillViewPolicy::Full, 349, true, false, false},
+			{TEXT("Enter"), EDreamSkillViewPolicy::Full, 350, true, false, true},
+			{TEXT("Return"), EDreamSkillViewPolicy::Full, 2750, true, false, false},
+			{TEXT("Impact"), EDreamSkillViewPolicy::Full, 2800, true, false, false}
+		};
 		float WorldFov = 0.f, WorldEV = 0.f;
 		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false, bRoles = false, bPaired = false;
 		int32 Pass = 0;
@@ -614,7 +667,7 @@ namespace UE::DreamSkill::Editor
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"))
 			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"))
-			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig")))
+			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillSpace")))
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWorkspaceCapture(this));
 		}
