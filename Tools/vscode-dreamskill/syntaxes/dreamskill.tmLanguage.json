@@ -1,0 +1,38 @@
+{
+  "name": "DreamSkill",
+  "scopeName": "source.dreamskill",
+  "patterns": [
+    { "name": "comment.line.double-slash.dreamskill", "match": "//.*$" },
+    {
+      "name": "string.quoted.double.dreamskill",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [{ "name": "constant.character.escape.dreamskill", "match": "\\\\." }]
+    },
+    {
+      "match": "\\b(SkillSet|Skill|Library|Action|Hit|Projectile)\\s+([_\\p{L}][_\\p{L}\\p{N}]*)",
+      "captures": {
+        "1": { "name": "storage.type.dreamskill" },
+        "2": { "name": "entity.name.type.dreamskill" }
+      }
+    },
+    {
+      "match": "\\b(Template|Const)\\s+([_\\p{L}][_\\p{L}\\p{N}]*)\\s+([_\\p{L}][_\\p{L}\\p{N}]*)",
+      "captures": {
+        "1": { "name": "storage.modifier.dreamskill" },
+        "2": { "name": "storage.type.dreamskill" },
+        "3": { "name": "entity.name.function.dreamskill" }
+      }
+    },
+    { "name": "keyword.control.dreamskill", "match": "\\b(use|as|Override|include|on|once|when|within|priority|else|PerAction|PerTarget|OnHit|OnGrant|Execute)\\b" },
+    { "name": "entity.name.section.dreamskill", "match": "\\b(Params|Markers|Timeline|Transitions|Skills|Animation|Channels|Inputs|InputGroups|Costs|Cooldown)\\b" },
+    { "name": "support.type.dreamskill", "match": "\\b(anim|motion|hit|projectile|combo|cancel|defense|control|event|camera|light|mask|vfx|audio|ui|sequence|blocking)\\b" },
+    { "name": "support.function.dreamskill", "match": "\\b(play|window|detect|spawn|apply|emit|warp|rms|block|moveScale|immune|perfect|grant|shake|sound|cut|blend|show|hide)\\b" },
+    { "name": "constant.language.dreamskill", "match": "\\b(true|false|End|Completed)\\b" },
+    { "name": "variable.other.marker.dreamskill", "match": "@[_\\p{L}][_\\p{L}\\p{N}]*" },
+    { "name": "constant.numeric.dreamskill", "match": "\\b[0-9]+(?:\\.[0-9]+)?(?:(?:cm/s|ms|cm|s|f)\\b|%|\\b)" },
+    { "name": "variable.other.property.dreamskill", "match": "[_\\p{L}][_\\p{L}\\p{N}]*(?=\\s*=(?!=))" },
+    { "name": "entity.name.function.dreamskill", "match": "[_\\p{L}][_\\p{L}\\p{N}]*(?=\\s*\\()" },
+    { "name": "keyword.operator.dreamskill", "match": "->|\\.\\.|&&|\\|\\||[=<>!]=?|[-+*/:]" }
+  ]
+}

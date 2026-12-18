@@ -1,0 +1,25 @@
+{
+  "name": "vscode-dreamskill",
+  "displayName": "DreamSkill",
+  "description": "Local DreamSkill navigation and explicit Unreal commandlet checks.",
+  "version": "0.1.0",
+  "publisher": "DreamMoon",
+  "private": true,
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "scripts": { "test": "node --test" },
+  "contributes": {
+    "languages": [{
+      "id": "dreamskill",
+      "aliases": ["DreamSkill"],
+      "extensions": [".dsk", ".dsks", ".dskl"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "dreamskill",
+      "scopeName": "source.dreamskill",
+      "path": "./syntaxes/dreamskill.tmLanguage.json"
+    }],
+    "snippets": [{ "language": "dreamskill", "path": "./snippets/dreamskill.json" }]
+  }
+}

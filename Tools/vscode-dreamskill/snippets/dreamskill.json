@@ -1,0 +1,47 @@
+{
+  "Skill with entry action": {
+    "prefix": "dsk-skill",
+    "body": [
+      "Skill ${1:Slash} {",
+      "\tEntry = ${2:A1}",
+      "\tAction $2 {",
+      "\t\tDuration = ${3:1s}",
+      "\t\tTransitions { Finish -> End on Completed }",
+      "\t}",
+      "}",
+      "$0"
+    ]
+  },
+  "Skill set": {
+    "prefix": "dsk-set",
+    "body": [
+      "SkillSet ${1:Hero} {",
+      "\tCharacter = ${2:BP_Hero}",
+      "\tBackend = GAS",
+      "\tFrameRate = 60",
+      "\tSkills { ${3:Sword} = ${4:Slash} }",
+      "\t$0",
+      "}"
+    ]
+  },
+  "Library": {
+    "prefix": "dsk-library",
+    "body": ["Library ${1:Combat} {", "\tConst Time ${2:Buffer} = ${3:120ms}", "\t$0", "}"]
+  },
+  "Library import": {
+    "prefix": "dsk-use",
+    "body": ["use \"${1:Combat.dskl}\" as ${2:C}$0"]
+  },
+  "Action": {
+    "prefix": "dsk-action",
+    "body": ["Action ${1:Swing} {", "\tDuration = ${2:1s}", "\t$0", "\tTransitions { Finish -> End on Completed }", "}"]
+  },
+  "Hit timeline": {
+    "prefix": "dsk-timeline",
+    "body": ["Timeline {", "\thit", "\t\t${1:200ms}..${2:350ms} detect ${3:Cut}", "}$0"]
+  },
+  "Transition": {
+    "prefix": "dsk-edge",
+    "body": ["${1:Follow} -> ${2:A2} on Input.${3:Light} within ${4:Chain}$0"]
+  }
+}
