@@ -38,6 +38,14 @@ namespace UE::DreamSkill::Editor
 	TSharedRef<SWidget> SDskWorkspace::Transport()
 	{
 		return Studio::Surface(FStyleColors::Header, SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SComboButton).ButtonStyle(&Studio::Flat()).ContentPadding(FMargin(5, 2))
+				.ToolTipText(INVTEXT("在播放头处插入片段。也可以右键点击时间轴，或从内容浏览器拖入动画、Niagara 和声音。"))
+				.IsEnabled_Lambda([this] { const auto* A = Document->FindAction(Selected); return A && A->DurationMs > 0; })
+				.OnGetMenuContent_Lambda([this] { bPlaying = false; return InsertMenu(PositionMs); })
+				.ButtonContent()[Studio::Label(TEXT("+ 轨道"), FStyleColors::AccentBlue, 10, true)]
+			]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(2, 0, 14, 0)
 			[
 				SNew(SComboButton).OnGetMenuContent(this, &SDskWorkspace::Actions)

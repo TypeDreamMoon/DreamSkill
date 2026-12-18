@@ -2,6 +2,11 @@
 
 #include "SDskTimeline.h"
 #include "DskSlate.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Animation/AnimSequence.h"
+#include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
 #include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
@@ -12,6 +17,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskTimeline::Populate(const FDreamSkillAction* Action, int32 Rate)
 	{
+		HoverMs = INDEX_NONE;
 		Selected.Invalidate();
 		Rows.Reset();
 		Markers.Reset();
@@ -150,19 +156,68 @@ namespace UE::DreamSkill::Editor
 			if (TextX + Info.Len() * 7 > Size.X) { TextX = FMath::Max(Header + 4, Left - 8 - Info.Len() * 7); }
 			Label(TextX, Y + 6, Info, FStyleColors::ForegroundHover);
 		}
-		const float Head = X(Geo, CursorMs);
-		Box(6, Head, 19, 1.5f, Size.Y - 19, FStyleColors::AccentBlue);
-		const FString Readout = FString::FromInt(CursorMs);
+		const int32 Needle = HoverMs >= 0 ? HoverMs : CursorMs;
+		const auto NeedleColor = HoverMs >= 0 ? FStyleColors::AccentOrange : FStyleColors::AccentBlue;
+		const float Head = X(Geo, Needle);
+		Box(6, Head, 19, 1.5f, Size.Y - 19, NeedleColor);
+		const FString Readout = FString::FromInt(Needle);
 		const float TagWidth = Readout.Len() * 8 + 16;
 		const float At = FMath::Clamp(Head - TagWidth / 2, Header - 5, float(Size.X) - TagWidth);
-		Box(7, At, 0, TagWidth, 20, FStyleColors::AccentBlue, true);
+		Box(7, At, 0, TagWidth, 20, NeedleColor, true);
 		FSlateDrawElement::MakeText(Out, Layer + 8, Geo.ToPaintGeometry(FVector2f(TagWidth, 20),
 			FSlateLayoutTransform(FVector2f(At + 8, 2))), Readout, Studio::Font(9, true), ESlateDrawEffect::None, FStyleColors::ForegroundInverted.GetColor(Style));
 		return Layer + 8;
 	}
 
+	int32 SDskTimeline::DropTime(const FGeometry& Geo, const FPointerEvent& Event) const
+	{
+		const float Pixel = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).X;
+		return FMath::Min(Pixel < Header ? CursorMs : ToTime(Geo, Pixel, Event.IsShiftDown()), FMath::Max(0, Duration - 1));
+	}
+
+	FReply SDskTimeline::OnDragOver(const FGeometry& Geo, const FDragDropEvent& Event)
+	{
+		const auto Op = Event.GetOperationAs<FAssetDragDropOp>();
+		if (!Op) { return FReply::Unhandled(); }
+		const auto& Items = Op->GetAssets();
+		const bool bSupported = Duration > 0 && Items.Num() == 1 && (Items[0].IsInstanceOf(UAnimSequence::StaticClass())
+			|| Items[0].IsInstanceOf(UNiagaraSystem::StaticClass()) || Items[0].IsInstanceOf(USoundBase::StaticClass()));
+		HoverMs = bSupported ? DropTime(Geo, Event) : INDEX_NONE;
+		Op->SetCursorOverride(bSupported ? EMouseCursor::GrabHandClosed : EMouseCursor::SlashedCircle);
+		Invalidate(EInvalidateWidgetReason::Paint);
+		return FReply::Handled();
+	}
+
+	void SDskTimeline::OnDragLeave(const FDragDropEvent& Event)
+	{
+		HoverMs = INDEX_NONE;
+		if (auto Op = Event.GetOperationAs<FAssetDragDropOp>()) { Op->SetCursorOverride(TOptional<EMouseCursor::Type>()); }
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	FReply SDskTimeline::OnDrop(const FGeometry& Geo, const FDragDropEvent& Event)
+	{
+		auto Op = Event.GetOperationAs<FAssetDragDropOp>();
+		if (!Op) { return FReply::Unhandled(); }
+		OnDragLeave(Event);
+		if (Duration > 0 && Op->GetAssets().Num() == 1 && OnAsset)
+		{
+			OnAsset(Op->GetAssets()[0], DropTime(Geo, Event));
+		}
+		else if (OnError) { OnError(TEXT("请选中有时长的动作，每次只拖入一个资产。")); }
+		return FReply::Handled();
+	}
+
 	FReply SDskTimeline::OnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event)
 	{
+		if (Duration && OnMenu && Event.GetEffectingButton() == EKeys::RightMouseButton)
+		{
+			const int32 At = DropTime(Geo, Event);
+			if (OnSeek) { OnSeek(At); }
+			FSlateApplication::Get().PushMenu(SharedThis(this), FWidgetPath(), OnMenu(At), Event.GetScreenSpacePosition(),
+				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+			return FReply::Handled();
+		}
 		if (!Duration || Event.GetEffectingButton() != EKeys::LeftMouseButton) { return FReply::Unhandled(); }
 		const auto Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
 		const int32 I = FMath::FloorToInt((Point.Y - Ruler) / RowHeight);

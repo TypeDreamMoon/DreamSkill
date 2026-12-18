@@ -72,6 +72,9 @@ namespace UE::DreamSkill::Editor
 				], FMargin(12, 4))
 			])
 		];
+		Timeline->OnError = [this](FString Error) { Status = MoveTemp(Error); };
+		Timeline->OnAsset = [this](const FAssetData& Data, int32 Time) { DropAsset(Data, Time); };
+		Timeline->OnMenu = [this](int32 Time) { return InsertMenu(Time); };
 		Timeline->OnSeek = [this](int32 Time) { bPlaying = false; Seek(Time); };
 		Timeline->OnPick = [this](FGuid Id) { Pick(Id); };
 		Timeline->OnCommit = [this](FGuid Id, int32 Start, int32 End) { EditTiming(Id, Start, End); };

@@ -6,6 +6,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FAssetData;
 class SBox;
 class SDockTab;
 class SMultiLineEditableTextBox;
@@ -15,6 +16,7 @@ class SSearchBox;
 namespace UE::DreamSkill::Editor
 {
 	namespace Tests { class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; }
+	enum class EInsertClip : uint8;
 	class SDskTimeline;
 	class SDskPreview;
 	class SDskReplay;
@@ -52,6 +54,10 @@ namespace UE::DreamSkill::Editor
 		TSharedRef<SWidget> TimelinePane();
 		TSharedRef<SWidget> Welcome();
 		TSharedRef<SWidget> Actions();
+		TSharedRef<SWidget> InsertMenu(int32 Time);
+		void AddClip(int32 Time, EInsertClip Kind, FString Resource, FName Channel = NAME_None, UObject* Asset = nullptr);
+		void DropAsset(const FAssetData& Asset, int32 Time, FName Channel = NAME_None);
+		void ChooseAsset(EInsertClip Kind, int32 Time, FName Channel);
 		void BuildLibrary();
 		void BuildDetails();
 		void EditTiming(FGuid Id, int32 Start, int32 End);
