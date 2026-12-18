@@ -97,8 +97,8 @@ namespace UE::DreamSkill::Editor
 		}
 		Box(1, 0, 0, Size.X, Ruler - 1, FStyleColors::Panel);
 		const bool bAnimation = Rows.IsValidIndex(Drag) && Rows[Drag].Track == TEXT("anim") && !bTrim && Selection.Num() == 1;
-		Label(9, 5, FString::Printf(TEXT("%d 片段   ·   已选 %d"), Rows.Num(), Selection.Num()), FStyleColors::ForegroundHeader, true);
-		if (TrackCounts.Num() > 1) { Label(105, 5, TEXT("拖柄排序"), FStyleColors::AccentBlue); }
+		Label(9, 5, FString::Printf(TEXT("%d 段 · 选中 %d"), Rows.Num(), Selection.Num()), FStyleColors::ForegroundHeader, true);
+		if (TrackCounts.Num() > 1) { Label(103, 5, TEXT("拖柄排序"), FStyleColors::AccentBlue); }
 		if (!MovingTrack.IsNone()) { Label(9, 23, TEXT("移动轨道组   /   ") + MovingTrack.ToString(), FStyleColors::AccentBlue); }
 		else if (!DropIssue.IsEmpty()) { Label(9, 23, DropIssue, FStyleColors::Warning); }
 		else if (bAnimation) { Label(9, 23, TEXT("纵向改通道，横向调时间"), FStyleColors::AccentBlue); }

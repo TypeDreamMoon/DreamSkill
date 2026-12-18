@@ -7,6 +7,7 @@
 #include "AssetCompilingManager.h"
 #include "SDskReplay.h"
 #include "SDskTimeline.h"
+#include "SDskGraph.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
 #include "Misc/AutomationTest.h"
@@ -161,6 +162,27 @@ namespace UE::DreamSkill::Editor
 					}
 				}
 				else { Panel->Reveal(Panel->Document->Current(), Panel->Caret); }
+				return false;
+			}
+			if (!bLayered && !bWelcome && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillAuthor")) && Pass >= 3 && Pass < 6)
+			{
+				++Pass;
+				if (Pass == 4)
+				{
+					Panel->FocusPane(SDskWorkspace::EPane::Graph);
+					Panel->InspectSkill(true);
+				}
+				if (Pass == 5)
+				{
+					if (Panel->Graph->Attempt.IsValid()) { Panel->Graph->EditEdge(Panel->Graph->Attempt); }
+					else { Panel->Graph->NewAction(); }
+				}
+				if (Pass == 6)
+				{
+					Panel->Graph->CloseForm();
+					Panel->Graph->NewAction();
+				}
+				Started = FPlatformTime::Seconds();
 				return false;
 			}
 			Window->RequestDestroyWindow();

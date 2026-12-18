@@ -3,6 +3,7 @@
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
 #include "DskLaneEdit.h"
+#include "SDskGraph.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "SDskPreview.h"
@@ -122,8 +123,8 @@ namespace UE::DreamSkill::Editor
 
 	bool SDskWorkspace::ConfirmDiscard() const
 	{
-		return !Document->Dirty() || FMessageDialog::Open(EAppMsgType::YesNo,
-			INVTEXT("Discard unsaved source edits in all workspace files?")) == EAppReturnType::Yes;
+		return (!Document->Dirty() && !PendingProperties()) || FMessageDialog::Open(EAppMsgType::YesNo,
+			INVTEXT("放弃整个工作区中未保存的源码和未应用的技能属性？")) == EAppReturnType::Yes;
 	}
 
 	void SDskWorkspace::Browse()
@@ -140,6 +141,9 @@ namespace UE::DreamSkill::Editor
 	bool SDskWorkspace::Open(const FString& Path)
 	{
 		if (!Document->Open(Path, Status)) { return false; }
+		Properties.Reset();
+		PropertyScroll->ClearChildren();
+		bSkillSheet = false;
 		Preview->ClearBindings();
 		Selected = NAME_None;
 		PositionMs = 0;
@@ -159,10 +163,20 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::Save()
 	{
+		if (bSkillSheet && PendingProperties()) { Status = TEXT("请先应用技能属性，或重载后再保存。"); return; }
 		if (Document->Current().IsEmpty()) { return; }
 		if (!Document->Dirty(Document->Current())) { Status = TEXT("Current file unchanged."); return; }
 		if (!Document->Valid() && FMessageDialog::Open(EAppMsgType::YesNo, INVTEXT("Validation failed. Save this file as a draft anyway?")) != EAppReturnType::Yes) { return; }
 		if (Document->Save(Status) && Status.IsEmpty()) { Status = TEXT("Saved ") + Document->Current(); }
+	}
+
+	void SDskWorkspace::SaveAll()
+	{
+		if (PendingProperties()) { InspectSkill(true); Status = TEXT("请先应用或重载技能属性。"); return; }
+		if (!Document->Dirty()) { Status = TEXT("所有文件都已保存。"); return; }
+		FString Result;
+		if (Document->SaveAll(Result) && Result.IsEmpty()) { Result = TEXT("已保存并重新校验全部技能文件。"); }
+		Status = MoveTemp(Result);
 	}
 
 	FReply SDskWorkspace::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
@@ -179,9 +193,10 @@ namespace UE::DreamSkill::Editor
 		}
 		if (Event.GetKey() == EKeys::Enter) { CheckSet(); return FReply::Handled(); }
 		const auto Key = Event.GetKey();
-		if (Key == EKeys::S) { Save(); }
+		if (Key == EKeys::S && Event.IsShiftDown()) { SaveAll(); }
+		else if (Key == EKeys::S) { Save(); }
 		else if (Key == EKeys::O) { Browse(); }
-		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !SourceFilter->HasFocusedDescendants() && !Details->HasFocusedDescendants())
+		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !SourceFilter->HasFocusedDescendants() && !Details->HasFocusedDescendants() && !PropertyScroll->HasFocusedDescendants() && !Graph->HasFocusedDescendants())
 		{
 			if (Document->Undo(Key == EKeys::Y || Event.IsShiftDown())) { Refresh(); }
 		}
@@ -247,6 +262,7 @@ namespace UE::DreamSkill::Editor
 					{
 						const FName State(*(Pair.Key.ToString() + TEXT(".") + Action.Id.ToString()));
 						Select(State, Item.StartMs);
+						bSkillSheet = false;
 						Clip = Item.StableId;
 						Timeline->FocusClip(Clip);
 						FocusPane(EPane::Details);

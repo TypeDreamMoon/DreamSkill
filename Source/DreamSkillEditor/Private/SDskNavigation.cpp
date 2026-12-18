@@ -158,6 +158,7 @@ namespace UE::DreamSkill::Editor
 		const auto* Mapping = Document->Set().ClipSources.Find(Id);
 		if (!Mapping) { return; }
 		Clip = Id;
+		bSkillSheet = false;
 		bPlaying = false;
 		const auto& Site = bDefinition && !Mapping->DefinitionFile.IsEmpty() ? Mapping->Definition : Mapping->Site;
 		Show(bDefinition && !Mapping->DefinitionFile.IsEmpty() ? Mapping->DefinitionFile : Mapping->File, Site.Line, Site.Column);

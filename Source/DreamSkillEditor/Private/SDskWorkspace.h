@@ -20,6 +20,8 @@ namespace UE::DreamSkill::Editor
 	enum class EInsertClip : uint8;
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
+	class SDskGraph;
+	class SDskSkillProperties;
 	class SDskPreview;
 	class SDskReplay;
 
@@ -55,6 +57,11 @@ namespace UE::DreamSkill::Editor
 		TSharedRef<SWidget> WindowMenu();
 		TSharedRef<SWidget> Browser(bool bSources);
 		TSharedRef<SWidget> SourcePane();
+		TSharedRef<SWidget> GraphPane();
+		TSharedRef<SWidget> InspectorPane();
+		void UpdateProperties();
+		void InspectSkill(bool Enable);
+		bool PendingProperties() const;
 		TSharedRef<SWidget> TimelinePane();
 		TSharedRef<SWidget> Welcome();
 		TSharedRef<SWidget> Actions();
@@ -79,6 +86,7 @@ namespace UE::DreamSkill::Editor
 		virtual FReply OnPreviewKeyDown(const FGeometry&, const FKeyEvent&) override;
 		void Browse();
 		void Save();
+		void SaveAll();
 		void Refresh(bool bTyping = false);
 		void Show(FString File, int32 Line = 1, int32 Column = 1);
 		void FollowLine(int32 Line);
@@ -91,7 +99,12 @@ namespace UE::DreamSkill::Editor
 
 		TSharedRef<FWorkspace> Document = MakeShared<FWorkspace>();
 		TSharedPtr<SMultiLineEditableTextBox> Source;
-		TSharedPtr<SScrollBox> Files, Sources, Problems, Routes, Details, Horizontal;
+		TSharedPtr<SScrollBox> Files, Sources, Problems, Details, Horizontal, PropertyScroll;
+		TSharedPtr<SDskGraph> Graph;
+		TSharedPtr<SDskSkillProperties> Properties;
+		FName PropertyState;
+		FString PropertyVersion;
+		bool bSkillSheet = false;
 		TSharedPtr<SSearchBox> SourceFilter;
 		TSharedPtr<FTabManager> PaneManager;
 		TSharedPtr<SDockTab> TestOwner;

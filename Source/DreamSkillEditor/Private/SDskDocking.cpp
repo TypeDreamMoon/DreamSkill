@@ -53,9 +53,9 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Skills)] = Browser(false);
 		PaneContent[int32(EPane::Files)] = Browser(true);
 		PaneContent[int32(EPane::Preview)] = SAssignNew(Preview, SDskPreview);
-		PaneContent[int32(EPane::Graph)] = Studio::Surface(FStyleColors::Background, SAssignNew(Routes, SScrollBox), FMargin(12, 8));
+		PaneContent[int32(EPane::Graph)] = GraphPane();
 		PaneContent[int32(EPane::Source)] = SourcePane();
-		PaneContent[int32(EPane::Details)] = Studio::Surface(FStyleColors::Panel, SAssignNew(Details, SScrollBox), FMargin(10, 7));
+		PaneContent[int32(EPane::Details)] = InspectorPane();
 		PaneContent[int32(EPane::Replay)] = Studio::Surface(FStyleColors::Panel, SAssignNew(Replay, SDskReplay, Document), FMargin(9, 5));
 		PaneContent[int32(EPane::Bindings)] = Preview->BindingPanel();
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();

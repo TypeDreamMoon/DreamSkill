@@ -32,6 +32,7 @@ namespace UE::DreamSkill::Editor
 	{
 		FString SetPath;
 		FName State;
+		if (PendingProperties()) { Status = TEXT("请先应用或重载待处理的技能属性。"); InspectSkill(true); return; }
 		if (!ShowSkillWizard(*Document, Append, SetPath, State) || !Open(SetPath)) { return; }
 		Visit(State);
 		FString Slot, Action;
@@ -103,6 +104,11 @@ namespace UE::DreamSkill::Editor
 			[
 				SNew(SBox).IsEnabled_Lambda([this] { return Document->Dirty(Document->Current()); })
 				[Studio::Tool("Icons.Save", TEXT("保存"), [this] { Save(); }, TEXT("保存当前源文件  Ctrl+S"))]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).IsEnabled_Lambda([this] { return Document->Dirty(); })
+				[Studio::Tool("Icons.SaveModified", TEXT("全部保存"), [this] { SaveAll(); }, TEXT("校验并一并保存所有改动的技能文件    Ctrl+Shift+S"))]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90CounterClockwise", {}, [this] { if (Document->Undo()) { Refresh(); } }, TEXT("撤销源码修改  Ctrl+Z"))]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90Clockwise", {}, [this] { if (Document->Undo(true)) { Refresh(); } }, TEXT("重做  Ctrl+Y"))]

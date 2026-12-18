@@ -2,6 +2,9 @@
 
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
+#include "SDskSkillProperties.h"
+#include "Misc/MessageDialog.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "SDskPreview.h"
 #include "SDskTimeline.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -9,6 +12,86 @@
 
 namespace UE::DreamSkill::Editor
 {
+	TSharedRef<SWidget> SDskWorkspace::InspectorPane()
+	{
+		auto Page = [this](bool Skill)
+		{
+			return Studio::Click(SNew(STextBlock).Font(Studio::Font(9, true))
+				.ColorAndOpacity_Lambda([this, Skill] { return bSkillSheet == Skill ? FStyleColors::AccentBlue : FStyleColors::Foreground; })
+				.Text_Lambda([this, Skill]
+				{
+					return Skill ? (PendingProperties() ? INVTEXT("技能属性 *") : INVTEXT("技能属性")) : INVTEXT("动作与片段");
+				}), [this, Skill] { InspectSkill(Skill); }, {}, FMargin(9, 5));
+		};
+		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Studio::Surface(FStyleColors::Header, SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()[Page(false)]
+					+ SHorizontalBox::Slot().AutoWidth()[Page(true)]
+					+ SHorizontalBox::Slot().FillWidth(1)[SNew(SBox)]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBox).Visibility_Lambda([this] { return bSkillSheet && PendingProperties() ? EVisibility::Visible : EVisibility::Collapsed; })
+						[Studio::Tool("Icons.Refresh", TEXT("重载"), [this]
+						{
+							if (FMessageDialog::Open(EAppMsgType::YesNo, INVTEXT("放弃尚未应用的属性输入，重新读取当前动作？")) != EAppReturnType::Yes) { return; }
+							Properties.Reset();
+							UpdateProperties();
+						}, TEXT("放弃表单中的未应用输入，重读当前动作。"))]
+					], FMargin(3, 2))
+			]
+			+ SVerticalBox::Slot().FillHeight(1).Padding(9, 6)
+			[
+				SNew(SWidgetSwitcher).WidgetIndex_Lambda([this] { return bSkillSheet ? 1 : 0; })
+				+ SWidgetSwitcher::Slot()[SAssignNew(Details, SScrollBox)]
+				+ SWidgetSwitcher::Slot()[SAssignNew(PropertyScroll, SScrollBox)]
+			]);
+	}
+
+	bool SDskWorkspace::PendingProperties() const
+	{
+		return Properties && Properties->HasPending();
+	}
+
+	void SDskWorkspace::InspectSkill(bool Enable)
+	{
+		bSkillSheet = Enable;
+		if (Enable) { UpdateProperties(); }
+		FocusPane(EPane::Details);
+	}
+
+	void SDskWorkspace::UpdateProperties()
+	{
+		if (!bSkillSheet || !PropertyScroll || PendingProperties()) { return; }
+		if (Properties && PropertyState == Selected && Document->Set().Fingerprint == PropertyVersion) { return; }
+		PropertyState = Selected;
+		PropertyVersion = Document->Set().Fingerprint;
+		PropertyScroll->ClearChildren();
+		PropertyScroll->ScrollToStart();
+		PropertyScroll->AddSlot().Padding(2, 0, 2, 4)
+		[
+			SNew(STextBlock).Font(Studio::Font(10, true)).ColorAndOpacity(FStyleColors::ForegroundHeader)
+				.Text_Lambda([this]
+				{
+					return FText::FromString(PropertyState.ToString() +
+						(Selected == PropertyState ? TEXT("") : TEXT("    ·    已保留此动作的未应用输入")));
+				}).AutoWrapText(true)
+		];
+		PropertyScroll->AddSlot()
+		[
+			SAssignNew(Properties, SDskSkillProperties).Document(Document).State(PropertyState)
+			.OnApplied_Lambda([this]
+			{
+				Selected = PropertyState;
+				Properties.Reset();
+				Refresh();
+				Status = TEXT("已校验并应用技能属性    ·    Ctrl+Z 撤销    ·    Ctrl+S 保存");
+			})
+			.OnReveal_Lambda([this](FString File, int32 Line, int32 Column) { Reveal(File, Line, Column); })
+		];
+	}
+
 	void SDskWorkspace::EditTiming(FGuid Id, int32 Start, int32 End)
 	{
 		FString Error;
@@ -19,6 +102,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::BuildDetails()
 	{
+		UpdateProperties();
 		Preview->Shapes->Select(*Document, Timeline->GetSelection().Num() > 1 ? FGuid() : Clip);
 		Preview->InvalidateShape();
 		Details->ClearChildren();
