@@ -21,7 +21,7 @@ The second press waits for the Link window. At 200 ms, Step.Lean changes to Step
 
 Open **分层打击示例** on the welcome screen or in **窗口** to preview [Layered.dsks](Examples/Layered/Layered.dsks). At 420 ms you can inspect the body and both arm poses, a Niagara burst on the right hand and the selected hit sphere. This example needs DreamStage, the UE mannequin template and the Niagara RadialBurst template.
 
-Open **星海终焉示例** to compare [World, Override and the short version](Examples/Starfall/README.md). Select a marker to inspect the camera and local exposure at the same action time. Switching preview policies leaves the gameplay definition intact.
+Open **星海终焉示例** to compare [World, Override and the short version](Examples/Starfall/README.md). Select a marker to inspect the camera and local exposure at the same action time. Switching preview policies leaves the gameplay definition intact. The Space track previews the handoff and requested resolution. To render [an independent scene per local player](Examples/Starfall/README.md#opt-in-to-starocean), install DreamRealm alongside DreamSkill, rebuild and bind the scene in your game. The example falls back to a battlefield camera when the scene is unavailable.
 
 Open **摄影机轨迹示例** to [edit camera keys, orbit, focus and aperture](Examples/CameraRig/README.md). The free viewport and final camera share one scene. Use the **镜头** tab to exchange a manual dolly shot with Sequencer or bake a tracked orbit.
 
