@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SDskPreview.h"
+#include "SDskEffects.h"
 #include "AssetCompilingManager.h"
 #include "SDskReplay.h"
 #include "SDskTimeline.h"
@@ -35,8 +36,9 @@ namespace UE::DreamSkill::Editor
 				bAuthor = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCombo"));
 				bRoles = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"));
 				bPaired = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired"));
-				bSpace = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillSpace"));
-				bStarfall = bSpace || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"));
+				bEffects = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillEffects"));
+				bSpace = !bEffects && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillSpace"));
+				bStarfall = bEffects || bSpace || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"));
 				bRig = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig"));
 				if (bRig)
 				{
@@ -66,11 +68,17 @@ namespace UE::DreamSkill::Editor
 						for (const auto& Issue : Panel->Document->Diagnostics()) { Test->AddError(Issue.Diagnostic.Message); }
 						return true;
 					}
-					Panel->Preview->SetViewPolicy(bSpace ? EDreamSkillViewPolicy::Full : EDreamSkillViewPolicy::World);
+					Panel->Preview->SetViewPolicy((bSpace || bEffects) ? EDreamSkillViewPolicy::Full : EDreamSkillViewPolicy::World);
 					TArray<UObject*> Assets;
 					for (const auto& Pair : Panel->Preview->Resources) { Assets.Add(Pair.Value.Get()); }
 					FAssetCompilingManager::Get().FinishCompilationForObjects(Assets);
 					Panel->Seek(1200);
+					if (bEffects)
+					{
+						Panel->FocusPane(SDskWorkspace::EPane::Effects);
+						Panel->Effects->Filter(true);
+						Panel->Effects->Selection = TEXT("Focus");
+					}
 				}
 				else if (bPaired)
 				{
@@ -176,7 +184,7 @@ namespace UE::DreamSkill::Editor
 					Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
 					if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
 				}
-				if (bStarfall && !bSpace && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfallFrames")))
+				if (bStarfall && !bSpace && !bEffects && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfallFrames")))
 				{
 					FrameFolder = FPaths::ProjectSavedDir() / (TEXT("DreamSkillStarfall-") + FGuid::NewGuid().ToString());
 					if (!IFileManager::Get().MakeDirectory(*FrameFolder, true)) { Test->AddError(TEXT("Cannot create capture directory.")); return true; }
@@ -223,6 +231,17 @@ namespace UE::DreamSkill::Editor
 						*Panel->Selected.ToString(), SampleMs, Preview.RigDrawn(), bRigFollow, Lens.Location.X, Lens.Location.Y, Lens.Location.Z,
 						Lens.Rotation.Roll, Lens.FOV, Lens.PostProcessSettings.DepthOfFieldFocalDistance, Lens.PostProcessSettings.DepthOfFieldFstop));
 				}
+			}
+			else if (bEffects)
+			{
+				const auto& Tracks = *Panel->Effects;
+				const auto* Event = Tracks.Picked();
+				Test->TestTrue(TEXT("Visible offline event lanes share the action time and keep the source clean"),
+					Tracks.GetCachedGeometry().GetLocalSize().X > 0 && Tracks.Time == Panel->PositionMs
+					&& Tracks.Time == EffectSteps[Pass].Time && Event && !Tracks.Suppression(*Event)
+					&& Tracks.Muted() == (Pass == 1) && !Panel->Document->Dirty() && Panel->Preview->LayerCount == 1);
+				Test->AddInfo(FString::Printf(TEXT("Offline Effects %d, muted=%d, rows=%d, %s"),
+					Pass, Tracks.Muted(), Tracks.Rows.Num(), *Tracks.Summary()));
 			}
 			else if (bSpace)
 			{
@@ -363,6 +382,17 @@ namespace UE::DreamSkill::Editor
 				Panel->Preview->SetSpaceReady(Step.bReady);
 				Panel->Seek(Step.Time);
 				if (Step.bSkip) { Panel->Preview->SkipLocalView(true); }
+				Settle = 2;
+				Started = FPlatformTime::Seconds();
+				return false;
+			}
+			if (bEffects)
+			{
+				if (++Pass >= int32(UE_ARRAY_COUNT(EffectSteps))) { Window->RequestDestroyWindow(); return true; }
+				Panel->Preview->SetViewPolicy(Pass == 1 ? EDreamSkillViewPolicy::LowBudget : EDreamSkillViewPolicy::Full);
+				Panel->Effects->Mute(Pass == 1);
+				Panel->Seek(EffectSteps[Pass].Time);
+				Panel->Effects->Selection = EffectSteps[Pass].Id;
 				Settle = 2;
 				Started = FPlatformTime::Seconds();
 				return false;
@@ -635,7 +665,11 @@ namespace UE::DreamSkill::Editor
 		FString FrameFolder;
 		int32 SampleIndex = 0, Settle = 0;
 		bool bRig = false, bRigFollow = false;
-		bool bStarfall = false, bSpace = false;
+		bool bStarfall = false, bSpace = false, bEffects = false;
+		struct FEffectStep { int32 Time; const TCHAR* Id; };
+		static constexpr FEffectStep EffectSteps[] = {
+			{1200, TEXT("Focus")}, {1200, TEXT("Focus")}, {2600, TEXT("Rush")}, {2800, TEXT("Strike")}
+		};
 		struct FSpaceStep
 		{
 			const TCHAR* Label;
@@ -667,7 +701,8 @@ namespace UE::DreamSkill::Editor
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"))
 			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillPaired")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillStarfall"))
-			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillSpace")))
+			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCameraRig")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillSpace"))
+			|| FParse::Param(FCommandLine::Get(), TEXT("DreamSkillEffects")))
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWorkspaceCapture(this));
 		}
