@@ -33,6 +33,11 @@ namespace UE::DreamSkill::Editor
 		bool Apply(FWorkspace& Document, FString& Error) const;
 	};
 
+	namespace Shapes
+	{
+		bool OnMesh(const FShapeDraft& Draft, const USkinnedMeshComponent* Body, FShapePose& Pose, FString& Error);
+	}
+
 	class FShapeEditor
 	{
 	public:

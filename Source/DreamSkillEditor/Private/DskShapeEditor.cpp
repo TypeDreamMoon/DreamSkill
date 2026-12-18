@@ -45,7 +45,7 @@ namespace UE::DreamSkill::Editor
 			});
 		}
 
-		static bool OnMesh(const FShapeDraft& Draft, const USkinnedMeshComponent* Body, FShapePose& Pose, FString& Error)
+		bool OnMesh(const FShapeDraft& Draft, const USkinnedMeshComponent* Body, FShapePose& Pose, FString& Error)
 		{
 			if (!Body || !Body->GetSkinnedAsset()) { Error = TEXT("请先选择骨骼网格"); return false; }
 			return Draft.Resolve([Body](FName Name, FTransform& Frame)
@@ -301,7 +301,7 @@ namespace UE::DreamSkill::Editor
 		}
 		else
 		{
-			Note(TEXT("预览中按住 Shift 左右拖动可缩放，按 Esc 取消本次拖动。"), FStyleColors::Foreground);
+			Note(TEXT("拖动视口中的彩色手柄调整尺寸。Shift 拖动等比缩放，Esc 取消。"), FStyleColors::Foreground);
 			if (Draft->Uses > 1) { Note(FString::Printf(TEXT("此修改会影响技能内的 %d 个检测片段。"), Draft->Uses), FStyleColors::Warning); }
 			Panel->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 5, 0, 0)
 			[

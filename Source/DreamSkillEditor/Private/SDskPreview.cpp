@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "DskEffectPreview.h"
 #include "DskPoseLayers.h"
+#include "DskShapeGizmo.h"
 #include "DskWorkspace.h"
 #include "NiagaraSystem.h"
 #include "Components/PoseableMeshComponent.h"
@@ -40,6 +41,7 @@ namespace UE::DreamSkill::Editor
 		{
 			FEditorViewportClient::Draw(InView, PDI);
 			if (Shapes) { Shapes->Draw(PDI, Target.Get()); }
+			Gizmo.Draw(InView, PDI, Target.Get(), Shapes);
 			if (!bFloor) { return; }
 			const auto Grid = FStyleColors::Panel.GetSpecifiedColor();
 			const auto Axis = FStyleColors::Secondary.GetSpecifiedColor();
@@ -60,6 +62,7 @@ namespace UE::DreamSkill::Editor
 			}
 		}
 
+		FShapeGizmo Gizmo;
 		bool bFloor = true;
 		TSharedPtr<FShapeEditor> Shapes;
 		TWeakObjectPtr<UPoseableMeshComponent> Target;
@@ -89,8 +92,15 @@ namespace UE::DreamSkill::Editor
 			USlateThemeManager::Get().OnThemeChanged().AddSP(SharedThis(this), &SDskPreviewViewport::ThemeChanged);
 		}
 
+		FShapeGizmo& Handles() const { return static_cast<FSkillViewportClient&>(*Client).Gizmo; }
+
 		virtual FReply OnPreviewMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event) override
 		{
+			if (!Event.IsShiftDown() && Event.GetEffectingButton() == EKeys::LeftMouseButton && Handles().Begin(Geo, Event))
+			{
+				Client->Invalidate();
+				return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+			}
 			const auto Shapes = static_cast<FSkillViewportClient&>(*Client).Shapes;
 			const auto Selected = Shapes ? Shapes->Selection() : nullptr;
 			if (!Mesh() || !Selected || Selected->bReadOnly || !Event.IsShiftDown() || Event.GetEffectingButton() != EKeys::LeftMouseButton)
@@ -105,6 +115,12 @@ namespace UE::DreamSkill::Editor
 
 		virtual FReply OnMouseMove(const FGeometry& Geo, const FPointerEvent& Event) override
 		{
+			if (Handles().Active())
+			{
+				Handles().Move(Geo, Event);
+				Client->Invalidate();
+				return FReply::Handled();
+			}
 			if (!Resizing) { return SEditorViewport::OnMouseMove(Geo, Event); }
 			const double X = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).X;
 			if (Resizing->ScaleFrom(OriginalShape, X - GrabX)) { Client->Invalidate(); }
@@ -113,6 +129,12 @@ namespace UE::DreamSkill::Editor
 
 		virtual FReply OnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event) override
 		{
+			if (Handles().Active() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				Handles().End(false);
+				Client->Invalidate();
+				return FReply::Handled().ReleaseMouseCapture();
+			}
 			if (!Resizing || Event.GetEffectingButton() != EKeys::LeftMouseButton) { return SEditorViewport::OnMouseButtonUp(Geo, Event); }
 			Resizing.Reset();
 			return FReply::Handled().ReleaseMouseCapture();
@@ -120,7 +142,7 @@ namespace UE::DreamSkill::Editor
 
 		virtual FReply OnKeyDown(const FGeometry& Geo, const FKeyEvent& Event) override
 		{
-			if (Resizing && Event.GetKey() == EKeys::Escape)
+			if ((Resizing || Handles().Active()) && Event.GetKey() == EKeys::Escape)
 			{
 				CancelResize();
 				return FReply::Handled().ReleaseMouseCapture();
@@ -134,8 +156,15 @@ namespace UE::DreamSkill::Editor
 			SEditorViewport::OnMouseCaptureLost(Event);
 		}
 
+		virtual void OnFocusLost(const FFocusEvent& Event) override
+		{
+			CancelResize();
+			SEditorViewport::OnFocusLost(Event);
+		}
+
 		void CancelResize()
 		{
+			if (Client && Handles().Active()) { Handles().End(true); Client->Invalidate(); }
 			if (Resizing)
 			{
 				Resizing->Hit = OriginalShape;
@@ -196,11 +225,11 @@ namespace UE::DreamSkill::Editor
 		}
 
 		USkeletalMesh* Mesh() const { return Cast<USkeletalMesh>(Body->GetSkinnedAsset()); }
-		void Pose(FName State, const FDreamSkillAction& Action, int32 AtMs, TConstArrayView<FDskPoseLayer> Input, FString& Error)
+		void Pose(FName State, const FDreamSkillAction& Action, int32 AtMs, TConstArrayView<FDskPoseLayer> Input, FString& Error, int32* Count = nullptr)
 		{
 			if (Mesh())
 			{
-				SamplePoseLayers(*Body, FMath::Min(AtMs, FMath::Max(0, Action.DurationMs - 1)), Input, Error);
+				SamplePoseLayers(*Body, FMath::Min(AtMs, FMath::Max(0, Action.DurationMs - 1)), Input, Error, Count);
 				Body->UpdateBounds();
 				Body->MarkRenderDynamicDataDirty();
 				Effects.Sample(Scene.Get(), Body, State, &Action, AtMs);
@@ -261,7 +290,8 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().FillWidth(1)
 				[
 					SNew(SObjectPropertyEntryBox).DisplayThumbnail(false)
-					.AllowedClass(UAnimSequence::StaticClass())
+					.AllowedClass(UAnimSequenceBase::StaticClass())
+					.OnShouldFilterAsset_Lambda([](const FAssetData& Asset) { return !Asset.IsInstanceOf(UAnimSequence::StaticClass()) && !Asset.IsInstanceOf(UAnimMontage::StaticClass()); })
 					.IsEnabled_Lambda([this] { return View && View->Mesh() && !Current.IsNone(); })
 					.ObjectPath_Lambda([this]
 					{
@@ -371,41 +401,38 @@ namespace UE::DreamSkill::Editor
 		TArray<FDskPoseLayer, TInlineAllocator<6>> Input;
 		for (const auto& Layer : Plan.Layers)
 		{
-			if (auto* Asset = Cast<UAnimSequence>(Bound(FName(*Layer.Source))))
+			if (auto* Asset = Bound(FName(*Layer.Source)))
 			{
-				Input.Add({Layer, Asset, NAME_None});
+				Input.Add({Layer, Cast<UAnimSequence>(Asset), NAME_None, Cast<UAnimMontage>(Asset)});
 			}
 		}
-		if (!Plan.Layers.Num() && PlanError.IsEmpty() && Action.DurationMs)
+		if (Plan.Layers.IsEmpty() && PlanError.IsEmpty() && Action.DurationMs)
 		{
-			if (auto* Asset = Cast<UAnimSequence>(Bound(PrimaryKey())))
+			if (auto* Asset = Cast<UAnimSequenceBase>(Bound(PrimaryKey())))
 			{
 				FDreamSkillAnimLayer Main;
 				Main.EndMs = Action.DurationMs;
 				Main.Sync = EDreamSkillSync::Master;
 				Main.bAdditive = Asset->IsValidAdditive();
-				Input.Add({Main, Asset, NAME_None});
+				auto* Montage = Cast<UAnimMontage>(Asset);
+				if (Montage && Montage->SlotAnimTracks.Num() == 1) { Main.Slot = Montage->SlotAnimTracks[0].SlotName; }
+				Input.Add({Main, Cast<UAnimSequence>(Asset), NAME_None, Montage});
 			}
-		}
-		for (const auto& Layer : Input)
-		{
-			const int32 Local = FMath::Min(AtMs, FMath::Max(0, Action.DurationMs - 1));
-			if (PoseLayerPhase(Layer.Layer, Local, Layer.Sequence->GetPlayLength(), Layer.Sequence->RateScale) >= 0.f) { ++LayerCount; }
 		}
 		for (const auto& Clip : Action.Clips)
 		{
 			const FName Key = FDskEffectPreview::Resource(Clip);
 			if (!Key.IsNone()) { View->Effects.Bind(Key, Cast<UNiagaraSystem>(Bound(Key))); }
 		}
-		View->Pose(Current, Action, AtMs, Input, PoseError);
+		View->Pose(Current, Action, AtMs, Input, PoseError, &LayerCount);
 	}
 
 	bool SDskPreview::CanBind(UObject* Asset, FString& Error) const
 	{
-		if (auto* Sequence = Cast<UAnimSequence>(Asset); Sequence && View && View->Mesh() &&
+		if (auto* Sequence = Cast<UAnimSequenceBase>(Asset); Sequence && View && View->Mesh() &&
 			Sequence->GetSkeleton() != View->Mesh()->GetSkeleton())
 		{
-			Error = TEXT("序列和预览网格需要使用同一套骨架。");
+			Error = TEXT("动画与预览网格需要使用同一套骨架。");
 			return false;
 		}
 		return true;
