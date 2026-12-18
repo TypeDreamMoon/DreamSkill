@@ -62,6 +62,17 @@ Skill StarfallCast
                 FadeIn = 180ms
                 FadeOut = 400ms
             }
+            Dusk {
+                Kind = Light
+                Start = 420ms
+                End = 2690ms
+                Layer = Realm
+                Parameter = Environment
+                Color = (0.8, 0.87, 1.12)
+                Strength = 0.75
+                FadeIn = 330ms
+                FadeOut = 240ms
+            }
             Rim {
                 Kind = Light
                 Start = 380ms
