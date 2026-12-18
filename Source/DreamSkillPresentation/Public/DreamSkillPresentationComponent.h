@@ -5,6 +5,7 @@
 #include "DreamSkillFeedback.h"
 #include "DreamSkillPresentationDriver.h"
 #include "DreamSkillStagePlayer.h"
+#include "DreamSkillViewer.h"
 #include "DreamSkillPresentationComponent.generated.h"
 
 class UDreamSkillComponent;
@@ -20,7 +21,12 @@ public:
 	bool Bind(UDreamSkillComponent* Host, const UDreamSkillSet* Set);
 	void SetEnabled(bool bInEnabled);
 	bool Skip(const FDreamSkillActionHandle& Handle);
-	bool IsPlaying() const { return Player.IsPlaying(); }
+	/** Configure independent local players while idle. Explicit viewers take precedence over the owning pawn. */
+	bool SetViewer(APlayerController* Viewer, EDreamSkillViewPolicy Policy);
+	bool ClearViewers();
+	bool SkipViewer(const FDreamSkillActionHandle& Handle, APlayerController* Viewer);
+	bool IsViewing(const APlayerController* Viewer) const;
+	bool IsPlaying() const;
 	bool IsRestoring() const { return Player.IsRestoring(); }
 	UActorComponent* Director() const { return Player.Director(); }
 	int32 MissingAssets() const { return Missing; }
@@ -74,6 +80,15 @@ private:
 	TMap<FName, FName> DefaultRoles;
 	TWeakObjectPtr<UDreamSkillComponent> Bound;
 	FDreamSkillStagePlayer Player;
+	TMap<TWeakObjectPtr<APlayerController>, EDreamSkillViewPolicy> ViewPolicies;
+	struct FLocalPlayerView
+	{
+		TWeakObjectPtr<APlayerController> Controller;
+		TSharedPtr<FDreamSkillViewer> Playback;
+	};
+	TArray<FLocalPlayerView> LocalViews;
+	bool bLocalOnly = false;
+	void BeginViews(const FDreamSkillRequest& Request, UDataAsset* Stage);
 	FDreamSkillActionHandle Current;
 	TMap<FName, TWeakObjectPtr<AActor>> Roles;
 	TMap<FName, FName> Sockets;

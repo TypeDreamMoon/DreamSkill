@@ -4,6 +4,8 @@
 #include "DreamSkillComponent.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 #if DSK_WITH_STAGE
 #include "DreamStageAsset.h"
@@ -102,6 +104,77 @@ bool UDreamSkillPresentationComponent::Locate(FName Role, FDreamSkillFeedback& C
 	return !Cue.Point.ContainsNaN();
 }
 
+bool UDreamSkillPresentationComponent::SetViewer(APlayerController* Viewer, EDreamSkillViewPolicy Policy)
+{
+	if (Current.ExecutionId.IsValid() || !IsValid(Viewer) || !Viewer->IsLocalController() ||
+		Viewer->GetWorld() != GetWorld() || Policy > EDreamSkillViewPolicy::Off) { return false; }
+	ViewPolicies.Add(Viewer, Policy);
+	return true;
+}
+
+bool UDreamSkillPresentationComponent::ClearViewers()
+{
+	if (Current.ExecutionId.IsValid()) { return false; }
+	ViewPolicies.Reset();
+	return true;
+}
+
+bool UDreamSkillPresentationComponent::IsViewing(const APlayerController* Viewer) const
+{
+	return IsValid(Viewer) && LocalViews.ContainsByPredicate([&](const auto& Entry)
+	{
+		return Entry.Controller.Get() == Viewer && Entry.Playback->IsPlaying();
+	});
+}
+
+bool UDreamSkillPresentationComponent::IsPlaying() const
+{
+	return bLocalOnly ? LocalViews.ContainsByPredicate([](const auto& Entry) { return Entry.Playback->IsPlaying(); })
+		: Player.IsPlaying();
+}
+
+bool UDreamSkillPresentationComponent::SkipViewer(const FDreamSkillActionHandle& Handle, APlayerController* Viewer)
+{
+	if (Current != Handle || !IsViewing(Viewer)) { return false; }
+	for (const auto& Entry : LocalViews)
+	{
+		if (Entry.Controller.Get() == Viewer)
+		{
+			const auto Playback = Entry.Playback;
+			Playback->Stop(Handle);
+			return true;
+		}
+	}
+	return false;
+}
+
+void UDreamSkillPresentationComponent::BeginViews(const FDreamSkillRequest& Request, UDataAsset* Stage)
+{
+	bLocalOnly = true;
+	auto Targets = ViewPolicies;
+	if (Targets.IsEmpty())
+	{
+		auto* Viewer = Cast<APlayerController>(GetOwner());
+		if (const auto* Pawn = Cast<APawn>(GetOwner())) { Viewer = Pawn->GetController<APlayerController>(); }
+		if (Viewer && Viewer->IsLocalController()) { Targets.Add(Viewer, EDreamSkillViewPolicy::Authored); }
+	}
+	const auto ActorsNow = LiveRoles();
+	for (const auto& Entry : Targets)
+	{
+		if (bSuppressed || Current != Request.Handle) { break; }
+		if (!Entry.Key.IsValid() || Entry.Value == EDreamSkillViewPolicy::Off) { continue; }
+		auto Playback = MakeShared<FDreamSkillViewer>();
+		FString Problem;
+		if (!Playback->Begin(Entry.Key.Get(), Entry.Value, Request, Stage, GetOwner(), ActorsNow, Problem))
+		{
+			if (!Problem.IsEmpty()) { Failure = MoveTemp(Problem); }
+			continue;
+		}
+		if (bSuppressed || Current != Request.Handle) { Playback->Stop(Request.Handle); break; }
+		LocalViews.Add(FLocalPlayerView{Entry.Key, Playback});
+	}
+}
+
 void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Request)
 {
 	Interrupt();
@@ -112,10 +185,16 @@ void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Req
 	if (bSuppressed || !Request.Action() || !Bound.IsValid()) { return; }
 	ResolveRoles(*Request.Action());
 	const FString Key = Request.Slot.ToString() + TEXT(".") + Current.ActionId.ToString();
-	const UDataAsset* Asset = Stages.FindRef(FName(*Key));
+	UDataAsset* Asset = Stages.FindRef(FName(*Key));
 	if (!IsValid(Asset))
 	{
 		if (!Request.Action()->Stage.IsEmpty()) { Failure = TEXT("Missing presentation: ") + Key; }
+		return;
+	}
+	if (Request.Action()->View.bEnabled)
+	{
+		// A local view must never fall through to a director that selects a different player.
+		BeginViews(Request, Asset);
 		return;
 	}
 	if (Player.Start(GetOwner(), Current, Asset, LiveRoles(), Failure))
@@ -181,7 +260,22 @@ void UDreamSkillPresentationComponent::FireThrough(int32 LocalMs)
 
 void UDreamSkillPresentationComponent::Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs)
 {
-	if (Handle != Current || bSuppressed || bFinishing || !bOwnsStage) { return; }
+	if (Handle != Current || bSuppressed || bFinishing) { return; }
+	if (bLocalOnly)
+	{
+		// Camera callbacks may synchronously skip or detach the presentation.
+		const auto Views = LocalViews;
+		for (const auto& Entry : Views)
+		{
+			if (Current != Handle || bSuppressed) { break; }
+			if (Entry.Playback->IsPlaying() && !Entry.Playback->Advance(Handle, LocalMs))
+			{
+				Failure = TEXT("Local camera binding lost or superseded.");
+			}
+		}
+		return;
+	}
+	if (!bOwnsStage) { return; }
 	if (!Player.IsPlaying())
 	{
 		// Another system replaced this director. Do not advance its new playback.
@@ -243,6 +337,10 @@ void UDreamSkillPresentationComponent::Interrupt()
 {
 	bSuppressed = true;
 	bOwnsStage = false;
+	bLocalOnly = false;
+	auto Releasing = MoveTemp(LocalViews);
+	const auto ReleasingHandle = Current;
+	for (const auto& Entry : Releasing) { Entry.Playback->Stop(ReleasingHandle); }
 	SetComponentTickEnabled(false);
 	Player.Skip(Current);
 	Release(MAX_int32);
@@ -285,6 +383,7 @@ void UDreamSkillPresentationComponent::Detach()
 	Interrupt();
 	Player.Reset();
 	Bound.Reset();
+	ViewPolicies.Reset();
 	Stages.Reset();
 	DefaultRoles.Reset();
 }
