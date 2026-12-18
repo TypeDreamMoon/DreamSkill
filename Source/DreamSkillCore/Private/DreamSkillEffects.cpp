@@ -35,7 +35,7 @@ bool FDreamSkillEffect::Validate(const FDreamSkillAction& Action, FString& Error
 	if ((bNeedsAsset || !Asset.IsNone()) && !IsIdentifier(Asset.ToString())) { return Reject(TEXT("Asset"), TEXT("Expected an asset binding name.")); }
 	const bool bNeedsRole = Kind == EKind::Niagara || Kind == EKind::Material || Kind == EKind::Light;
 	if ((bNeedsRole || !Role.IsNone()) && !IsIdentifier(Role.ToString())) { return Reject(TEXT("Role"), TEXT("Expected an actor role name.")); }
-	if (Layer == ELayer::Realm && !Role.IsNone() && Role != TEXT("Self") && Role != Action.Space.Role)
+	if ((Layer == ELayer::Realm || (Layer == ELayer::Both && bNeedsRole && Action.Space.bEnabled)) && !Role.IsNone() && Role != TEXT("Self") && Role != Action.Space.Role)
 	{
 		return Reject(TEXT("Role"), TEXT("Realm can bind only Self or Space.Role."));
 	}
@@ -49,11 +49,15 @@ bool FDreamSkillEffect::Validate(const FDreamSkillAction& Action, FString& Error
 	{
 		return Reject(TEXT("Parameter"), TEXT("Expected Impact, Radial, Distort or KeepColor."));
 	}
-	if (Kind == EKind::Light && !Parameter.IsNone() && Parameter != TEXT("Point") && Parameter != TEXT("Spot") && Parameter != TEXT("Rim"))
+	if (Kind == EKind::Light && !Parameter.IsNone() && Parameter != TEXT("Point") && Parameter != TEXT("Spot") && Parameter != TEXT("Rim") && Parameter != TEXT("Environment"))
 	{
-		return Reject(TEXT("Parameter"), TEXT("Expected Point, Spot or Rim."));
+		return Reject(TEXT("Parameter"), TEXT("Expected Point, Spot, Rim or Environment."));
 	}
 	// The viewer clips realm visibility at handoff. Preserve authored times for envelope sampling.
+	if (Kind == EKind::Light && Parameter == TEXT("Environment") && Layer != ELayer::Realm)
+	{
+		return Reject(TEXT("Layer"), TEXT("Environment grading requires a private Realm camera."));
+	}
 	if (StartMs < 0 || StartMs >= Action.View.RecoverMs) { return Reject(TEXT("Start"), TEXT("Expected 0 <= Start < View.Recover.")); }
 	if (EndMs <= StartMs || EndMs > Action.View.RecoverMs) { return Reject(TEXT("End"), TEXT("Expected Start < End <= View.Recover.")); }
 	if (FadeInMs < 0 || FadeInMs > EndMs - StartMs) { return Reject(TEXT("FadeIn"), TEXT("Fade must fit within the effect.")); }

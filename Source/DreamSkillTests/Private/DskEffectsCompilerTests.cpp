@@ -91,7 +91,7 @@ namespace UE::DreamSkill::Tests::EffectsCompiler
 		Reject(TEXT("Nonfinite strength"), [](auto& A) { A[3].Strength = std::numeric_limits<float>::quiet_NaN(); });
 		Reject(TEXT("No shared material mutation"), [](auto& A) { A[1].Layer = ELayer::Both; });
 		Reject(TEXT("Fades cannot overflow"), [](auto& A) { A[0].FadeOutMs = MAX_int32; });
-		for (const TCHAR* Parameter : { TEXT("Point"), TEXT("Spot"), TEXT("Rim") })
+		for (const TCHAR* Parameter : { TEXT("Point"), TEXT("Spot"), TEXT("Rim"), TEXT("Environment") })
 		{
 			auto Light = FX[3];
 			Light.Parameter = FName(Parameter);
@@ -145,6 +145,8 @@ namespace UE::DreamSkill::Tests::EffectsCompiler
 		Reject(Fixture(Tint.Replace(TEXT("Parameter = Glow"), TEXT("")), Scene + ViewBlock), TEXT("Tint {"));
 		Reject(Fixture(Tint.Replace(TEXT("Layer = Realm"), TEXT("Layer = Realm\nRole = Target")), Scene + ViewBlock), TEXT("Role = Target"));
 		Reject(Fixture(Tint.Replace(TEXT("Kind = Material"), TEXT("Kind = Light")), Scene + ViewBlock), TEXT("Parameter = Glow"));
+		Reject(Fixture(Tint.Replace(TEXT("Kind = Material"), TEXT("Kind = Light")).Replace(TEXT("Glow"), TEXT("Environment"))
+			.Replace(TEXT("Layer = Realm"), TEXT("Layer = Battlefield")), Scene + ViewBlock), TEXT("Layer = Battlefield"));
 		Reject(Fixture(Flash.Replace(TEXT("Radial"), TEXT("Global"))), TEXT("Parameter = "));
 		Reject(Fixture(Flash.Replace(TEXT("Radius = 0.3"), TEXT("Color = (-1, 1, 1)"))), TEXT("Color = "));
 		return !HasAnyErrors();
