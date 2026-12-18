@@ -6,7 +6,7 @@ Text-authored combat skills for Unreal Engine 5.8. The plugin compiles skill set
 
 1. Place this plugin in a C++ project under `Plugins/DreamSkill`, enable DreamSkill and rebuild the editor target.
 2. Open **Tools → DreamSkill Workspace** and select **两段连招** to load [Training.dsks](Examples/Training/Training.dsks) and run the example. For personal edits, copy the Training folder and open the copy with **打开** (Ctrl+O).
-3. Open **输入回放** and select **运行** to repeat the following rounds. Each timestamp is in milliseconds.
+3. Open **回放** and select **运行** to repeat the following rounds. Each timestamp is in milliseconds.
 
 ~~~text
 0 IA_Step
@@ -21,7 +21,7 @@ The second press waits for the Link window. At 200 ms, Step.Lean changes to Step
 
 Open **分层打击示例** on the welcome screen or in **窗口** to preview [Layered.dsks](Examples/Layered/Layered.dsks). At 420 ms you can inspect the body and both arm poses, a Niagara burst on the right hand and the selected hit sphere. This example needs DreamStage, the UE mannequin template and the Niagara RadialBurst template.
 
-Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all nine panels with the working copy intact. The layout is saved by Unreal for the local editor.
+Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all ten panels with the working copy intact. The layout is saved by Unreal for the local editor.
 
 - **技能 / 文件** searches the current set by slot, action or display name and lists its source files. The central tabs switch between **角色预览** (pose), **状态图** (routes) and **源码** (source).
 - **属性** shows markers and clips. Select a clip to edit its start and end in milliseconds, then choose **更新时间**. Edits preserve authored units and anchors. Shared clips link to their library definition. Ctrl+Enter validates the set and Ctrl+S saves the current file.
@@ -35,13 +35,41 @@ Drag the native Unreal tabs to rearrange or float them. **窗口** reopens indiv
 3. Edits to an open timeline update the in-memory skill source. Ctrl+Z undoes one edit. Invalid insertions leave the draft intact. Saving stores resource symbols in the source. The **资源** panel binds assets to symbols for the current preview session. Project runtime bindings are still required.
 4. Select a hit clip. Adjust its bone or socket and dimensions in **属性**, or hold Shift and drag horizontally in the viewport to resize the volume. Escape cancels the gesture. **应用碰撞参数** validates and applies the draft. Shared and inherited definitions remain read-only.
 
+### Editable graph and skill properties
+
+Open **状态图**. Use **当前** to inspect the selected state and its neighbors or **全局** to connect states in different branches. Drag a node to arrange it, drag empty space to pan, scroll to zoom, and press F to fit. Node placement stays in the current workspace. Drag the right output pin to a destination, then enter the trigger, window, priority, guard and optional fallback. Click a wire to edit the transition or open its source. Delete requires confirmation. The editor protects entry actions, linked actions and shared definitions.
+
+Try this in a copy of the Training example.
+
+1. Select Step.Lean and choose **+ 动作** to add Strike to the Step slot with a duration of 300 ms.
+2. Connect Step.Lean to Step.Strike. Name the transition Counter. Use IA_Step, the Link window, High priority and the guard HasTag(Self, State.Ready).
+3. Replay the input below. The tagged press enters Step.Strike at 220 ms. Without the tag, the existing Step.Pivot branch wins.
+
+~~~text
+0 IA_Step
+220 IA_Step Tag=State.Ready
+520
+~~~
+
+New actions update the owning skill draft. New links use the set's bound DreamTree file. Existing local transitions stay in the file that declared them. Template and wildcard transitions can be inspected at their source. **全部保存** (Ctrl+Shift+S) checks dependencies and verifies the saved set, with rollback on a failed replacement. Ctrl+S saves only the current source file.
+
+Select **属性 → 技能属性** to edit the skill, costs, requirements, parameters, current action and existing hit, projectile and handler declarations. Enter text for display names and stage filenames. Other values use the DSL. The × control marks an optional declaration for removal. **应用技能属性** checks all pending fields together and creates one undo step. A pending sheet keeps its original action when selection changes. Apply it or reload before saving all.
+
 ### Timeline editing
 
 - Ctrl-click clips to toggle them or drag a rectangle on open track space. Ctrl+A selects all action clips. Drag one of the selected clips to shift the group. Esc cancels a drag or clears the selection.
 - Ctrl+C copies into the workspace clipboard. Click the ruler and press Ctrl+V to paste at the playhead, including across actions. Ctrl+D duplicates immediately after the selection. Delete removes the selection. A group edit is validated as a unit and can be undone in one step. Shared template clips and invalid references produce diagnostics.
 - Click the arrow beside a track to collapse its repeating rows, or use **折叠** for all tracks. **磁吸** aligns edges to nearby markers, clips, shots and the playhead. **帧吸附** rounds to frames independently. Hold Shift to bypass both.
 - Select a local hit and drag its colored shape handles to adjust an individual dimension. The box uses three axes. Capsules expose radius and half-height. Shift-drag scales the whole shape. Use **应用碰撞参数** to keep the change.
-- Click an event in the DreamStage camera row or switch on **跟随镜头**. In [StrikeCamera.dstage](Examples/Layered/StrikeCamera.dstage) the second shot cuts at 320 ms. The action ends at 900 ms and the camera finishes returning at 1150 ms. Use the track menu to insert a local cut to an existing shot or add a push. The external performance file remains unchanged. The preview uses one subject for unresolved actor roles and shows camera shake as a cue.
+- Click an event in the DreamStage camera row or switch on **跟随镜头**. In [StrikeCamera.dstage](Examples/Layered/StrikeCamera.dstage) the second shot cuts at 320 ms. The action ends at 900 ms and the camera finishes returning at 1150 ms. Use the track menu to insert a local cut to an existing shot or add a push. The external performance file remains unchanged. The preview uses the selected opponent for target roles, falls back to the caster when no partner is active and shows camera shake as a cue.
+
+- Drag the six-dot grip on a track group header to reorder the current action's display. Use **还原轨道顺序** in the track menu to reset that order. This leaves the source unchanged. Drag a single local animation clip vertically onto a compatible channel to change its binding while preserving its timing. A horizontal drag retimes it. A sequence dropped from the Content Browser directly on a channel uses that channel.
+
+### Sparring preview
+
+Open **多人对战示例** on the welcome screen or in **窗口**. For another skill, choose **对战** from the pose viewport. Set up one to three opponents. Select a partner to adjust distance, lateral offset, capsule, skeletal mesh and idle or hit reaction. **重新站位** aligns the group with the first attack. The selected partner also supplies the preview camera's target role.
+
+The panel samples scripted melee contact against stationary upright capsules and caches the results for scrubbing. It supports spheres, oriented boxes, capsules and socket sweeps. Enable the mirrored action to have the selected partner start the same action after a configurable delay. Attack timing remains independent of hit reactions. The preview uses a 75 ms impact interval and 300 ms reaction window. It does not simulate world occlusion, team filtering, invulnerability, damage, network play or projectile flight.
 
 ### Preview limits
 
@@ -84,4 +112,4 @@ For multiplayer, use UDreamSkillNetComponent on a replicated player-owned actor.
 - [VS Code extension](Tools/vscode-dreamskill/README.md) for navigation, syntax, snippets and manual commandlet checks.
 - [DreamMCP manifest](Resources/DreamMCP.json) for read-only status, validation and routing simulation. Start an interactive editor with `-DreamSkillMCP` to opt in. Keep accessible sources under `DreamSource/Skill/`. The service binds to loopback. Do not share the local session record.
 
-Run editor automation with the filter `DreamSkill.` in an isolated project with UE template mannequin content. To verify the revision handoff, use `-DreamSkillPIE` and filter `DreamSkillPIE.ApplyRevision` in an idle test editor. To capture the workspace with a rendering RHI, use `-DreamSkillCapture -DreamSkillSample=<absolute set path>` and filter `DreamSkillCapture.Workspace`. Add `-DreamSkillViews` to also capture the graph, clip inspector and source view. For the built-in example, run the same filter with `-DreamSkillCapture -DreamSkillLayered` to check layer and effect counts and capture both the inspector and the binding panel. Add `-DreamSkillViews` for camera and grouped-edit captures, or use `-DreamSkillWelcome` by itself with `-DreamSkillCapture` to check the welcome mark geometry.
+Run editor automation with the filter `DreamSkill.` in an isolated project with UE template mannequin content. To verify the revision handoff, use `-DreamSkillPIE` and filter `DreamSkillPIE.ApplyRevision` in an idle test editor. To capture the workspace with a rendering RHI, use `-DreamSkillCapture -DreamSkillSample=<absolute set path>` and filter `DreamSkillCapture.Workspace`. Add `-DreamSkillViews` to also capture the graph, clip inspector and source view. For the built-in example, run the same filter with `-DreamSkillCapture -DreamSkillLayered` to check layer and effect counts and capture both the inspector and the binding panel. Add `-DreamSkillViews` for camera and grouped-edit captures, or use `-DreamSkillWelcome` by itself with `-DreamSkillCapture` to check the welcome mark geometry. With the same capture filter, use -DreamSkillCombo for the conditional branch example, or -DreamSkillDuel -DreamSkillTracks for the sparring and channel drag checks.
