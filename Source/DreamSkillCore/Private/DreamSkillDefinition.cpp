@@ -183,6 +183,11 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 		}
 		ActionIds.Add(Action.Id);
 		if (!ValidRoles(Action.RoleDeclarations, Error)) { return false; }
+		if (Action.Space.bEnabled && !Action.Space.Validate(Action, Error))
+		{
+			Error = Path + TEXT(".") + Error;
+			return false;
+		}
 		if (Action.CameraRig.bEnabled)
 		{
 			if (!Action.View.bEnabled) { return Fail(Error, Path, TEXT("CameraRig requires a View.")); }
