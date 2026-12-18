@@ -94,6 +94,26 @@ SkillSet Rin {
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAtomicDraft, "DreamSkill.Editor.Workspace.StructuredDraft",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FAtomicDraft::RunTest(const FString& Parameters)
+	{
+		FSources Files;
+		if (!Files.Open(*this)) { return false; }
+		auto& Doc = Files.Document;
+		const FString Name(TEXT("Slash.dsk")), Saved = Doc.Draft(Name), Root = Doc.Current();
+		FString Error;
+		TestTrue(TEXT("Loaded source matches disk"), Doc.MatchesDisk(Name));
+		TestFalse(TEXT("Invalid source rejected"), Doc.ApplyDraft(Name, TEXT("Skill Broken {"), Error));
+		TestTrue(TEXT("No changes on failure"), Doc.Current() == Root && !Doc.Dirty() && !Doc.Undo() && Doc.Valid());
+		TestTrue(TEXT("Update one action"), Doc.ApplyDraft(Name, Saved.Replace(TEXT("1s"), TEXT("1300ms")), Error));
+		TestTrue(TEXT("Recompiled and selected"), Doc.Current() == Name && Doc.FindAction(TEXT("Sword.A1"))->DurationMs == 1300);
+		TestTrue(TEXT("One undo"), Doc.Undo() && Doc.Text() == Saved && !Doc.Dirty());
+		TestTrue(TEXT("Rejected edit keeps redo"), !Doc.ApplyDraft(Name, TEXT("bad"), Error) && Doc.Undo(true) && Doc.Dirty());
+		TestTrue(TEXT("External file change detected"), FSources::Write(Files.Skill, Saved + TEXT("// outside")) && !Doc.MatchesDisk(Name));
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FClipEdit, "DreamSkill.Editor.Workspace.ClipRoundTrip",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FClipEdit::RunTest(const FString& Parameters)
