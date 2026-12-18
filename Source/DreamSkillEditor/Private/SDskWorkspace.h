@@ -16,7 +16,7 @@ class SSearchBox;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; }
+	namespace Tests { class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FRoleDiagnostics; }
 	enum class EInsertClip : uint8;
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
@@ -24,6 +24,7 @@ namespace UE::DreamSkill::Editor
 	class SDskSkillProperties;
 	class SDskPreview;
 	class SDskReplay;
+	class SDskRoles;
 
 	class SDskWorkspace final : public SCompoundWidget
 	{
@@ -41,14 +42,15 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FDockingWorkflow;
 		friend class Tests::FAuthoringFlow;
 		friend class Tests::FTimelineSelectionTest;
+		friend class Tests::FRoleDiagnostics;
 #endif
 
 	private:
 		TSharedRef<SWidget> Button(FString Label, TFunction<void()> Action);
-		enum class EView { Preview, Graph, Source };
+		enum class EView { Preview, Graph, Source, Roles };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Count };
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -79,6 +81,7 @@ namespace UE::DreamSkill::Editor
 		void CheckSet();
 		void OpenExample();
 		bool OpenLayered();
+		bool OpenMinimal();
 		void OpenDuel();
 		void NewSkill(bool Append);
 		void Visit(FName State);
@@ -121,6 +124,7 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<SDskTimeline> Timeline;
 		TSharedPtr<SDskPreview> Preview;
 		TSharedPtr<SDskReplay> Replay;
+		TSharedPtr<SDskRoles> Roles;
 		FName Selected;
 		FClipClipboard Clipboard;
 		FGuid Clip;

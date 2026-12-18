@@ -8,6 +8,7 @@
 #include "SDskReplay.h"
 #include "SDskTimeline.h"
 #include "SDskGraph.h"
+#include "SDskRoles.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Framework/Application/SlateApplication.h"
@@ -30,7 +31,17 @@ namespace UE::DreamSkill::Editor
 				bWelcome = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillWelcome"));
 				bDuel = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillDuel"));
 				bAuthor = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCombo"));
-				if (bAuthor)
+				bRoles = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles"));
+				if (bRoles)
+				{
+					Panel = SNew(SDskWorkspace);
+					if (!Test->TestTrue(TEXT("Open Minimal role declarations"), Panel->OpenMinimal()))
+					{
+						for (const auto& Issue : Panel->Document->Diagnostics()) { Test->AddError(Issue.Diagnostic.Message); }
+						return true;
+					}
+				}
+				else if (bAuthor)
 				{
 					Panel = SNew(SDskWorkspace);
 					Panel->OpenExample();
@@ -122,6 +133,13 @@ namespace UE::DreamSkill::Editor
 				return false;
 			}
 			if (FPlatformTime::Seconds() - Started < (Pass == 0 ? 4.0 : 0.75)) { return false; }
+			if (bRoles)
+			{
+				const auto& Inspector = *Panel->Roles;
+				Test->TestTrue(TEXT("Visible role tab has three declarations and no simulated clock"),
+					Panel->ViewMode == SDskWorkspace::EView::Roles && Inspector.GetCachedGeometry().GetLocalSize().X > 0
+					&& Inspector.Local.Num() == 3 && Inspector.Hosts.IsEmpty() && Inspector.Clock(0, TEXT("Action")) == TEXT("—"));
+			}
 			if (bWelcome)
 			{
 				const auto Logo = Panel->WelcomeMark.Pin();
@@ -144,6 +162,7 @@ namespace UE::DreamSkill::Editor
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
 			}
+			if (bRoles) { Window->RequestDestroyWindow(); return true; }
 			if (bAuthor && Pass < 3)
 			{
 				++Pass;
@@ -360,7 +379,7 @@ namespace UE::DreamSkill::Editor
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
-		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false;
+		bool bLayered = false, bWelcome = false, bDuel = false, bAuthor = false, bRoles = false;
 		int32 Pass = 0;
 		double Started = 0;
 	};
@@ -369,7 +388,7 @@ namespace UE::DreamSkill::Editor
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FSkillWorkspaceShot::RunTest(const FString& Parameters)
 	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")))
+		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")) || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRoles")))
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FWorkspaceCapture(this));
 		}

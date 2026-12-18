@@ -44,6 +44,19 @@ namespace UE::DreamSkill::Editor
 		Status = TEXT("已创建并校验  ") + State.ToString() + TEXT("    ·    在输入回放中运行新技能");
 	}
 
+	bool SDskWorkspace::OpenMinimal()
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		if (!Plugin || !ConfirmDiscard() || !Open(Plugin->GetBaseDir() / TEXT("Examples/Minimal/Minimal.dsks"))
+			|| !Document->FindAction(TEXT("Unlock.Open"))) { return false; }
+		Select(TEXT("Unlock.Open"), 0);
+		FocusPane(EPane::Skills);
+		FocusPane(EPane::Details);
+		FocusPane(EPane::Roles);
+		Status = TEXT("机关与护盾    ·    点击角色定位声明，选择 Ward.Protect 查看被动护盾。");
+		return true;
+	}
+
 	bool SDskWorkspace::OpenLayered()
 	{
 		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
@@ -157,6 +170,9 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("分层打击示例"), [this] { OpenLayered(); }, TEXT("使用 Manny 模板、Niagara 和 DreamStage 轨道")), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("多人对战示例"), [this] { OpenDuel(); }), 4, true)]
 			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 10, 0, 0)
+			[Studio::Tool("Icons.Play", TEXT("机关与护盾示例    ·    角色与时钟"), [this] { OpenMinimal(); },
+				TEXT("查看无骨架开门和被动护盾的显式角色"), FStyleColors::AccentBlue)]
 		];
 	}
 

@@ -3,6 +3,7 @@
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
 #include "SDskPreview.h"
+#include "SDskRoles.h"
 #include "SDskTimeline.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
@@ -184,6 +185,7 @@ namespace UE::DreamSkill::Editor
 		FString Slot, Action;
 		if (State.ToString().Split(TEXT("."), &Slot, &Action)) { Expanded.Add(FName(*Slot)); }
 		Preview->Configure(*Document, State);
+		Roles->Configure(Document->Set(), Document->FindAction(State), State);
 		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers(), Document->Set().Channels);
 		BuildLibrary();
 		BuildDetails();

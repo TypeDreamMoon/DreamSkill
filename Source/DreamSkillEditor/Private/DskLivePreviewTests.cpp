@@ -7,6 +7,7 @@
 #include "DreamSkillComponent.h"
 #include "DreamSkillGASBackend.h"
 #include "DskPublish.h"
+#include "SDskRoles.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -41,7 +42,8 @@ namespace UE::DreamSkill::Editor::Tests
 				{
 					Text = Path.EndsWith(TEXT(".dsks"))
 						? TEXT("SkillSet Runner {\nBackend = GAS\nSkills { Sword = Slash }\n}")
-						: FString::Printf(TEXT("Skill Slash {\nEntry = A1\nAbility = GA_DreamSkill\nAction A1 { Duration = %dms }\n}"), Length);
+						: FString::Printf(TEXT("Skill Slash {\nEntry = A1\nAbility = GA_DreamSkill\nAction A1 { Duration = %dms\n")
+							TEXT("Roles { Hero = Object(Self, Access = Write) }\n}\n}"), Length);
 					return true;
 				}, Draft, Issues);
 			};
@@ -61,13 +63,29 @@ namespace UE::DreamSkill::Editor::Tests
 			Host->RegisterComponent();
 			if (!Host->Equip(Set, NewObject<UDreamSkillGASBackend>(Actor), Error)) { Test->AddError(Error); return true; }
 			ON_SCOPE_EXIT { Host->Unequip(); };
+			if (!Test->TestTrue(TEXT("Bind shared role leases"), Host->BindRoles({}, MakeShared<FDreamSkillLeaseTable>()))) { return true; }
 			if (!Test->TestTrue(TEXT("Start original skill"), Host->Request(TEXT("Sword")).Committed())) { return true; }
 			const auto Prior = Host->Current();
+			const auto Inspector = SNew(SDskRoles);
+			Inspector->Configure(Draft, nullptr, NAME_None);
+			Test->TestTrue(TEXT("PIE actor, owner and counts are visible without an editor action selection"),
+				Inspector->Hosts.Num() == 1 && Inspector->Hosts[0].Session.Handle == Prior
+				&& Inspector->Hosts[0].Session.Owners.FindRef(TEXT("Hero")) == Actor->GetName()
+				&& Inspector->Hosts[0].Session.Sources.FindRef(TEXT("Hero")) == Actor->GetName()
+				&& Inspector->Hosts[0].Session.Counts.FindRef(TEXT("Hero")) == 1);
 			if (!Compile(1000) || !ApplyToPIE(Draft, Error)) { Test->AddError(TEXT("PIE apply: ") + Error); return true; }
 			Test->AddInfo(Error);
 			Test->TestTrue(TEXT("Keep current cast"), Host->HasQueuedRevision() && Host->Current() == Prior && !Host->AdvanceTo(Prior, 950));
 			Test->TestTrue(TEXT("Commit at next cast"), Host->Stop(Prior, false) && Host->Request(TEXT("Sword")).Committed()
 				&& Host->Revision() == Prior.Version + 1 && Host->AdvanceTo(Host->Current(), 950) && !Host->Stop(Prior));
+			Inspector->Poll();
+			Test->TestTrue(TEXT("Clock follows the new execution, independently of the editor draft"),
+				Inspector->Hosts.Num() == 1 && Inspector->Hosts[0].Session.Handle == Host->Current()
+				&& !Inspector->Hosts[0].bSameRevision && Inspector->Clock(0, TEXT("Action")) == TEXT("950 ms"));
+			Host->Stop(Host->Current(), false);
+			Inspector->Poll();
+			Test->TestTrue(TEXT("Idle clears previous owner and clocks"), Inspector->Matching == 1 && Inspector->Hosts.IsEmpty()
+				&& Inspector->Clock(0, TEXT("Action")) == TEXT("—"));
 			return true;
 		}
 	private:
