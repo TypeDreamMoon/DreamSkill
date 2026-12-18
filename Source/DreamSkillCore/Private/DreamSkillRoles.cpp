@@ -349,6 +349,19 @@ bool FDreamSkillRoleBindings::Contains(const FDreamSkillActionHandle& Handle, FN
 	});
 }
 
+bool FDreamSkillRoleBindings::ReleaseBorrowed(const FDreamSkillActionHandle& Handle, FName Name)
+{
+	if (bBusy || !State || State->Handle != Handle) { return false; }
+	for (auto& Slot : State->Slots)
+	{
+		if (Slot.Role.Name != Name || Slot.Role.Kind == EDreamSkillRoleKind::Temporary || Slot.bReleased) { continue; }
+		Slot.Values.Reset();
+		Slot.bReleased = true;
+		return true;
+	}
+	return false;
+}
+
 bool FDreamSkillRoleBindings::Transfer(const FDreamSkillActionHandle& Handle, FName Name, uint64 Id, uint32 Generation)
 {
 	if (!Contains(Handle, Name, Id, Generation)) { return false; }

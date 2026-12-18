@@ -113,6 +113,8 @@ public:
 	bool Refresh(const FDreamSkillActionHandle& Handle, FString& Error);
 	bool Read(const FDreamSkillActionHandle& Handle, FName Name, TArray<FDreamSkillRoleValue>& Out) const;
 	bool Contains(const FDreamSkillActionHandle& Handle, FName Name, uint64 Id, uint32 Generation) const;
+	/** Drop a borrowed participant at a release marker. It cannot be captured again by this generation. */
+	bool ReleaseBorrowed(const FDreamSkillActionHandle& Handle, FName Name);
 	bool Transfer(const FDreamSkillActionHandle& Handle, FName Name, uint64 Id, uint32 Generation);
 	bool End(const FDreamSkillActionHandle& Handle);
 
