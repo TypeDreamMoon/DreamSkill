@@ -40,6 +40,8 @@ public:
 	void Unequip();
 	/** Stage a complete compatible publication. Routed casts change versions only on returning to Idle. */
 	bool QueueRevision(const UDreamSkillSet& NewSet, UStateTree* Tree, FString& Error);
+	bool IsRouted() const { return ClockOwner.IsValid(); }
+	bool MatchesSource(FName Id, const FString& Source) const { return Backend && SetId == Id && SetSource == Source; }
 	bool HasQueuedRevision() const { return NextSet != nullptr; }
 	int32 Revision() const { return SetVersion; }
 	FString Fingerprint() const { return EquippedFingerprint; }
