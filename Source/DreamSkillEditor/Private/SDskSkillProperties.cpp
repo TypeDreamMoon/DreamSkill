@@ -87,7 +87,12 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(5, 0)
 				[
 					SNew(STextBlock).Font(Studio::Font(9)).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-					.Text_Lambda([this] { return FText::FromString(!HasPending() ? Sheet.File() : FString::Printf(TEXT("%d 项待应用"), Edits.Num() + Removed.Num())); })
+					.Text_Lambda([this]
+					{
+						int32 Pending = Removed.Num();
+						for (const auto& Edit : Edits) { Pending += !Removed.Contains(Edit.Key); }
+						return FText::FromString(Pending ? FString::Printf(TEXT("%d 项待应用"), Pending) : Sheet.File());
+					})
 				]
 			]
 			+ SVerticalBox::Slot().AutoHeight()

@@ -2,6 +2,7 @@
 
 #include "SDskPreview.h"
 #include "DskSlate.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "PropertyCustomizationHelpers.h"
@@ -148,6 +149,15 @@ namespace UE::DreamSkill::Editor
 						else
 						{
 							auto* Sequence = Cast<UAnimSequence>(Data.GetAsset());
+							if (Sequence)
+							{
+								const auto* Target = Arena->Target();
+								if (Target && Target->GetSkinnedAsset() && Sequence->GetSkeleton() != Target->GetSkinnedAsset()->GetSkeleton())
+								{
+									Arena->Diagnostic = TEXT("请为该对手选择相同骨架的动画序列。");
+									return;
+								}
+							}
 							if (Field == 1) { P.Idle.Reset(Sequence); }
 							else { P.Flinch.Reset(Sequence); }
 						}

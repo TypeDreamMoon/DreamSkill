@@ -225,6 +225,11 @@ namespace UE::DreamSkill::Editor
 		}
 		FString Issue;
 		if (!SamplePoseLayers(*Body, Ms, Pose, Issue) && Diagnostic.IsEmpty()) { Diagnostic = Issue; }
+		if (Diagnostic.IsEmpty() && (!Sparring::Compatible(*Body, Idle) ||
+			!Sparring::Compatible(*Body, Slot.Flinch ? Slot.Flinch.Get() : React.Get())))
+		{
+			Diagnostic = FString::Printf(TEXT("对手 %d 的待机或受击序列缺失或骨架不匹配，请在角色资源中重新绑定。"), I + 1);
+		}
 		Sparring::Publish(*Body);
 	}
 
