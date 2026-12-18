@@ -1,0 +1,92 @@
+Skill Dolly
+{
+    Name = "移轨 · 穿行"
+    Entry = Cast
+
+    Action Cast {
+        Duration = 3600ms
+        Roles { Hero = Self }
+        Markers {
+            EnterStage = 350ms
+            Approach = 1000ms
+            Close = 2000ms
+            Pass = 3000ms
+            Return = 2750ms
+            Recover = 3400ms
+        }
+        View {
+            Mode = World
+            Enter = @EnterStage
+            Return = @Return
+            Recover = @Recover
+        }
+        CameraRig {
+            Anchor = Hero
+            Pivot = (0cm, 0cm, 0cm)
+            // 不设 LookAt。机位、旋转和镜头参数均使用线性插值。
+            Keys {
+                Opening {
+                    Time = 0ms
+                    Position = (-265cm, 595cm, 143cm)
+                    Rotation = (-4, -66, 0)
+                    FOV = 54
+                    Focus = 652cm
+                    Aperture = 5.6
+                    Orbit = 0
+                    Shake = 0cm
+                    Frequency = 0
+                    Ease = Linear
+                }
+                Approach {
+                    Time = @Approach
+                    Position = (-145cm, 530cm, 135cm)
+                    Rotation = (-3, -75, 0)
+                    FOV = 49
+                    Focus = 550cm
+                    Aperture = 4.5
+                    Orbit = 0
+                    Shake = 0cm
+                    Frequency = 0
+                    Ease = Linear
+                }
+                Close {
+                    Time = @Close
+                    Position = (0cm, 460cm, 122cm)
+                    Rotation = (-2, -90, 0)
+                    FOV = 44
+                    Focus = 460cm
+                    Aperture = 2.8
+                    Orbit = 0
+                    Shake = 0cm
+                    Frequency = 0
+                    Ease = Linear
+                }
+                Pass {
+                    Time = @Pass
+                    Position = (145cm, 510cm, 148cm)
+                    Rotation = (-4, -106, 0)
+                    FOV = 48
+                    Focus = 532cm
+                    Aperture = 4
+                    Orbit = 0
+                    Shake = 0cm
+                    Frequency = 0
+                    Ease = Linear
+                }
+                Home {
+                    Time = @Recover
+                    Position = (225cm, 545cm, 172cm)
+                    Rotation = (-6, -112, 0)
+                    FOV = 52
+                    Focus = 596cm
+                    Aperture = 5.6
+                    Orbit = 0
+                    Shake = 0cm
+                    Frequency = 0
+                    Ease = Linear
+                }
+            }
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

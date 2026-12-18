@@ -1,0 +1,106 @@
+Skill Orbit
+{
+    Name = "绕场 · 星轨"
+    Entry = Cast
+
+    Action Cast {
+        Duration = 3600ms
+        Roles { Hero = Self }
+        Markers {
+            EnterStage = 350ms
+            Lift = 650ms
+            Crest = 1250ms
+            Cross = 1900ms
+            Pulse = 2600ms
+            Return = 2750ms
+            Recover = 3400ms
+        }
+        View {
+            Mode = World
+            Enter = @EnterStage
+            Return = @Return
+            Recover = @Recover
+        }
+        CameraRig {
+            Anchor = Hero
+            LookAt = Hero
+            Pivot = (0cm, 0cm, 125cm)
+            // 位置绕支点旋转。跟随角色时，Rotation 只微调画面倾角。
+            Keys {
+                Opening {
+                    Time = 0ms
+                    Position = (0cm, 590cm, 124cm)
+                    Rotation = (0, 0, 0)
+                    FOV = 54
+                    Focus = 590cm
+                    Aperture = 5.6
+                    Orbit = 0
+                    Shake = 0cm
+                    Frequency = 3
+                    Ease = Smooth
+                }
+                Lift {
+                    Time = @Lift
+                    Position = (0cm, 510cm, 148cm)
+                    Rotation = (0, 0, -3)
+                    FOV = 47
+                    Focus = 510cm
+                    Aperture = 4
+                    Orbit = 18
+                    Shake = 0.3cm
+                    Frequency = 4
+                    Ease = Rail
+                }
+                Crest {
+                    Time = @Crest
+                    Position = (0cm, 470cm, 190cm)
+                    Rotation = (0, 0, -5)
+                    FOV = 42
+                    Focus = 475cm
+                    Aperture = 2.8
+                    Orbit = 46
+                    Shake = 0.8cm
+                    Frequency = 5
+                    Ease = Rail
+                }
+                Cross {
+                    Time = @Cross
+                    Position = (0cm, 465cm, 125cm)
+                    Rotation = (0, 0, -1)
+                    FOV = 46
+                    Focus = 465cm
+                    Aperture = 3.2
+                    Orbit = 76
+                    Shake = 0.4cm
+                    Frequency = 6
+                    Ease = Rail
+                }
+                Pulse {
+                    Time = @Pulse
+                    Position = (0cm, 530cm, 60cm)
+                    Rotation = (0, 0, 4)
+                    FOV = 50
+                    Focus = 535cm
+                    Aperture = 4.5
+                    Orbit = 115
+                    Shake = 1.1cm
+                    Frequency = 8
+                    Ease = Smooth
+                }
+                Home {
+                    Time = @Recover
+                    Position = (0cm, 640cm, 160cm)
+                    Rotation = (0, 0, 0)
+                    FOV = 56
+                    Focus = 640cm
+                    Aperture = 5.6
+                    Orbit = 150
+                    Shake = 0cm
+                    Frequency = 5
+                    Ease = Smooth
+                }
+            }
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

@@ -1,0 +1,8 @@
+SkillSet CameraRig
+{
+    Backend = Minimal
+    Skills {
+        Orbit = Orbit
+        Dolly = Dolly
+    }
+}
