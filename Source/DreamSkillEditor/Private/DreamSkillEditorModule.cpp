@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleManager.h"
 #include "SDskWorkspace.h"
+#include "MCP/DreamSkillMCP.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -15,6 +16,7 @@ public:
 	virtual void StartupModule() override
 	{
 		if (!FSlateApplication::IsInitialized() || IsRunningCommandlet()) { return; }
+		UE::DreamSkill::Editor::MCP::Startup();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
 		{
 			const auto Panel = SNew(UE::DreamSkill::Editor::SDskWorkspace);
@@ -27,6 +29,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		UE::DreamSkill::Editor::MCP::Shutdown();
 		if (FSlateApplication::IsInitialized()) { FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId); }
 	}
 };
