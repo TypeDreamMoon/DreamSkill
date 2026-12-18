@@ -188,6 +188,8 @@ namespace UE::DreamSkill::Editor
 				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
 		}
 		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("星海终焉示例"), INVTEXT("对照观看者策略与本地镜头回场"), Icons::Get("Preview"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenStarfall(); })));
 		Menu.AddMenuEntry(INVTEXT("双人交互示例"), INVTEXT("检查月影、追击与救援的接触姿态和同步标记"), Icons::Get("Duel"),
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenPaired(); })));
 		Menu.AddMenuEntry(INVTEXT("机关与护盾示例"), INVTEXT("查看双开关、门轴与被动护盾的角色声明和运行时钟"), Icons::Get("Action"),

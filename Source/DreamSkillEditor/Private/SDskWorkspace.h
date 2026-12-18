@@ -26,7 +26,7 @@ namespace UE::DreamSkill::Editor
 	class SDskReplay;
 	class SDskRoles;
 	class SDskPair;
-	namespace Tests { class FPairWorkspace; }
+	namespace Tests { class FPairWorkspace; class FStarfallPreview; }
 
 	class SDskWorkspace final : public SCompoundWidget
 	{
@@ -46,6 +46,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FTimelineSelectionTest;
 		friend class Tests::FRoleDiagnostics;
 		friend class Tests::FPairWorkspace;
+		friend class Tests::FStarfallPreview;
 #endif
 
 	private:
@@ -86,6 +87,7 @@ namespace UE::DreamSkill::Editor
 		bool OpenLayered();
 		bool OpenMinimal();
 		bool OpenPaired();
+		bool OpenStarfall();
 		void OpenDuel();
 		void NewSkill(bool Append);
 		void Visit(FName State);

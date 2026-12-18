@@ -45,6 +45,24 @@ namespace UE::DreamSkill::Editor
 		Status = TEXT("已创建并校验  ") + State.ToString() + TEXT("    ·    在输入回放中运行新技能");
 	}
 
+	bool SDskWorkspace::OpenStarfall()
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		if (!Plugin || !ConfirmDiscard() || !Open(Plugin->GetBaseDir() / TEXT("Examples/Starfall/Starfall.dsks"))) { return false; }
+		const auto* Action = Document->FindAction(TEXT("Ultimate.Cast"));
+		if (!Action || !Action->View.bEnabled) { Status = TEXT("请检查星海终焉示例的观看者声明。"); return false; }
+		Select(TEXT("Ultimate.Cast"), Action->Markers.FindRef(TEXT("Charge")));
+		FocusPane(EPane::Skills);
+		FocusPane(EPane::Details);
+		FocusPane(EPane::Timeline);
+		FocusPane(EPane::Preview);
+		const bool bBound = Preview->LoadMannequin();
+		Preview->SetViewPolicy(EDreamSkillViewPolicy::Authored);
+		Status = bBound ? TEXT("星海终焉    ·    在相同时间切换观看策略，或点击同步标记。预览不扣费、不结算命中。")
+			: TEXT("请在角色预览中选择可用的骨骼网格与动画序列。");
+		return bBound;
+	}
+
 	bool SDskWorkspace::OpenPaired()
 	{
 		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
@@ -192,7 +210,9 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Play", TEXT("机关与护盾示例    ·    角色与时钟"), [this] { OpenMinimal(); },
 					TEXT("查看无骨架开门和被动护盾的显式角色"), FStyleColors::AccentBlue)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Tool("Icons.Play", TEXT("双人交互示例    ·    月影 / 追击 / 救援"),
-					[this] { OpenPaired(); }, TEXT("在同一视口检查两套骨架、接触与同步"), FStyleColors::AccentBlue)]]
+					[this] { OpenPaired(); }, TEXT("在同一视口检查两套骨架、接触与同步"), FStyleColors::AccentBlue)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Tool("Icons.Play", TEXT("星海终焉示例"),
+					[this] { OpenStarfall(); }, TEXT("比较局部曝光、原场景、短版和关闭演出"), FStyleColors::AccentBlue)]]
 		];
 	}
 

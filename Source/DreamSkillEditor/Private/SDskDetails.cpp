@@ -222,6 +222,15 @@ namespace UE::DreamSkill::Editor
 		{
 			Details->AddSlot()[Paired->Inspector([this] { FocusPane(EPane::Pair); })];
 		}
+		if (Action->View.bEnabled)
+		{
+			Details->AddSlot().Padding(0, 4)[Preview->ViewInspector([this](int32 At)
+			{
+				bPlaying = false;
+				FocusPane(EPane::Preview);
+				Seek(At);
+			}, [this] { InspectSkill(true); })];
+		}
 		Field(TEXT("当前时间"), SNew(STextBlock).ColorAndOpacity(FStyleColors::AccentBlue)
 			.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%d ms"), PositionMs)); }));
 		if (Preview->Shots().Markers().Num())
@@ -244,8 +253,9 @@ namespace UE::DreamSkill::Editor
 				];
 			}
 		}
-		Field(TEXT("时间标记"), Studio::Label(FString::FromInt(Action->Markers.Num())));
+		if (!Action->View.bEnabled) { Field(TEXT("时间标记"), Studio::Label(FString::FromInt(Action->Markers.Num()))); }
 		TMap<FName, int32> Pins = Action->Markers;
+		if (Action->View.bEnabled) { Pins.Reset(); } // Already linked inside the viewer inspector.
 		Pins.ValueSort([](int32 A, int32 B) { return A < B; });
 		for (const auto& Pair : Pins)
 		{

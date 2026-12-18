@@ -76,6 +76,8 @@ namespace UE::DreamSkill::Editor
 			])
 		];
 		Timeline->OnError = [this](FString Error) { Status = MoveTemp(Error); };
+		Timeline->ReadViewPolicy = [this] { return Preview->ViewPolicy(); };
+		Preview->OnPolicyChanged = [this] { Timeline->Invalidate(EInvalidateWidgetReason::Paint); };
 		Timeline->OnChannelAsset = [this](const FAssetData& Data, int32 Time, FName Channel) { DropAsset(Data, Time, Channel); };
 		Timeline->OnChangeChannel = [this](FGuid Id, FName Target)
 		{

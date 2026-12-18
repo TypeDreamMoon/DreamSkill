@@ -23,6 +23,7 @@ namespace UE::DreamSkill::Editor
 		Before.Reset();
 		Cameras = Shots;
 		PairSpec = Action ? Action->Pair : FDreamSkillPairSpec{};
+		Viewer = Action ? Action->View : FDreamSkillViewSpec{};
 		HeldA = HeldB = INDEX_NONE;
 		ActionId = Action ? Action->StableId : FGuid();
 		ChannelsByName.Reset();
@@ -155,6 +156,52 @@ namespace UE::DreamSkill::Editor
 				{
 					Label(Left + 6, Ruler + 6, Marker.Label, FStyleColors::ForegroundHover);
 					Last = Left + Measure->Measure(Marker.Label, Studio::Font(9)).X + 10;
+				}
+			}
+		}
+		if (Viewer.bEnabled)
+		{
+			const auto Policy = ReadViewPolicy ? ReadViewPolicy() : EDreamSkillViewPolicy::Authored;
+			const auto Sample = FDreamSkillViewer::Evaluate(Viewer, Policy, Viewer.EnterMs);
+			const bool bOverride = Sample.Mode == EDreamSkillViewMode::Override;
+			const float Y = ViewTop();
+			Box(1, 0, Y, Size.X, RowHeight - 1, FStyleColors::Header);
+			Label(12, Y + 5, TEXT("本地演出"), FStyleColors::ForegroundHeader, true);
+			auto Block = [&](int32 Begin, int32 End, FSlateColor Color, const TCHAR* Name)
+			{
+				const float Left = X(Geo, Begin), Length = X(Geo, End) - Left;
+				if (Length <= 1.f) { return; }
+				const float Alpha = Begin <= CursorMs && CursorMs < End ? .38f : .16f;
+				Box(3, Left, Y + 3, Length - 1, RowHeight - 7,
+					FMath::Lerp(FStyleColors::Panel.GetColor(Style), Color.GetColor(Style), Alpha), true);
+				Box(4, Left, Y + 3, 2, RowHeight - 7, Color);
+				if (Length > 70.f) { Label(Left + 7, Y + 5, Name, FStyleColors::ForegroundHeader); }
+			};
+			if (Policy == EDreamSkillViewPolicy::Off)
+			{
+				Label(Header + 8, Y + 5, TEXT("已关闭    ·    动作时间继续"), FStyleColors::Foreground);
+			}
+			else
+			{
+				Block(0, Viewer.EnterMs, FStyleColors::AccentBlue, Policy == EDreamSkillViewPolicy::Short ? TEXT("短版") : TEXT("起手"));
+				if (Policy == EDreamSkillViewPolicy::Short) { Label(X(Geo, Viewer.EnterMs) + 6, Y + 5, TEXT("恢复自由视角"), FStyleColors::Foreground); }
+				else
+				{
+					Block(Viewer.EnterMs, Viewer.ReturnMs, bOverride ? FStyleColors::AccentPurple : FStyleColors::AccentBlue,
+						bOverride ? TEXT("局部覆盖") : TEXT("原场景"));
+					Block(Viewer.ReturnMs, Viewer.RecoverMs, FStyleColors::AccentGreen, TEXT("回场"));
+					if (bOverride && !FMath::IsNearlyZero(Viewer.Exposure))
+					{
+						TArray<FVector2f> Points;
+						for (int32 K = 0; K <= 96; ++K)
+						{
+							const int32 T = Viewer.EnterMs + int32(int64(Viewer.ReturnMs - Viewer.EnterMs) * K / 96);
+							const float Exposure = FDreamSkillViewer::Evaluate(Viewer, Policy, T).Exposure;
+							Points.Emplace(X(Geo, T), Y + 13 - Exposure * 8.f / FMath::Abs(Viewer.Exposure));
+						}
+						FSlateDrawElement::MakeLines(Out, Layer + 4, Geo.ToPaintGeometry(), Points, ESlateDrawEffect::None,
+							FStyleColors::AccentPurple.GetColor(Style), true, 1.5f);
+					}
 				}
 			}
 		}
@@ -387,7 +434,7 @@ namespace UE::DreamSkill::Editor
 			bScrub = true;
 			if (OnSeek) { OnSeek(Anchor); }
 		}
-		else if (Point.Y < PairTop())
+		else if (Point.Y < ViewTop())
 		{
 			const FDskCameraMarker* Chosen = nullptr;
 			for (const auto& Shot : Cameras)
@@ -397,6 +444,18 @@ namespace UE::DreamSkill::Editor
 			if (Chosen && OnShot) { OnShot(*Chosen); }
 			else if (OnSeek) { OnSeek(Anchor); }
 			return Focus();
+		}
+		else if (Point.Y < PairTop())
+		{
+			if (Point.X < Header) { return Focus(); }
+			float Nearest = 7.f;
+			for (const auto& Marker : Markers)
+			{
+				const float Gap = FMath::Abs(X(Geo, Marker.Value) - Point.X);
+				if (Gap < Nearest) { Anchor = Marker.Value; Nearest = Gap; }
+			}
+			bScrub = true;
+			if (OnSeek) { OnSeek(Anchor); }
 		}
 		else if (Point.Y < Top())
 		{

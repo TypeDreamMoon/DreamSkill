@@ -189,8 +189,9 @@ namespace UE::DreamSkill::Editor
 			const FVector2f Size = Geo.GetLocalSize();
 			if (Mesh() && Size.X > 0 && Size.Y > 0 && !Size.Equals(LastSize, 1.f))
 			{
+				const bool bInitial = LastSize.IsNearlyZero();
 				LastSize = Size;
-				if (!FreeCamera.IsSet()) { Frame(); }
+				if (!FreeCamera.IsSet() || bInitial) { Frame(); }
 			}
 		}
 
@@ -210,6 +211,14 @@ namespace UE::DreamSkill::Editor
 				Center += Floor.GetCenter();
 				Radius = FMath::Max(Radius, (Floor.GetExtent().Size() + 105.) / Aspect);
 			}
+			// A performance may take the camera before the first layout. Fit its return
+			// target to the actual viewport without disturbing the live shot.
+			if (FreeCamera.IsSet())
+			{
+				auto& Base = FreeCamera.GetValue();
+				Base.Location = Center - Base.Rotation.Vector() * (Radius * Aspect / FMath::Tan(FMath::DegreesToRadians(Base.FOV * .5)));
+				return;
+			}
 			const double Distance = Radius * Aspect / FMath::Tan(FMath::DegreesToRadians(Client->ViewFOV * 0.5));
 			Client->SetLookAtLocation(Center);
 			Client->SetViewLocation(Center - Client->GetViewRotation().Vector() * Distance);
@@ -226,6 +235,7 @@ namespace UE::DreamSkill::Editor
 
 		void ReleaseCamera()
 		{
+			bSampledCamera = false;
 			if (FreeCamera.IsSet())
 			{
 				PositionCamera(FreeCamera.GetValue());
@@ -243,8 +253,32 @@ namespace UE::DreamSkill::Editor
 				Base.FOV = Client->ViewFOV;
 			}
 			FMinimalViewInfo Desired;
-			Camera.Sample(Body, Ms, FreeCamera.GetValue(), Desired, Arena ? Arena->Target() : nullptr);
+			bSampledCamera = Camera.Sample(Body, Ms, FreeCamera.GetValue(), Desired, Arena ? Arena->Target() : nullptr);
 			PositionCamera(Desired);
+		}
+
+		void SetLocalRig(bool bUseLocalRig)
+		{
+			if (bLocalRig == bUseLocalRig) { return; }
+			bLocalRig = bUseLocalRig;
+			// Stable front fill for comparing local EV across shots. No change to the level or per-policy lighting.
+			Fill->SetIntensity(bLocalRig ? 4.2f : 1.05f);
+			if (!Arena || !Arena->HasBodies())
+			{
+				Fill->SetWorldRotation(bLocalRig ? FRotator(-22, -66, 0) : FRotator(-16, -146, 0));
+			}
+			Client->Invalidate();
+		}
+
+		void SetExposure(float Compensation)
+		{
+			// A larger fixed EV100 darkens the renderer, opposite to exposure compensation.
+			const float Value = BaseEV - Compensation;
+			if (Client->ExposureSettings.FixedEV100 != Value)
+			{
+				Client->ExposureSettings.FixedEV100 = Value;
+				Client->Invalidate();
+			}
 		}
 
 		void ResetView()
@@ -261,7 +295,7 @@ namespace UE::DreamSkill::Editor
 			{
 				Client->SetViewRotation(FRotator(-9.f, 135.f, 0.f));
 				Scene->SetLightDirection(FRotator(-32.f, 112.f, 0.f));
-				Fill->SetWorldRotation(FRotator(-16, -146, 0));
+				Fill->SetWorldRotation(bLocalRig ? FRotator(-22, -66, 0) : FRotator(-16, -146, 0));
 			}
 			Frame();
 		}
@@ -301,6 +335,13 @@ namespace UE::DreamSkill::Editor
 					SamplePoseLayers(*Body, Local, Pose, Error, Count);
 				}
 				else { SamplePoseLayers(*Body, Local, Input, Error, Count); }
+				if (Action.View.bEnabled && Action.Motions.IsEmpty() && !Body->BoneSpaceTransforms.IsEmpty() &&
+					!Action.Clips.ContainsByPredicate([](const auto& Clip) { return Clip.Track == TEXT("anim"); }))
+				{
+					// A preview-only clip must not carry an otherwise stationary caster away from the authored shots.
+					Body->BoneSpaceTransforms[0] = Mesh()->GetRefSkeleton().GetRefBonePose()[0];
+					Body->RefreshBoneTransforms();
+				}
 				Body->UpdateBounds();
 				Body->MarkRenderDynamicDataDirty();
 				Effects.Sample(Scene.Get(), Body, State, &Action, AtMs);
@@ -322,7 +363,7 @@ namespace UE::DreamSkill::Editor
 			Result->bDrawAxes = false;
 			Result->ViewFOV = 48.f;
 			Result->ExposureSettings.bFixed = true;
-			Result->ExposureSettings.FixedEV100 = -0.4f;
+			Result->ExposureSettings.FixedEV100 = BaseEV;
 			return Result;
 		}
 
@@ -337,6 +378,9 @@ namespace UE::DreamSkill::Editor
 		FDreamSkillHitDefinition OriginalShape;
 		double GrabX = 0;
 		TOptional<FMinimalViewInfo> FreeCamera;
+		bool bLocalRig = false;
+		static constexpr float BaseEV = -.4f;
+		bool bSampledCamera = false;
 		FVector2f LastSize = FVector2f::ZeroVector;
 	};
 
@@ -379,6 +423,7 @@ namespace UE::DreamSkill::Editor
 				})
 				], FMargin(10, 5))
 			]
+			+ SVerticalBox::Slot().AutoHeight()[ViewerBar()]
 			+ SVerticalBox::Slot().FillHeight(1)
 			[
 				SNew(SOverlay)
@@ -402,7 +447,8 @@ namespace UE::DreamSkill::Editor
 					SNew(SHorizontalBox).Visibility_Lambda([this] { return View && View->Mesh() ? EVisibility::Visible : EVisibility::Collapsed; })
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
-						SNew(SBox).Visibility_Lambda([this] { return StageCamera.HasCamera() ? EVisibility::Visible : EVisibility::Collapsed; })
+						SNew(SBox).Visibility_Lambda([this] { return StageCamera.HasCamera() && (!Action.View.bEnabled || LocalView.bActive)
+							? EVisibility::Visible : EVisibility::Collapsed; })
 						[
 							Studio::Surface(FStyleColors::SelectParent, Studio::Click(
 								SNew(STextBlock).Font(Studio::Font(9, true))
@@ -466,13 +512,20 @@ namespace UE::DreamSkill::Editor
 		FString Slot, Local;
 		State.ToString().Split(TEXT("."), &Slot, &Local);
 		Arena->Configure(Document.Set().Slots.Find(FName(*Slot)));
-		if (State != Current || !StageCamera.HasCamera()) { FollowCamera(false); }
+		const bool bChanged = State != Current;
+		if (bChanged || !StageCamera.HasCamera())
+		{
+			if (View) { View->ReleaseCamera(); View->SetExposure(0); }
+			Policy = EDreamSkillViewPolicy::Authored;
+			bFollowCamera = false;
+		}
 		Current = State;
 		Plan = {};
 		PlanError.Reset();
 		Message = FText::GetEmpty();
 		const auto* Selected = Document.FindAction(State);
 		Action = Selected ? *Selected : FDreamSkillAction();
+		if (bChanged && Action.View.bEnabled) { bFollowCamera = StageCamera.HasCamera(); }
 		if (Selected)
 		{
 			const auto& Set = Document.Set();
@@ -495,8 +548,34 @@ namespace UE::DreamSkill::Editor
 	void SDskPreview::FollowCamera(bool Enable)
 	{
 		bFollowCamera = Enable && StageCamera.HasCamera();
+		ApplyViewer();
+	}
+
+	void SDskPreview::SetViewPolicy(EDreamSkillViewPolicy Choice)
+	{
+		Policy = Choice;
+		bFollowCamera = Choice != EDreamSkillViewPolicy::Off && StageCamera.HasCamera();
+		Sample(TimeMs);
+		if (OnPolicyChanged) { OnPolicyChanged(); }
+	}
+
+	float SDskPreview::ViewEV() const
+	{
+		return View ? View->GetViewportClient()->ExposureSettings.FixedEV100 : 0.f;
+	}
+
+	bool SDskPreview::ViewerCamera() const
+	{
+		return View && View->bSampledCamera;
+	}
+
+	void SDskPreview::ApplyViewer()
+	{
+		LocalView = FDreamSkillViewer::Evaluate(Action.View, Policy, TimeMs);
 		if (!View) { return; }
-		if (bFollowCamera && View->Mesh()) { View->EvaluateCamera(StageCamera, TimeMs); }
+		View->SetLocalRig(View->Mesh() && Action.View.bEnabled);
+		View->SetExposure(View->Mesh() ? LocalView.Exposure : 0.f);
+		if (bFollowCamera && View->Mesh() && (!Action.View.bEnabled || LocalView.bActive)) { View->EvaluateCamera(StageCamera, TimeMs); }
 		else { View->ReleaseCamera(); }
 	}
 
@@ -506,7 +585,7 @@ namespace UE::DreamSkill::Editor
 		Phase = Action.DurationMs > 0 ? FMath::Clamp(float(AtMs) / Action.DurationMs, 0.f, 1.f) : 0.f;
 		LayerCount = 0;
 		PoseError.Reset();
-		if (!View || !View->Mesh()) { return; }
+		if (!View || !View->Mesh()) { ApplyViewer(); return; }
 		TArray<FDskPoseLayer, TInlineAllocator<6>> Input;
 		for (const auto& Layer : Plan.Layers)
 		{
@@ -534,7 +613,7 @@ namespace UE::DreamSkill::Editor
 			if (!Key.IsNone()) { View->Effects.Bind(Key, Cast<UNiagaraSystem>(Bound(Key))); }
 		}
 		View->Pose(Current, Action, AtMs, Input, PoseError, &LayerCount);
-		if (bFollowCamera) { View->EvaluateCamera(StageCamera, AtMs); }
+		ApplyViewer();
 	}
 
 	bool SDskPreview::CanBind(UObject* Asset, FString& Error) const
@@ -574,6 +653,11 @@ namespace UE::DreamSkill::Editor
 		auto* Opponent = Cast<USkeletalMesh>(LoadTemplate(TEXT("Meshes/SKM_Quinn_Simple"), USkeletalMesh::StaticClass()));
 		auto* Stand = Cast<UAnimSequence>(LoadTemplate(TEXT("Anims/Unarmed/MM_Idle"), UAnimSequence::StaticClass()));
 		auto* Flinch = Cast<UAnimSequence>(LoadTemplate(TEXT("Anims/Rifle/HitReact/MM_HitReact_Front_Med_01"), UAnimSequence::StaticClass()));
+		if (Action.View.bEnabled)
+		{
+			auto* Charged = Cast<UAnimSequence>(LoadTemplate(TEXT("Anims/Unarmed/Attack/MM_ChargedAttack"), UAnimSequence::StaticClass()));
+			if (Charged && Charged->GetSkeleton() == Mesh->GetSkeleton() && !Charged->IsValidAdditive()) { Sequence = Charged; }
+		}
 		Arena->Defaults(Opponent, Stand, Flinch);
 		SetMesh(Mesh);
 		if (!Bound(PrimaryKey())) { SetResource(PrimaryKey(), Sequence); }
@@ -614,7 +698,10 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ClearBindings()
 	{
-		FollowCamera(false);
+		Policy = EDreamSkillViewPolicy::Authored;
+		LocalView = {};
+		bFollowCamera = false;
+		if (View) { View->ReleaseCamera(); View->SetExposure(0); }
 		Arena->Reset();
 		Resources.Reset();
 		if (View) { View->Effects.ClearBindings(); }

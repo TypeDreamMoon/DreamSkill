@@ -169,6 +169,8 @@ namespace UE::DreamSkill::Editor
 					&& !(Owner == Root && Group.IsEmpty() && (Prop.Key == TEXT("Entry") || Prop.Key == TEXT("Ability")))
 					&& !(Group.IsEmpty() && (Prop.Key == TEXT("Duration") || Prop.Key == TEXT("Instant")));
 				if (Node.Kind == ENodeKind::Parameter) { Prop.Hint = Node.Type; }
+				if (Group == TEXT("View") && (Prop.Key == TEXT("Mode") || Prop.Key == TEXT("Enter")
+					|| Prop.Key == TEXT("Return") || Prop.Key == TEXT("Recover"))) { Prop.bCanRemove = false; }
 				if (Prop.bText)
 				{
 					const auto* Token = Source.Tokens.FindByPredicate([&](const auto& T) { return T.Span.Offset == Node.ValueSpan.Offset; });
@@ -213,6 +215,11 @@ namespace UE::DreamSkill::Editor
 		else
 		{
 			Add(Action, TEXT("动作 · ") + ActionName, {}, { TEXT("Duration"), TEXT("Instant"), TEXT("FrameRate"), TEXT("Stage"), TEXT("StageClock") }, nullptr, true);
+			if (Properties::Child(Source, Action, ENodeKind::Group, TEXT("View")) != INDEX_NONE)
+			{
+				Add(Action, TEXT("观看者演出 · View"), TEXT("View"), { TEXT("Mode"), TEXT("Enter"), TEXT("Return"), TEXT("Recover"),
+					TEXT("Exposure"), TEXT("Fade"), TEXT("HideHUD"), TEXT("BlockMove"), TEXT("BlockLook") }, nullptr, true);
+			}
 			Add(Action, TEXT("动作消耗"), TEXT("Cost"), {}, TEXT("Stamina = 5"));
 			Add(Action, TEXT("动作标记"), TEXT("Markers"), {}, TEXT("Impact = 150ms"));
 			Add(Action, TEXT("动作角色"), TEXT("Roles"), {}, TEXT("Target = Self"));

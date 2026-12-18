@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DreamSkillAnimPlan.h"
+#include "DreamSkillViewer.h"
 #include "DskShapeEditor.h"
 #include "DskCameraPreview.h"
 #include "DskSparring.h"
@@ -16,6 +17,7 @@ class UAnimSequence;
 namespace UE::DreamSkill::Editor
 {
 	class SDskPreviewViewport;
+	namespace Tests { class FStarfallPreview; }
 
 	class SDskPreview final : public SCompoundWidget
 	{
@@ -26,6 +28,11 @@ namespace UE::DreamSkill::Editor
 		void Configure(const FWorkspace& Document, FName State);
 		void Sample(int32 AtMs);
 		void FollowCamera(bool Enable);
+		void SetViewPolicy(EDreamSkillViewPolicy Choice);
+		EDreamSkillViewPolicy ViewPolicy() const { return Policy; }
+		TFunction<void()> OnPolicyChanged;
+		const FDreamSkillViewSample& ViewerSample() const { return LocalView; }
+		TSharedRef<SWidget> ViewInspector(TFunction<void(int32)> Jump, TFunction<void()> Edit);
 		float ViewAngle() const;
 		const FDskCameraPreview& Shots() const { return StageCamera; }
 		void ClearBindings();
@@ -43,6 +50,11 @@ namespace UE::DreamSkill::Editor
 
 	private:
 		friend class FWorkspaceCapture;
+		friend class Tests::FStarfallPreview;
+		TSharedRef<SWidget> ViewerBar();
+		void ApplyViewer();
+		float ViewEV() const;
+		bool ViewerCamera() const;
 		void SetMesh(USkeletalMesh* Mesh);
 		void RebuildBindings();
 		FName PrimaryKey() const;
@@ -56,6 +68,8 @@ namespace UE::DreamSkill::Editor
 		FDreamSkillAction Action;
 		FDreamSkillAnimPlanData Plan;
 		FDskCameraPreview StageCamera;
+		EDreamSkillViewPolicy Policy = EDreamSkillViewPolicy::Authored;
+		FDreamSkillViewSample LocalView{};
 		bool bFollowCamera = false;
 		FName Current;
 		int32 TimeMs = 0, LayerCount = 0;
