@@ -168,6 +168,12 @@ namespace UE::DreamSkill::Compiler::Assembly
 					}
 				}
 				if (!bHasShot) { return Reject(Data.SourceLine, TEXT("Space requires a camera shot at Enter."), TEXT("DSK4105")); }
+				// The real-world director owns a camera from the first sample, before the realm is visible.
+				const auto& Opening = Data.Entries[0];
+				if (Opening.Start != 0.f || Opening.Verb != EDnaStageVerb::Cut)
+				{
+					return Reject(Opening.SourceLine, TEXT("Space requires an opening camera cut at 0s."), TEXT("DSK4105"));
+				}
 			}
 		}
 		const FString Key = Slot.ToString() + TEXT(".") + Action.Id.ToString();

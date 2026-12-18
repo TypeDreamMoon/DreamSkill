@@ -129,6 +129,10 @@ namespace UE::DreamSkill::Tests::SpaceCompiler
 			TEXT("    1s cut -> A hard\n    3s blend back 0.2s");
 		TestTrue(TEXT("Camera must be ready at Enter"), !Compile(Late, Set, Issues, Stage) && Issues.Num() == 1
 			&& Issues[0].File.EndsWith(TEXT("/Nova.dstage")) && Issues[0].Diagnostic.Code == TEXT("DSK4105"));
+		const FString Delayed = Stage.Replace(TEXT("1s cut"), TEXT("0.1s cut"));
+		TestTrue(TEXT("The host owns a shot before entry"), !Compile(Late, Set, Issues, Delayed) && Issues.Num() == 1
+			&& Issues[0].Diagnostic.Code == TEXT("DSK4105") && Issues[0].Diagnostic.Span.Line == 6);
+		TestTrue(TEXT("A cut at zero starts both directors"), Compile(Late, Set, Issues, Stage.Replace(TEXT("1s cut"), TEXT("0s cut"))));
 #endif
 		return !HasAnyErrors();
 	}
