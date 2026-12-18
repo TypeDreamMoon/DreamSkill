@@ -71,7 +71,7 @@ Skill StarfallCast
                 Parameter = Rim
                 Radius = 580cm
                 Color = (0.18, 0.52, 1)
-                Strength = 320
+                Strength = 165
                 FadeIn = 280ms
                 FadeOut = 160ms
             }
@@ -143,7 +143,7 @@ Skill StarfallCast
                 Radius = 420cm
                 Offset = (-45cm, 145cm, 120cm)
                 Color = (1, 0.52, 0.28)
-                Strength = 270
+                Strength = 125
                 FadeIn = 140ms
                 FadeOut = 300ms
                 Budget = false
@@ -231,10 +231,10 @@ Skill StarfallCast
                 Layer = Battlefield
                 Role = Hero
                 Parameter = Point
-                Offset = (0cm, 60cm, 120cm)
+                Offset = (0cm, -140cm, 90cm)
                 Color = (1, 0.46, 0.17)
                 Radius = 620cm
-                Strength = 950
+                Strength = 130
                 FadeOut = 420ms
             }
         }
