@@ -8,6 +8,8 @@
 #include "DskPublish.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/CameraActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -276,6 +278,41 @@ namespace UE::DreamSkill::Tests::Pairs
 		if (!S.Request(*this, TEXT("Moon"))) { return false; }
 		TestTrue(TEXT("A nested contact interruption excludes the commit in the same frame"),
 			!S.A->AdvanceTo(S.A->Current(), 1800) && bRequested && S.Commits == 0 && S.Restored() && S.Restores == 2);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLocalView, "DreamSkill.Runtime.Pairs.LocalCamera",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FLocalView::RunTest(const FString&)
+	{
+		FScene S;
+		if (!S.Open(*this)) { return false; }
+		UWorld* World = S.World.GetTestWorld();
+		auto* Player = World->SpawnActor<APlayerController>();
+		auto* Camera = World->SpawnActor<ACameraActor>();
+		auto* Other = World->SpawnActor<ACameraActor>();
+		auto* Hero = CastChecked<ACharacter>(S.Hero->GetOwner());
+		if (!TestTrue(TEXT("Local player and shots"), Player && Camera && Other)) { return false; }
+		// A directly spawned controller has no LocalPlayer, unlike a normal standalone login.
+		Player->SetAsLocalPlayerController();
+		Player->Possess(Hero);
+		Hero->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+		Player->SetViewTarget(Hero);
+		S.Hero->LocalShots.Add(TEXT("Execution"), Camera);
+		for (bool bReplace : {false, true})
+		{
+			Hero->GetCharacterMovement()->Velocity = FVector(500,0,0);
+			if (!S.Request(*this, TEXT("Moon"))) { return false; }
+			auto H = S.A->Current();
+			TestTrue(TEXT("Local participant owns camera"), Player->GetViewTarget() == Camera);
+			TestTrue(TEXT("Input locked"), Player->IsMoveInputIgnored());
+			TestTrue(TEXT("Braked on entry"), Hero->GetVelocity().IsNearlyZero());
+			TestTrue(TEXT("Arrives at contact"), S.A->AdvanceTo(H, 450));
+			if (bReplace) { Player->SetViewTarget(Other); }
+			TestTrue(TEXT("Interrupted close only restores its own shot"), S.Hero->Interrupt(H) &&
+				Player->GetViewTarget() == (bReplace ? static_cast<AActor*>(Other) : static_cast<AActor*>(Hero)) &&
+				!Player->IsMoveInputIgnored() && S.Restored() && S.A->Recover());
+		}
 		return !HasAnyErrors();
 	}
 

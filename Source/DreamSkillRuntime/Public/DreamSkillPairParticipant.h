@@ -58,6 +58,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="DreamSkill")
 	bool bRequireAnimation = false;
 
+	/** Optional in-world camera for the local initiator, keyed by effect. Leave unset when a director owns the view. */
+	UPROPERTY(EditInstanceOnly, Category="DreamSkill")
+	TMap<FName, TObjectPtr<AActor>> LocalShots;
+
 	TMap<FName, FDreamSkillPairRule> Effects;
 	/** Optional per-actor consent and state policy. No world changes here. */
 	TFunction<bool(const FDreamSkillPairFrame&)> CanJoin;

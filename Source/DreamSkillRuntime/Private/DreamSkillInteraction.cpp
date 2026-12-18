@@ -11,6 +11,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 
 namespace UE::DreamSkill::Interaction
 {
@@ -135,6 +136,7 @@ bool FDreamSkillInteraction::Lock(FSide& Side)
 	{
 		Side.PreviousMode = uint8(Move->MovementMode);
 		Side.CustomMode = Move->CustomMovementMode;
+		Move->StopMovementImmediately();
 		Move->DisableMovement();
 	}
 	if (!Side.bAnimation) { return true; }
@@ -187,6 +189,17 @@ bool FDreamSkillInteraction::Begin(UDreamSkillComponent* InHost)
 		Side.Endpoint->OnControl.Broadcast(Frame, true);
 		if (!CheckActors(true)) { return false; }
 	}
+	if (auto* Player = Cast<APlayerController>(Sides[0].Controller.Get()); Player && Player->IsLocalController() &&
+		Player->GetNetMode() != NM_DedicatedServer)
+	{
+		auto* Shot = Sides[0].Endpoint->LocalShots.FindRef(Frame.Effect).Get();
+		if (IsValid(Shot) && Shot->GetWorld() == Player->GetWorld() && Player->GetViewTarget() != Shot)
+		{
+			PriorView = Player->GetViewTarget();
+			PairView = Shot;
+			Player->SetViewTarget(Shot);
+		}
+	}
 	FString Error;
 	return Present(0, UE::DreamSkill::Interaction::Markers[0], Error);
 }
@@ -195,6 +208,11 @@ void FDreamSkillInteraction::Finish()
 {
 	if (!IsLocked()) { return; }
 	bReleased = true;
+	if (auto* Player = Cast<APlayerController>(Sides[0].Controller.Get()); Player && PairView.IsValid() &&
+		Player->GetViewTarget() == PairView.Get())
+	{
+		Player->SetViewTarget(PriorView.IsValid() ? PriorView.Get() : Frame.Initiator.Get());
+	}
 	for (int32 I = 1; I >= 0; --I)
 	{
 		auto& Side = Sides[I];

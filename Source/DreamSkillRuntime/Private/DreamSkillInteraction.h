@@ -41,6 +41,7 @@ struct FDreamSkillInteraction
 private:
 	friend struct FDreamSkillSession;
 	TWeakObjectPtr<UDreamSkillComponent> Host;
+	TWeakObjectPtr<AActor> PriorView, PairView;
 	FDreamSkillPairSpec Spec;
 	FDreamSkillPairMotion Motion;
 	FDreamSkillPairRule Rule;
