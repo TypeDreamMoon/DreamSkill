@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && DSK_WITH_STAGE
 #include "DreamSkillStagePlayer.h"
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && DSK_WITH_STAGE
 #include "DreamStageAsset.h"
 #include "DreamStageDirector.h"
 #include "DreamStageWatchdog.h"
@@ -12,7 +13,6 @@
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
-#include "GameFramework/WorldSettings.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 
@@ -64,7 +64,11 @@ namespace UE::DreamSkill::Tests::StagePlayer
 
 		bool Open(FAutomationTestBase& Test)
 		{
-			if (!Test.TestTrue(TEXT("Create stage world"), Game.CreateTestWorld(EWorldType::Game))) { return false; }
+			if (!Game.CreateTestWorld(EWorldType::Game) || !Game.BeginPlayInTestWorld())
+			{
+				Game.ForwardErrorMessages(&Test);
+				return false;
+			}
 			UWorld* World = Game.GetTestWorld();
 			Watchdog = World->GetSubsystem<UDreamStageWatchdog>();
 			Controller = World->SpawnActor<APlayerController>();
@@ -81,7 +85,6 @@ namespace UE::DreamSkill::Tests::StagePlayer
 			OriginalView->SetRootComponent(Sun);
 			Sun->SetIntensity(8.f);
 			Sun->RegisterComponent();
-			World->GetWorldSettings()->NotifyBeginPlay();
 			Controller->SetViewTarget(OriginalView);
 			Asset = NewObject<UDreamStageAsset>();
 			Asset->SetStage(Performance(TEXT("Skill"), 0.5f));
@@ -90,7 +93,9 @@ namespace UE::DreamSkill::Tests::StagePlayer
 
 		bool Start(FAutomationTestBase& Test)
 		{
-			const bool bStarted = Player.Start(Controller, Action, Asset, {{TEXT("Focus"), OriginalView}}, Error);
+			TMap<FName, AActor*> Roles;
+			Roles.Add(TEXT("Focus"), OriginalView);
+			const bool bStarted = Player.Start(Controller, Action, Asset, Roles, Error);
 			return Test.TestTrue(TEXT("Start skill stage: ") + Error, bStarted && Player.IsPlaying());
 		}
 
@@ -161,6 +166,87 @@ namespace UE::DreamSkill::Tests::StagePlayer
 		if (!F.Start(*this)) { return false; }
 		UDreamStageDirector::InterruptAll(F.Controller, EDnaStageEnd::Death);
 		TestTrue(TEXT("Death restores an already hidden HUD"), F.Restored(false));
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskStageReplace, "DreamSkill.Presentation.Stage.Replacement",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskStageReplace::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this) || !F.Start(*this)) { return false; }
+		const FDreamSkillActionHandle Old = F.Action;
+		const uint32 First = F.Player.Number();
+		auto* Director = Cast<UDreamStageDirector>(F.Player.Director());
+		if (!TestNotNull(TEXT("Skill director"), Director)) { return false; }
+		TestTrue(TEXT("First play is restoring"), F.Player.Finish(Old) && F.Player.IsRestoring());
+		++F.Action.Generation;
+		if (!TestTrue(TEXT("Re-enter the action"), F.Player.Start(F.Controller, F.Action, F.Asset, {}, F.Error))) { return false; }
+		const uint32 Second = F.Player.Number();
+		TestTrue(TEXT("New play, same director, no stale roles"), Second && Second != First && F.Player.Director() == Director
+			&& !Director->ResolveActor(TEXT("Focus")) && !F.Player.IsRestoring());
+		TestFalse(TEXT("Stale start"), F.Player.Start(F.Controller, Old, F.Asset, {}, F.Error));
+		TestFalse(TEXT("Stale advance"), F.Player.Advance(Old, 800));
+		TestFalse(TEXT("Stale finish"), F.Player.Finish(Old));
+		TestFalse(TEXT("Stale skip"), F.Player.Skip(Old));
+		F.Player.AdvanceTail(1.f);
+		TestTrue(TEXT("Replacement starts at zero with a single claim"), Director->GetSeconds() == 0.f
+			&& F.Player.Number() == Second && F.Sun->Intensity == 4.f && !F.Hud->bShowHUD);
+
+		// Another caller can also replace the play without changing the action generation.
+		const uint32 External = Director->Play(Performance(TEXT("External"), 0.25f));
+		if (!TestTrue(TEXT("External play takes over"), External && External != Second && !F.Player.IsPlaying())) { return false; }
+		TestFalse(TEXT("Action cannot drive the new play"), F.Player.Advance(F.Action, 1000));
+		TestFalse(TEXT("Action cannot cancel the new play"), F.Player.Skip(F.Action));
+		F.Player.Reset();
+		if (!TestTrue(TEXT("Reset preserves the external director"), IsValid(Director) && Director->IsRegistered()
+			&& Director->GetPlayNumber() == External && !Director->bManualAdvance)) { return false; }
+		TestTrue(TEXT("External resources untouched"), Director->GetSeconds() == 0.f && F.Sun->Intensity == 2.f
+			&& !F.Hud->bShowHUD && Cast<ACameraActor>(F.Controller->GetViewTarget()));
+		TestTrue(TEXT("Only the new owner releases the view"), Director->StopPlay(External) && F.Restored());
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskStageOverlap, "DreamSkill.Presentation.Stage.SharedResources",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskStageOverlap::RunTest(const FString& Parameters)
+	{
+		FFixture F;
+		if (!F.Open(*this)) { return false; }
+		// A separate director on the same actor stands in for a narrative adapter.
+		auto* Story = UDreamStageDirector::FindOrAddStagePlayer(F.Controller);
+		if (!TestNotNull(TEXT("Independent director"), Story)) { return false; }
+		Story->bManualAdvance = true;
+		for (bool bSkillEndsFirst : {true, false})
+		{
+			const uint32 StoryPlay = Story->Play(Performance(TEXT("Story"), 0.25f));
+			AActor* StoryView = F.Controller->GetViewTarget();
+			if (!TestTrue(TEXT("Story takes the view"), StoryPlay && Cast<ACameraActor>(StoryView))) { return false; }
+			if (!F.Start(*this)) { return false; }
+			AActor* SkillView = F.Controller->GetViewTarget();
+			TestTrue(TEXT("Distinct simultaneous plays"), Story != F.Player.Director() && Story->GetPlayNumber() == StoryPlay
+				&& F.Watchdog->GetPlaying().Num() == 2 && Cast<ACameraActor>(SkillView) && SkillView != StoryView);
+			TestTrue(TEXT("Both dim the sun and hide HUD"), F.Sun->Intensity == 1.f && !F.Hud->bShowHUD);
+			if (bSkillEndsFirst)
+			{
+				TestTrue(TEXT("Skill enters restore"), F.Player.Finish(F.Action));
+				F.Player.AdvanceTail(0.4f);
+				TestTrue(TEXT("Restore reveals the story view and keeps its claims"), Story->GetPlayNumber() == StoryPlay
+					&& F.Controller->GetViewTarget() == StoryView && F.Sun->Intensity == 2.f && !F.Hud->bShowHUD);
+				TestTrue(TEXT("Release story last"), Story->StopPlay(StoryPlay));
+			}
+			else
+			{
+				TestTrue(TEXT("Release story underneath skill"), Story->StopPlay(StoryPlay));
+				TestTrue(TEXT("Skill retains view, light and HUD"), F.Player.IsPlaying()
+					&& F.Controller->GetViewTarget() == SkillView && F.Sun->Intensity == 4.f && !F.Hud->bShowHUD);
+				TestTrue(TEXT("Skip skill last"), F.Player.Skip(F.Action));
+			}
+			TestTrue(TEXT("Last owner restored original world"), F.Restored());
+			++F.Action.Generation;
+		}
 		return !HasAnyErrors();
 	}
 }
