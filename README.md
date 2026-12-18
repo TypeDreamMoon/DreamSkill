@@ -21,6 +21,8 @@ The second press waits for the Link window. At 200 ms, Step.Lean changes to Step
 
 Open **分层打击示例** on the welcome screen or in **窗口** to preview [Layered.dsks](Examples/Layered/Layered.dsks). At 420 ms you can inspect the body and both arm poses, a Niagara burst on the right hand and the selected hit sphere. This example needs DreamStage, the UE mannequin template and the Niagara RadialBurst template.
 
+Open **星海终焉示例** to compare [World, Override and the short version](Examples/Starfall/README.md). Select a marker to inspect the camera and local exposure at the same action time. Switching preview policies leaves the gameplay definition intact.
+
 Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all twelve panels with the working copy intact. The layout is saved by Unreal for the local editor.
 
 - **技能 / 文件** searches the current set by slot, action or display name and lists its source files. The central tabs switch between **角色预览** (pose), **状态图** (routes) and **源码** (source).
