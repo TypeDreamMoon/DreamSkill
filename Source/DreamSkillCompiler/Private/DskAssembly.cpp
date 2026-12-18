@@ -5,6 +5,7 @@
 #include "DskExpand.h"
 #include "DskLower.h"
 #include "DskRouteLink.h"
+#include "Algo/BinarySearch.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
@@ -150,6 +151,48 @@ namespace UE::DreamSkill::Compiler::Assembly
 		}
 		for (auto& Edge : Action.Transitions) { Edge.SourceFile = Relative(Edge.SourceFile); }
 		for (auto& Pair : Action.RoleDeclarations) { Pair.Value.SourceFile = Relative(Pair.Value.SourceFile); }
+	}
+
+	void FInput::IndexRig(const FDocument& Doc, const FNode& Rig, FName Slot, FName Action, FCompiledSet& Out) const
+	{
+		const FString Prefix = Slot.ToString() + TEXT(".") + Action.ToString() + TEXT(".");
+		bool bShared = false;
+		for (const auto& Binding : Bindings)
+		{
+			if (Binding.Key != Slot && Binding.Value == Doc.Nodes[Doc.Root].Name) { bShared = true; break; }
+		}
+		const auto* Original = Sources.Find(Doc.FilePath);
+		for (int32 Child : Rig.Children)
+		{
+			const auto& Keys = Doc.Nodes[Child];
+			if (Keys.Kind != ENodeKind::Group || Keys.Name != TEXT("Keys")) { continue; }
+			for (int32 Index : Keys.Children)
+			{
+				const auto& Key = Doc.Nodes[Index];
+				auto& Mapping = Out.CameraKeySources.Add(Prefix + Key.Name);
+				Mapping.File = Relative(Key.OriginFile);
+				Mapping.Site = Key.OriginSpan;
+				Mapping.DefinitionFile = Relative(Key.DefinitionFile);
+				Mapping.Definition = Key.DefinitionSpan;
+				if (!Original || bShared || !Mapping.DefinitionFile.IsEmpty() || Key.OriginFile != Doc.FilePath) { continue; }
+
+				// Expanded text can have different indentation, line endings and constant lengths.
+				// Locate the authored block by provenance and take all offsets from the original tree.
+				const int32 Raw = Algo::LowerBoundBy(Original->Nodes, Mapping.Site.Offset, [](const FNode& N) { return N.Span.Offset; });
+				if (!Original->Nodes.IsValidIndex(Raw)) { continue; }
+				const FNode& Block = Original->Nodes[Raw];
+				if (Block.Kind != ENodeKind::Group || Block.Span.Offset != Mapping.Site.Offset || Block.Name != Key.Name) { continue; }
+				for (int32 FieldIndex : Block.Children)
+				{
+					const auto& Field = Original->Nodes[FieldIndex];
+					Mapping.Values.Add(FName(*Field.Name), Field.ValueSpan);
+				}
+				Mapping.bReadOnly = Key.Children.ContainsByPredicate([&](int32 FieldIndex)
+				{
+					return !Doc.Nodes[FieldIndex].DefinitionFile.IsEmpty();
+				});
+			}
+		}
 	}
 
 	void FInput::Finish(FCompiledSet& Out) const

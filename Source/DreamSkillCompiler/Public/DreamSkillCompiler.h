@@ -24,6 +24,15 @@ namespace UE::DreamSkill::Compiler
 		Lang::FSpan Site, Definition;
 	};
 
+	/** Half-open spans in the unexpanded draft. Shared keys are navigation-only. */
+	struct FCameraKeySource
+	{
+		FString File, DefinitionFile;
+		Lang::FSpan Site, Definition;
+		TMap<FName, Lang::FSpan> Values;
+		bool bReadOnly = true;
+	};
+
 	struct FCompiledSet
 	{
 		FName SetId, Character, Backend, Tree;
@@ -36,6 +45,7 @@ namespace UE::DreamSkill::Compiler
 		TMap<FName, FDreamSkillDefinition> Slots;
 		TArray<FDreamSkillRoute> Routes;
 		TMap<FGuid, FClipSource> ClipSources;
+		TMap<FString, FCameraKeySource> CameraKeySources; // Slot.Action.Key
 		FString Fingerprint, SourceFile;
 		TArray<FString> Dependencies, DeferredBindings;
 		TMap<FName, TSharedPtr<FDnaStageData>> Stages;

@@ -115,6 +115,10 @@ namespace UE::DreamSkill::Compiler::Timeline
 			}
 			if (Clip.bPresentation)
 			{
+				if (Action.CameraRig.bEnabled && Clip.Track == TEXT("camera"))
+				{
+					return Error(TEXT("DSK4104"), TEXT("CameraRig conflicts with a timeline camera track."));
+				}
 				if (Action.View.bEnabled && (Clip.Track != TEXT("camera") || Clip.Verb == TEXT("shake")))
 				{
 					return Error(TEXT("DSK4103"), TEXT("View supports camera poses only. Conflicting track: ") + Clip.Track.ToString());
@@ -248,6 +252,7 @@ namespace UE::DreamSkill::Compiler
 		Out.bInstant = Result.bInstant;
 		Out.Markers = MoveTemp(Result.Markers);
 		Out.View = Result.View;
+		Out.CameraRig = MoveTemp(Result.CameraRig);
 		Out.Windows = MoveTemp(Result.Windows);
 		Out.HitEvents = MoveTemp(Result.HitEvents);
 		Out.Motions = MoveTemp(Result.Motions);

@@ -28,6 +28,10 @@ namespace UE::DreamSkill::Compiler::Assembly
 		TArray<const FNode*> Events;
 		for (const int32 Child : Source->Children)
 		{
+			if (Doc.Nodes[Child].Kind == ENodeKind::Group && Doc.Nodes[Child].Name == TEXT("CameraRig"))
+			{
+				Input.IndexRig(Doc, Doc.Nodes[Child], Slot, Action.Id, Set);
+			}
 			if (Doc.Nodes[Child].Kind != ENodeKind::Timeline) { continue; }
 			for (const int32 Track : Doc.Nodes[Child].Children)
 			{

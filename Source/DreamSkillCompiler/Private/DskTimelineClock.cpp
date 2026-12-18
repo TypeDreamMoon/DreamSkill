@@ -100,12 +100,16 @@ namespace UE::DreamSkill::Compiler::Timeline
 		const FNode* Length = nullptr;
 		const FNode* Definitions = nullptr;
 		const FNode* ViewGroup = nullptr;
+		const FNode* Rig = nullptr;
+		const FNode* Stage = nullptr;
 		const FNode* PairGroup = nullptr;
 		for (int32 Index : Action.Children)
 		{
 			const FNode& Node = Doc.Nodes[Index];
 			if (Node.Kind == ENodeKind::Timeline) { Tracks = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("View")) { ViewGroup = &Node; }
+			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("CameraRig")) { Rig = &Node; }
+			else if (Node.Kind == ENodeKind::Field && Node.Name == TEXT("Stage")) { Stage = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Interaction")) { PairGroup = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Markers")) { Definitions = &Node; }
 			else if (Node.Kind == ENodeKind::Field && Node.Name == TEXT("Duration")) { Length = &Node; }
@@ -130,6 +134,10 @@ namespace UE::DreamSkill::Compiler::Timeline
 			}
 		}
 
+		if (Rig && (!ViewGroup || Stage))
+		{
+			return Fail(Issues, Doc, *Rig, TEXT("DSK4104"), Stage ? TEXT("CameraRig conflicts with Stage.") : TEXT("CameraRig requires View."));
+		}
 		if (ViewGroup && (Result.bInstant || PairGroup))
 		{
 			return Fail(Issues, Doc, *ViewGroup, TEXT("DSK4103"), TEXT("View conflicts with Instant or Interaction."));
@@ -179,6 +187,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 				Result.Markers.Add(FName(*Node.Name), int32(FMath::RoundToInt64(Marker.Ms)));
 			}
 		}
-		return !ViewGroup || ReadView(*ViewGroup, Result);
+		if (ViewGroup && !ReadView(*ViewGroup, Result)) { return false; }
+		return !Rig || ReadRig(*Rig, Result);
 	}
 }

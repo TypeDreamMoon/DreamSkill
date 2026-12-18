@@ -47,6 +47,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 
 	private:
 		bool ReadView(const FNode& Group, FDreamSkillAction& Result) const;
+		bool ReadRig(const FNode& Group, FDreamSkillAction& Result) const;
 		bool Read(const FNode& Node, FSpan Span, FMarker& Value) const;
 		bool Resolve(FMarker& Marker);
 	};
