@@ -9,6 +9,7 @@
 #include "DreamSkillComponent.h"
 #include "DreamSkillGASBackend.h"
 #include "DreamSkillPresentationComponent.h"
+#include "DreamSkillSpacePlayer.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
@@ -25,7 +26,7 @@ namespace UE::DreamSkill::Tests::Starfall
 	using EPolicy = EDreamSkillViewPolicy;
 	const FName Slot(TEXT("Ultimate"));
 
-	static UDreamSkillSet* LoadExample(FAutomationTestBase& Test)
+	UDreamSkillSet* LoadWireSet(FString& Error)
 	{
 		Compiler::FCompiledSet Compiled;
 		TArray<Compiler::FIssue> Issues;
@@ -33,9 +34,17 @@ namespace UE::DreamSkill::Tests::Starfall
 		const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks");
 		if (!Compiler::CompileSet(Path, Compiled, Issues) || !Compiler::PublishSet(Compiled, TEXT("/Game/DskStarfallProbe"), false, Set, Issues))
 		{
-			Test.AddError(Issues.IsEmpty() ? TEXT("Starfall publication failed.") : Issues[0].File + TEXT(" ") + Issues[0].Diagnostic.Message);
+			Error = Issues.IsEmpty() ? TEXT("Starfall publication failed.") : Issues[0].File + TEXT(" ") + Issues[0].Diagnostic.Message;
 			return nullptr;
 		}
+		return Set;
+	}
+
+	static UDreamSkillSet* LoadExample(FAutomationTestBase& Test)
+	{
+		FString Error;
+		auto* Set = LoadWireSet(Error);
+		if (!Set) { Test.AddError(Error); return nullptr; }
 		const auto* Skill = Set->FindSkill(Slot);
 		const auto* Action = Skill ? Skill->FindAction(TEXT("Cast")) : nullptr;
 		const auto* Hit = Skill ? Skill->FindHit(TEXT("Pulse")) : nullptr;
@@ -69,17 +78,18 @@ namespace UE::DreamSkill::Tests::Starfall
 		FDreamSkillActionHandle Handle;
 		TArray<FString> Trace;
 		TMap<int32, int32> Inspected, Applied;
+		double StartedAt = 0.;
 		int32 Payments = 0, Commits = 0, Finishes = 0, WorldMs = 0;
-		bool bCorrect = true, bSkipped = false;
+		bool bCorrect = true, bSkipped = false, bOff = false;
 
 		~FRun()
 		{
-			if (Game.ASC)
+			if (IsValid(Game.ASC))
 			{
 				Game.ASC->GetGameplayAttributeValueChangeDelegate(UDskGasAttributes::GetEnergyAttribute()).Remove(PaymentListener);
 				Game.ASC->AbilityCommittedCallbacks.Remove(CommitListener);
 			}
-			if (Host)
+			if (IsValid(Host))
 			{
 				Host->OnStarted.Clear();
 				Host->OnMarker.Clear();
@@ -108,7 +118,7 @@ namespace UE::DreamSkill::Tests::Starfall
 		{
 			FActorSpawnParameters Spawn;
 			Spawn.Name = FName(Name);
-			auto* Body = Game.GetWorld()->SpawnActor<ADskGasFighter>(Spawn);
+			auto* Body = Game.Fighter->GetWorld()->SpawnActor<ADskGasFighter>(Spawn);
 			if (!Body || !Capsule(Body, At)) { return false; }
 			auto* Vitals = NewObject<UDskStarfallVitals>(Body);
 			Body->ASC->AddAttributeSetSubobject(Vitals);
@@ -127,8 +137,8 @@ namespace UE::DreamSkill::Tests::Starfall
 		{
 			const auto* Victim = Find(Impact.Target.Get());
 			if (!Victim || Impact.Source.Get() != Game.Fighter || Impact.Handle != Handle || Impact.Skill != SkillId ||
-				Impact.Hit != TEXT("Pulse") || Impact.Effect != TEXT("GE_StarfallDamage") || Impact.AtMs != 2800. ||
-				Impact.Power != 40.f || !Victim->Body->HasAuthority() || Victim->Body->GetWorld() != Game.GetWorld())
+				Impact.Hit != TEXT("Pulse") || Impact.Effect != TEXT("GE_StarfallDamage") || Impact.AtMs != 2800. || Impact.EventIndex != 0 ||
+				Impact.Power != 40.f || !Victim->Body->HasAuthority() || Victim->Body->GetWorld() != Game.Fighter->GetWorld())
 			{
 				bCorrect = false;
 				return false;
@@ -152,14 +162,11 @@ namespace UE::DreamSkill::Tests::Starfall
 			return true;
 		}
 
-		bool Open(FAutomationTestBase& Test, UDreamSkillSet* Set, const FString& Mode, float InitialEnergy = 100.f)
+		bool SetupCombat(UDreamSkillSet* Set, FString& Error)
 		{
-			if (!Game.Open(Test) || !Game.BeginPlay()) { return false; }
-			Game.Attributes->SetEnergy(InitialEnergy);
 			SkillId = Set->FindSkill(Slot)->SkillId;
 			// 101 has two actual capsule components and a separate proxy with the same gameplay ID.
-			if (!Test.TestTrue(TEXT("Physical targets, alias and filter controls"),
-				Capsule(Game.Fighter, FVector::ZeroVector) &&
+			if (!(Capsule(Game.Fighter, FVector::ZeroVector) &&
 				Target(TEXT("SF01"), 101, {300,0,0}) && Capsule(Targets[0].Body, {300,55,0}) &&
 				Target(TEXT("SF02"), 101, {400,0,0}) && Target(TEXT("SF03"), 202, {1350,0,0}) &&
 				Target(TEXT("SF04"), 303, {0,1150,0}) && Target(TEXT("SF05"), 404, {-300,0,0}, false) &&
@@ -168,8 +175,7 @@ namespace UE::DreamSkill::Tests::Starfall
 			Host->bAutoAdvance = false;
 			Host->RegisterComponent();
 			Backend = Game.MakeBackend();
-			FString Error;
-			if (!Host->Equip(Set, Backend, Error)) { Test.AddError(Error); return false; }
+			if (!Host->Equip(Set, Backend, Error)) { return false; }
 			Combat = NewObject<UDreamSkillCombatComponent>(Game.Fighter);
 			Combat->RegisterComponent();
 			Combat->CanTarget = [this](FName Filter, AActor& Actor)
@@ -185,30 +191,7 @@ namespace UE::DreamSkill::Tests::Starfall
 				return Victim ? Victim->Id : 0;
 			};
 			Combat->ApplyEffect = [this](const FDreamSkillImpact& Impact) { return Damage(Impact); };
-			if (!Test.TestTrue(TEXT("Bind actual combat component"), Combat->Bind(Host))) { return false; }
-			if (Mode != TEXT("NoPresentation"))
-			{
-				Viewer = Game.GetWorld()->SpawnActor<APlayerController>();
-				if (!Test.TestNotNull(TEXT("Spawn local viewer"), Viewer)) { return false; }
-				Viewer->SetAsLocalPlayerController();
-				Viewer->bAutoManageActiveCameraTarget = false;
-				Viewer->Player = NewObject<ULocalPlayer>(GEngine, NAME_None, RF_Transient);
-				Viewer->SpawnDefaultHUD();
-				if (!Test.TestNotNull(TEXT("Create HUD without a viewport"), Viewer->GetHUD())) { return false; }
-				// Let the standalone controller finish its first input/camera tick before taking a view lease.
-				if (!Game.Tick(1.f / 60.f) || !IsValid(Viewer) || !IsValid(Viewer->GetHUD()))
-				{
-					Test.AddError(TEXT("Viewer lost during setup. ") + ViewState());
-					return false;
-				}
-				Viewer->GetHUD()->bShowHUD = true;
-				Viewer->SetViewTarget(Game.Fighter);
-				Show = NewObject<UDreamSkillPresentationComponent>(Game.Fighter);
-				Show->bAutoTail = false;
-				Show->RegisterComponent();
-				const EPolicy Policy = Mode == TEXT("World") ? EPolicy::World : Mode == TEXT("Short") ? EPolicy::Short : EPolicy::Override;
-				if (!Test.TestTrue(TEXT("Bind the viewer policy"), Show->Bind(Host, Set) && Show->SetViewer(Viewer, Policy))) { return false; }
-			}
+			if (!Combat->Bind(Host)) { return false; }
 			PaymentListener = Game.ASC->GetGameplayAttributeValueChangeDelegate(UDskGasAttributes::GetEnergyAttribute())
 				.AddLambda([this](const FOnAttributeChangeData& Data)
 			{
@@ -238,6 +221,44 @@ namespace UE::DreamSkill::Tests::Starfall
 			return true;
 		}
 
+		bool Open(FAutomationTestBase& Test, UDreamSkillSet* Set, const FString& Mode, float InitialEnergy = 100.f, bool bSpace = false)
+		{
+			if (!Game.Open(Test) || !Game.BeginPlay()) { return false; }
+			Game.Attributes->SetEnergy(InitialEnergy);
+			FString Error;
+			if (!SetupCombat(Set, Error)) { Test.AddError(TEXT("Starfall combat setup failed. ") + Error); return false; }
+			if (Mode != TEXT("NoPresentation"))
+			{
+				Viewer = Game.GetWorld()->SpawnActor<APlayerController>();
+				if (!Test.TestNotNull(TEXT("Spawn local viewer"), Viewer)) { return false; }
+				Viewer->SetAsLocalPlayerController();
+				Viewer->bAutoManageActiveCameraTarget = false;
+				Viewer->Player = NewObject<ULocalPlayer>(GEngine, NAME_None, RF_Transient);
+				Viewer->SpawnDefaultHUD();
+				if (!Test.TestNotNull(TEXT("Create HUD without a viewport"), Viewer->GetHUD())) { return false; }
+				// Let the standalone controller finish its first input/camera tick before taking a view lease.
+				if (!Game.Tick(1.f / 60.f) || !IsValid(Viewer) || !IsValid(Viewer->GetHUD()))
+				{
+					Test.AddError(TEXT("Viewer lost during setup. ") + ViewState());
+					return false;
+				}
+				Viewer->GetHUD()->bShowHUD = true;
+				Viewer->SetViewTarget(Game.Fighter);
+				Show = NewObject<UDreamSkillPresentationComponent>(Game.Fighter);
+				Show->bAutoTail = false;
+				Show->RegisterComponent();
+				EPolicy Policy = EPolicy::Override;
+				if (Mode == TEXT("World")) { Policy = EPolicy::World; }
+				else if (Mode == TEXT("Short")) { Policy = EPolicy::Short; }
+				else if (Mode == TEXT("Off")) { Policy = EPolicy::Off; }
+				else if (Mode == TEXT("LowBudget")) { Policy = EPolicy::LowBudget; }
+				else if (Mode == TEXT("Full") || (bSpace && Mode == TEXT("Skip"))) { Policy = EPolicy::Full; }
+				bOff = Policy == EPolicy::Off;
+				if (!Test.TestTrue(TEXT("Bind the viewer policy"), Show->Bind(Host, Set) && Show->SetViewer(Viewer, Policy))) { return false; }
+			}
+			return true;
+		}
+
 		float Cooldown() const { return Backend->Costs.Remaining(*Game.ASC, SkillId); }
 
 		FString ViewState() const
@@ -259,7 +280,13 @@ namespace UE::DreamSkill::Tests::Starfall
 				Handle == Host->Current() && Handle.Generation == 1 && Payments == 1 && Commits == 1 && Game.Attributes->GetEnergy() == 0.f &&
 				FMath::IsNearlyEqual(Cooldown(), 18.f, 0.001f))) { return false; }
 			return Test.TestTrue(TEXT("Presentation starts only when explicitly bound"),
-				Show ? Show->IsViewing(Viewer) && Show->IsPlaying() : !Game.Fighter->FindComponentByClass<UDreamSkillPresentationComponent>());
+				Show ? Show->IsViewing(Viewer) == !bOff && Show->IsPlaying() == !bOff : !Game.Fighter->FindComponentByClass<UDreamSkillPresentationComponent>());
+		}
+
+		bool SwapTargets()
+		{
+			return Targets[2].Body->SetActorLocation(FVector(1150,0,0)) &&
+				Targets[3].Body->SetActorLocation(FVector(0,1350,0));
 		}
 
 		bool TickWorldTo(int32 End)
@@ -271,11 +298,7 @@ namespace UE::DreamSkill::Tests::Starfall
 				if (WorldMs < 2775) { Next = FMath::Min(Next, 2775); }
 				if (!Game.Tick((Next - WorldMs) / 1000.f)) { return false; }
 				WorldMs = Next;
-				if (WorldMs == 2775)
-				{
-					if (!Targets[2].Body->SetActorLocation(FVector(1150,0,0)) ||
-						!Targets[3].Body->SetActorLocation(FVector(0,1350,0))) { return false; }
-				}
+				if (WorldMs == 2775 && !SwapTargets()) { return false; }
 			}
 			return true;
 		}
@@ -303,25 +326,75 @@ namespace UE::DreamSkill::Tests::Starfall
 		}
 	};
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStarfallMatrix, "DreamSkill.Starfall.AuthorityMatrix",
-		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	static const FString Expected = TEXT("Start,EnterStage@350,Charge@1200,Release@2600,Return@2750,Impact@2800,")
+		TEXT("Hit101.g1@2800,Hit202.g1@2800,Recover@3400,Finish");
 
-	bool FStarfallMatrix::RunTest(const FString&)
+	TSharedPtr<FRun> BeginWireBattle(UWorld& World, UDreamSkillSet& Set, FDreamSkillActionHandle& Out, FString& Error)
 	{
-		TStrongObjectPtr<UDreamSkillSet> Set(LoadExample(*this));
+		if (World.GetNetMode() != NM_DedicatedServer || !Set.FindSkill(Slot)) { return {}; }
+		auto Run = MakeShared<FRun>();
+		// Use the actual Entry world and its ASC time, never tick a nested automation world here.
+		auto& Game = Run->Game;
+		Game.Fighter = World.SpawnActor<ADskGasFighter>();
+		if (!Game.Fighter || !Game.Fighter->HasAuthority()) { return {}; }
+		Game.ASC = Game.Fighter->GetAbilitySystemComponent();
+		Game.Attributes = Game.Fighter->Attributes;
+		Game.ASC->AddAttributeSetSubobject(Game.Attributes);
+		Game.ASC->InitAbilityActorInfo(Game.Fighter, Game.Fighter);
+		if (!Run->SetupCombat(&Set, Error)) { return {}; }
+		Run->StartedAt = World.GetTimeSeconds();
+		const auto Reply = Run->Host->Request(Slot);
+		if (!Reply.Committed() || Run->Host->Current() != Run->Handle || Run->Handle.Generation != 1 ||
+			Run->Payments != 1 || Run->Commits != 1 || Game.Attributes->GetEnergy() != 0.f ||
+			!FMath::IsNearlyEqual(Run->Cooldown(), 18.f, 0.01f))
+		{
+			Error = TEXT("Authority commit failed. ") + Reply.Reason.ToString();
+			return {};
+		}
+		Out = Run->Handle;
+		return Run;
+	}
+
+	bool AdvanceWireBattle(FRun& Run, int32 AtMs, FString& Report)
+	{
+		Run.WorldMs = AtMs;
+		if (AtMs == 2775 && !Run.SwapTargets()) { Report = TEXT("Target swap failed."); return false; }
+		if (!Run.Host->AdvanceTo(Run.Handle, AtMs) || Run.Host->AdvanceTo(Run.Handle, AtMs) ||
+			!Run.Backend->IsLive(Run.Handle) || !Run.CheckHits(AtMs >= 2800))
+		{
+			Report = TEXT("Timing, payment or hit mismatch. ") + FString::Join(Run.Trace, TEXT(","));
+			return false;
+		}
+		if (AtMs != 3600) { return true; }
+		const bool bFinished = Run.Host->Stop(Run.Handle, false);
+		const double Elapsed = Run.Game.Fighter->GetWorld()->GetTimeSeconds() - Run.StartedAt;
+		const FString Events = FString::Join(Run.Trace, TEXT(","));
+		Report = FString::Printf(TEXT("payments=%d commits=%d energy=%.0f cooldown=%.3f elapsed=%.3f samples=%d effects=%d ")
+			TEXT("hp101=%.0f hp202=%.0f finished=%d events=%s"), Run.Payments, Run.Commits, Run.Game.Attributes->GetEnergy(),
+			Run.Cooldown(), Elapsed, Run.Combat->Stats().Samples, Run.Combat->Stats().Confirmed, Run.Targets[0].Vitals->GetHealth(),
+			Run.Targets[2].Vitals->GetHealth(), Run.Finishes, *Events);
+		return bFinished && Run.Finishes == 1 && !Run.Host->IsActiveSkill() && !Run.Host->IsRecovering() &&
+			!Run.Backend->IsLive(Run.Handle) && Run.Payments == 1 && Run.Commits == 1 && Run.Game.Attributes->GetEnergy() == 0.f &&
+			Run.bCorrect && FMath::Abs(Run.Cooldown() + Elapsed - 18.) < 0.03 && Events == Expected;
+	}
+
+	static bool RunMatrix(FAutomationTestBase& Test, bool bSpace)
+	{
+		TStrongObjectPtr<UDreamSkillSet> Set(LoadExample(Test));
 		if (!Set.IsValid()) { return false; }
-		const FString Expected = TEXT("Start,EnterStage@350,Charge@1200,Release@2600,Return@2750,Impact@2800,")
-			TEXT("Hit101.g1@2800,Hit202.g1@2800,Recover@3400,Finish");
 		FString Baseline;
-		for (const FString Mode : { TEXT("NoPresentation"), TEXT("World"), TEXT("Override"), TEXT("Short"), TEXT("Skip") })
+		const TArray<FString> Modes = bSpace
+			? TArray<FString>{ TEXT("Off"), TEXT("Full"), TEXT("Short"), TEXT("Skip"), TEXT("LowBudget") }
+			: TArray<FString>{ TEXT("NoPresentation"), TEXT("World"), TEXT("Override"), TEXT("Short"), TEXT("Skip") };
+		for (const FString& Mode : Modes)
 		{
 			for (const int32 Rate : {30, 60, 120, 0})
 			{
 				const FString Label = Mode + TEXT("/") + (Rate ? FString::FromInt(Rate) : FString(TEXT("LongFrame")));
 				FRun Run;
-				if (!Run.Open(*this, Set.Get(), Mode) || !Run.Start(*this))
+				if (!Run.Open(Test, Set.Get(), Mode, 100.f, bSpace) || !Run.Start(Test))
 				{
-					AddError(Label + TEXT(" setup failed. ") + (Run.Show ? Run.Show->LastError() : FString()));
+					Test.AddError(Label + TEXT(" setup failed. ") + (Run.Show ? Run.Show->LastError() : FString()));
 					return false;
 				}
 				TArray<int32> Steps;
@@ -333,76 +406,117 @@ namespace UE::DreamSkill::Tests::Starfall
 						Steps.Add(FMath::RoundToInt(Frame * 1000. / Rate));
 					}
 				}
+				FDreamSkillSpaceStatus Space;
 				const FString InitialView = Run.Show ? Run.ViewState() : FString();
 				for (int32 At : Steps)
 				{
 					if (!Run.Step(At))
 					{
-						AddError(FString::Printf(TEXT("%s failed at %d ms. %s"), *Label, At, *Run.Combat->LastError()));
+						Test.AddError(FString::Printf(TEXT("%s failed at %d ms. %s"), *Label, At, *Run.Combat->LastError()));
 						return false;
+					}
+					if (bSpace && At == 1200)
+					{
+						Space = Run.Show->SpaceStatus(Run.Viewer);
+						const bool bHybrid = Mode == TEXT("Full") || Mode == TEXT("LowBudget") || Mode == TEXT("Skip");
+						Test.TestTrue(Label + TEXT(" no independent output without a binding"), !Space.bShown && Space.Shows == 0 &&
+							(bHybrid ? Space.bFallback && Run.Show->IsViewing(Run.Viewer) : !Space.bRequested));
 					}
 					if (Mode == TEXT("Skip") && At == 1200)
 					{
 						Run.bSkipped = Run.Show->Skip(Run.Handle);
-						TestTrue(TEXT("Skip affects only the viewer"), Run.bSkipped && Run.Host->Current() == Run.Handle &&
+						Test.TestTrue(TEXT("Skip affects only the viewer"), Run.bSkipped && Run.Host->Current() == Run.Handle &&
 							Run.Backend->IsLive(Run.Handle) && !Run.Show->IsPlaying());
 					}
-					const bool bExpectedView = !Run.bSkipped && At < (Mode == TEXT("Short") ? 350 : 3400);
+					const bool bExpectedView = !Run.bOff && !Run.bSkipped && At < (Mode == TEXT("Short") ? 350 : 3400);
 					if (Run.Show && (!IsValid(Run.Viewer) || Run.Show->IsViewing(Run.Viewer) != bExpectedView || Run.Show->IsPlaying() != bExpectedView ||
 						!IsValid(Run.Viewer->GetHUD()) || Run.Viewer->GetHUD()->bShowHUD == bExpectedView ||
 						Run.Viewer->IsMoveInputIgnored() != bExpectedView || Run.Viewer->IsLookInputIgnored() != bExpectedView))
 					{
-						AddError(FString::Printf(TEXT("%s unexpected presentation at %d ms expected=%d. Start [%s] now [%s]"),
+						Test.AddError(FString::Printf(TEXT("%s unexpected presentation at %d ms expected=%d. Start [%s] now [%s]"),
 							*Label, At, int32(bExpectedView), *InitialView, *Run.ViewState()));
 						return false;
 					}
-					if (At < 2800 && !Run.CheckHits(false)) { AddError(Label + TEXT(" queried before impact.")); return false; }
+					if (At < 2800 && !Run.CheckHits(false)) { Test.AddError(Label + TEXT(" queried before impact.")); return false; }
 				}
-				TestTrue(Label + TEXT(" complete at local 3600"), Run.Host->Snapshot().LocalMs == 3600 &&
+				Test.TestTrue(Label + TEXT(" complete at local 3600"), Run.Host->Snapshot().LocalMs == 3600 &&
 					Run.Host->Stop(Run.Handle, false) && !Run.Host->IsActiveSkill() && !Run.Host->IsRecovering() &&
 					!Run.Backend->IsLive(Run.Handle) && Run.Finishes == 1 && !Run.Host->SessionSnapshot().Handle.ExecutionId.IsValid());
 				const FString Events = FString::Join(Run.Trace, TEXT(","));
-				AddInfo(FString::Printf(TEXT("Starfall|case=%s|payments=%d|commits=%d|energy=%.0f|cooldownLeft=%.3f|samples=%d|effects=%d|")
-					TEXT("hp101=%.0f|hp202=%.0f|endMs=%d|skipped=%d|events=%s"), *Label, Run.Payments, Run.Commits,
-					Run.Game.Attributes->GetEnergy(), Run.Cooldown(), Run.Combat->Stats().Samples, Run.Combat->Stats().Confirmed,
-					Run.Targets[0].Vitals->GetHealth(), Run.Targets[2].Vitals->GetHealth(), Run.WorldMs, int32(Run.bSkipped), *Events));
-				TestTrue(Label + TEXT(" once per target, ally/dead/outside excluded"), Run.CheckHits(true));
-				TestTrue(Label + TEXT(" payment and original cooldown survive"), Run.Payments == 1 && Run.Commits == 1 &&
+				if (bSpace)
+				{
+					const TCHAR* Path = Space.bFallback ? TEXT("WorldFallback") : Mode == TEXT("Off") ? TEXT("Off") :
+						Mode == TEXT("Short") ? TEXT("Short") : TEXT("Unexpected");
+					Test.AddInfo(FString::Printf(TEXT("StarfallSpace|case=%s|path=%s|requested=%d|fallback=%d|shown=%d|bound=0|size=%dx%d|")
+						TEXT("payments=%d|commits=%d|energy=%.0f|cooldownLeft=%.3f|samples=%d|effects=%d|hp101=%.0f|hp202=%.0f|")
+						TEXT("swapMs=2775|endMs=%d|skipped=%d|events=%s|diagnostic=%s"), *Label, Path, int32(Space.bRequested),
+						int32(Space.bFallback), int32(Space.bShown), Space.Size.X, Space.Size.Y, Run.Payments, Run.Commits,
+						Run.Game.Attributes->GetEnergy(), Run.Cooldown(), Run.Combat->Stats().Samples, Run.Combat->Stats().Confirmed,
+						Run.Targets[0].Vitals->GetHealth(), Run.Targets[2].Vitals->GetHealth(), Run.WorldMs, int32(Run.bSkipped), *Events, *Space.Reason));
+				}
+				else
+				{
+					Test.AddInfo(FString::Printf(TEXT("Starfall|case=%s|payments=%d|commits=%d|energy=%.0f|cooldownLeft=%.3f|samples=%d|effects=%d|")
+						TEXT("hp101=%.0f|hp202=%.0f|endMs=%d|skipped=%d|events=%s"), *Label, Run.Payments, Run.Commits,
+						Run.Game.Attributes->GetEnergy(), Run.Cooldown(), Run.Combat->Stats().Samples, Run.Combat->Stats().Confirmed,
+						Run.Targets[0].Vitals->GetHealth(), Run.Targets[2].Vitals->GetHealth(), Run.WorldMs, int32(Run.bSkipped), *Events));
+				}
+				Test.TestTrue(Label + TEXT(" once per target, ally/dead/outside excluded"), Run.CheckHits(true));
+				Test.TestTrue(Label + TEXT(" payment and original cooldown survive"), Run.Payments == 1 && Run.Commits == 1 &&
 					Run.Game.Attributes->GetEnergy() == 0.f && FMath::IsNearlyEqual(Run.Cooldown(), 14.4f, 0.01f));
 				if (Baseline.IsEmpty())
 				{
-					TestEqual(TEXT("Authoritative event order"), Events, Expected);
+					Test.TestEqual(TEXT("Authoritative event order"), Events, Expected);
 					Baseline = Events;
 				}
-				else { TestEqual(Label + TEXT(" equals the unbound baseline"), Events, Baseline); }
+				else { Test.TestEqual(Label + TEXT(" matches the no-view baseline"), Events, Baseline); }
 			}
 		}
-		return !HasAnyErrors();
+		return !Test.HasAnyErrors();
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStarfallCancel, "DreamSkill.Starfall.CancelBoundary",
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStarfallMatrix, "DreamSkill.Starfall.AuthorityMatrix",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FStarfallMatrix::RunTest(const FString&) { return RunMatrix(*this, false); }
 
-	bool FStarfallCancel::RunTest(const FString&)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStarfallSpaceMatrix, "DreamSkill.Starfall.SpaceAuthorityMatrix",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FStarfallSpaceMatrix::RunTest(const FString&) { return RunMatrix(*this, true); }
+
+	static bool RunCancel(FAutomationTestBase& Test, bool bSpace)
 	{
-		TStrongObjectPtr<UDreamSkillSet> Set(LoadExample(*this));
+		TStrongObjectPtr<UDreamSkillSet> Set(LoadExample(Test));
 		if (!Set.IsValid()) { return false; }
 		for (const int32 At : {2799, 2800})
 		{
 			FRun Run;
-			if (!Run.Open(*this, Set.Get(), TEXT("Override")) || !Run.Start(*this)) { return false; }
-			if (!TestTrue(TEXT("Sample before cancelling"), Run.Step(At))) { return false; }
-			TestTrue(TEXT("Cancel closes GAS, viewer and clock"), Run.Host->Stop(Run.Handle, true) && Run.Host->IsRecovering() &&
+			if (!Run.Open(Test, Set.Get(), bSpace ? TEXT("Full") : TEXT("Override")) || !Run.Start(Test)) { return false; }
+			if (bSpace)
+			{
+				if (!Test.TestTrue(TEXT("Reach charge before cancelling"), Run.Step(1200))) { return false; }
+				const auto Space = Run.Show->SpaceStatus(Run.Viewer);
+				Test.TestTrue(TEXT("Cancel test runs with local fallback only"), Space.bFallback && !Space.bShown && Run.Show->IsPlaying());
+			}
+			if (!Test.TestTrue(TEXT("Sample before cancelling"), Run.Step(At))) { return false; }
+			Test.TestTrue(TEXT("Cancel closes GAS, viewer and clock"), Run.Host->Stop(Run.Handle, true) && Run.Host->IsRecovering() &&
 				!Run.Show->IsPlaying() && !Run.Backend->IsLive(Run.Handle) && Run.Finishes == 1);
-			TestTrue(TEXT("No late effect, refund or recovery marker"), Run.TickWorldTo(3600) && !Run.Host->AdvanceTo(Run.Handle, 3600) &&
+			Test.TestTrue(TEXT("No late effect, refund or recovery marker"), Run.TickWorldTo(3600) && !Run.Host->AdvanceTo(Run.Handle, 3600) &&
 				Run.CheckHits(At >= 2800) && Run.Trace.Contains(TEXT("Impact@2800")) == (At >= 2800) &&
 				!Run.Trace.Contains(TEXT("Recover@3400")) && Run.Payments == 1 && Run.Game.Attributes->GetEnergy() == 0.f &&
 				FMath::IsNearlyEqual(Run.Cooldown(), 14.4f, 0.01f));
-			AddInfo(FString::Printf(TEXT("Starfall|cancelMs=%d|payments=%d|effects=%d|cooldownLeft=%.3f|events=%s"),
-				At, Run.Payments, Run.Combat->Stats().Confirmed, Run.Cooldown(), *FString::Join(Run.Trace, TEXT(","))));
+			Test.AddInfo(FString::Printf(TEXT("%s|cancelMs=%d|payments=%d|effects=%d|cooldownLeft=%.3f|events=%s"),
+				bSpace ? TEXT("StarfallSpace") : TEXT("Starfall"), At, Run.Payments, Run.Combat->Stats().Confirmed, Run.Cooldown(), *FString::Join(Run.Trace, TEXT(","))));
 		}
-		return !HasAnyErrors();
+		return !Test.HasAnyErrors();
 	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStarfallCancel, "DreamSkill.Starfall.CancelBoundary",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FStarfallCancel::RunTest(const FString&) { return RunCancel(*this, false); }
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStarfallSpaceCancel, "DreamSkill.Starfall.SpaceCancelBoundary",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FStarfallSpaceCancel::RunTest(const FString&) { return RunCancel(*this, true); }
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStarfallCost, "DreamSkill.Starfall.CostAndCooldown",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -11,6 +11,10 @@ public class DreamSkillTests : ModuleRules
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillLang", "DreamSkillCompiler", "GameplayTags", "AssetRegistry", "DreamSkillRuntime", "DreamSkillGAS", "GameplayAbilities", "GameplayTasks", "StateTreeModule" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillAnimation", "DreamSkillCombat", "NetCore", "PhysicsCore", "MotionWarping" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillPresentation", "Niagara" });
+		bool bRealm = File.Exists(Path.Combine(PluginDirectory, "..", "DreamRealm", "DreamRealm.uplugin"));
+		PrivateDefinitions.Add("DSK_WITH_REALM=" + (bRealm ? "1" : "0"));
+		PrivateDependencyModuleNames.Add("DreamSkillRealm");
+		if (bRealm) { PrivateDependencyModuleNames.AddRange(new[] { "DreamRealmRuntime", "DreamRealmActors", "DreamRealmRendering", "RenderCore", "RHI" }); }
 		bool bStage = File.Exists(Path.Combine(PluginDirectory, "..", "DreamStage", "DreamStage.uplugin"));
 		PrivateDefinitions.Add("DSK_WITH_STAGE=" + (bStage ? "1" : "0"));
 		if (bStage) { PrivateDependencyModuleNames.AddRange(new[] { "DreamStageTypes", "DreamStage" }); }
