@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "protocol": 1,
+  "id": "skill",
+  "plugin": "DreamSkill",
+  "title": "DreamSkill",
+  "description": "Read-only DreamSkill source checks and input simulation. Start the trusted Unreal editor with -DreamSkillMCP. Reads saved project files under DreamSource/Skill/ only. No host, asset generation, PIE control or shell commands.",
+  "route": "/dream/skill",
+  "extensions": [".dsk", ".dsks", ".dskl"],
+  "sourceRoots": ["DreamSource/Skill"],
+  "reference": [],
+  "actions": [
+    {
+      "name": "status",
+      "description": "Identify this editor's read-only skill service and allowed source root.",
+      "needs": "engine",
+      "writes": false,
+      "long": false,
+      "args": { "type": "object", "properties": {} }
+    },
+    {
+      "name": "validate",
+      "description": "Parse a .dsk or .dskl, or compile the reachable .dsks source graph in memory. Returns one-based diagnostics.",
+      "needs": "engine",
+      "writes": false,
+      "long": false,
+      "args": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "description": "Project-relative path, e.g. DreamSource/Skill/Hero.dsks" }
+        },
+        "required": ["file"]
+      }
+    },
+    {
+      "name": "simulate",
+      "description": "Replay a saved skill set's input routing with default state and empty resources. Reports the selected state, edge and reason per round. No world, damage, animation or execution of gameplay commands.",
+      "needs": "engine",
+      "writes": false,
+      "long": false,
+      "args": {
+        "type": "object",
+        "properties": {
+          "file": { "type": "string", "description": "Project-relative .dsks under DreamSource/Skill/" },
+          "rounds": { "type": "string", "description": "Up to 64 lines, each an absolute millisecond and optional input name. Example: 0 Input.Light\n300 Input.Light\n420" }
+        },
+        "required": ["file", "rounds"]
+      }
+    }
+  ]
+}
