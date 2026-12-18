@@ -17,6 +17,8 @@ namespace UE::DreamSkill::Editor
 		void Edit(FString Text, bool bTyping = false);
 		bool Undo(bool bRedo = false);
 		bool MoveClip(const FGuid& Id, int32 StartMs, int32 EndMs, FString& Error);
+		/** Translate distinct clips in one action as a single validated undo step. */
+		bool MoveClips(TConstArrayView<FGuid> Ids, int32 DeltaMs, FString& Error);
 		bool Dirty() const;
 		bool Dirty(const FString& File) const;
 		bool Valid() const { return bValid; }
