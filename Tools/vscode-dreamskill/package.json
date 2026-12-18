@@ -7,10 +7,35 @@
   "private": true,
   "main": "./extension.js",
   "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Local Unreal commandlet checks are disabled until the workspace is trusted."
+    },
+    "virtualWorkspaces": false
+  },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Snippets"],
   "scripts": { "test": "node --test" },
   "contributes": {
+    "commands": [
+      {
+        "command": "dreamskill.configure",
+        "title": "DreamSkill: Select Local Editor and Project",
+        "enablement": "isWorkspaceTrusted && !remoteName"
+      },
+      {
+        "command": "dreamskill.check",
+        "title": "DreamSkill: Check Saved File or Skill Set",
+        "enablement": "isWorkspaceTrusted && !remoteName && editorLangId == dreamskill"
+      }
+    ],
+    "menus": {
+      "editor/context": [{
+        "command": "dreamskill.check",
+        "when": "editorLangId == dreamskill && isWorkspaceTrusted && !remoteName"
+      }]
+    },
     "languages": [{
       "id": "dreamskill",
       "aliases": ["DreamSkill"],

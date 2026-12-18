@@ -2,6 +2,7 @@
 'use strict';
 
 const vscode = require('vscode');
+const { registerChecks } = require('./check');
 const { scan, sourcePattern, definitions, fileKey } = require('./symbols');
 
 const selector = { scheme: 'file', language: 'dreamskill' };
@@ -43,6 +44,7 @@ async function sources(token, current) {
 }
 
 function activate(context) {
+    registerChecks(vscode, context);
     context.subscriptions.push(
         vscode.languages.registerDocumentSymbolProvider(selector, {
             provideDocumentSymbols(document) {
