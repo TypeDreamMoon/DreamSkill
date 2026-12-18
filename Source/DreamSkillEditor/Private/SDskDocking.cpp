@@ -27,7 +27,7 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Graph", TEXT("状态图"), "Graph" },
 			{ "DreamSkill.Source", TEXT("源码"), "Source" },
 			{ "DreamSkill.Details", TEXT("属性"), "Details" },
-			{ "DreamSkill.Replay", TEXT("输入回放"), "Replay" },
+			{ "DreamSkill.Replay", TEXT("回放"), "Replay" },
 			{ "DreamSkill.Bindings", TEXT("资源"), "Bindings" },
 			{ "DreamSkill.Duel", TEXT("对战"), "Duel" },
 			{ "DreamSkill.Timeline", TEXT("时间轴"), "Timeline" }
@@ -113,8 +113,8 @@ namespace UE::DreamSkill::Editor
 				->Split(Stack(0.185f, { EPane::Skills, EPane::Files }))
 				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.815f)
 					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
-						->Split(Stack(0.65f, { EPane::Preview, EPane::Graph, EPane::Source }))
-						->Split(Stack(0.35f, { EPane::Details, EPane::Replay, EPane::Bindings, EPane::Duel })))
+						->Split(Stack(0.60f, { EPane::Preview, EPane::Graph, EPane::Source }))
+						->Split(Stack(0.40f, { EPane::Details, EPane::Replay, EPane::Bindings, EPane::Duel })))
 					->Split(Stack(0.44f, { EPane::Timeline }))));
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
 		if (Layout != Default)
