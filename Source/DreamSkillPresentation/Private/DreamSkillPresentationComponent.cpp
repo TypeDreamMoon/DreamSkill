@@ -1,0 +1,276 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamSkillPresentationComponent.h"
+#include "DreamSkillComponent.h"
+#include "Components/SceneComponent.h"
+#include "GameFramework/Actor.h"
+
+#if DSK_WITH_STAGE
+#include "DreamStageAsset.h"
+#endif
+
+UDreamSkillPresentationComponent::UDreamSkillPresentationComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	PrimaryComponentTick.TickGroup = TG_PostPhysics;
+}
+
+bool UDreamSkillPresentationComponent::Bind(UDreamSkillComponent* Host, const UDreamSkillSet* Set)
+{
+	if (!IsValid(Host) || !IsValid(Set) || (Bound.IsValid() && Bound.Get() != Host)
+		|| !Host->BindPresentation(this, *Set)) { return false; }
+	Bound = Host;
+	Stages = Set->Stages;
+	DefaultRoles = Set->Roles;
+	Missing = 0;
+	return true;
+}
+
+void UDreamSkillPresentationComponent::ResolveRoles(const FDreamSkillAction& Action)
+{
+	Roles = Actors;
+	Roles.Add(TEXT("Self"), GetOwner());
+	Sockets.Reset();
+	auto BindOne = [&](FName Name, FName Symbol)
+	{
+		if (Actors.FindRef(Name).IsValid()) { return; }
+		FString Text = Symbol.ToString();
+		Text.RemoveSpacesInline();
+		if (Text.RemoveFromStart(TEXT("Socket(Self,")) && Text.RemoveFromEnd(TEXT(")")) && !Text.IsEmpty())
+		{
+			Sockets.Add(Name, FName(*Text));
+			Roles.Add(Name, GetOwner());
+			return;
+		}
+		AActor* Actor = Actors.FindRef(Symbol).Get();
+		if (Symbol == TEXT("Self")) { Actor = GetOwner(); }
+		else if (Symbol == TEXT("TargetOrSelf"))
+		{
+			Actor = Actors.FindRef(TEXT("Target")).Get();
+			if (!Actor) { Actor = GetOwner(); }
+		}
+		Roles.Add(Name, Actor);
+	};
+	for (const auto& Pair : DefaultRoles) { BindOne(Pair.Key, Pair.Value); }
+	for (const auto& Pair : Action.Roles) { BindOne(Pair.Key, Pair.Value); }
+}
+
+TMap<FName, AActor*> UDreamSkillPresentationComponent::LiveRoles() const
+{
+	TMap<FName, AActor*> Result;
+	for (const auto& Pair : Roles)
+	{
+		if (auto* Actor = Pair.Value.Get(); Actor && Actor->GetWorld() == GetWorld()) { Result.Add(Pair.Key, Actor); }
+	}
+	return Result;
+}
+
+bool UDreamSkillPresentationComponent::Locate(FName Role, FDreamSkillFeedback& Cue, USceneComponent*& Anchor) const
+{
+	AActor* Actor = Role.IsNone() ? GetOwner() : Roles.FindRef(Role).Get();
+	if (!IsValid(Actor) || Actor->GetWorld() != GetWorld()) { return false; }
+	Cue.Actor = Actor;
+	Cue.Socket = Sockets.FindRef(Role);
+	Anchor = Actor->GetRootComponent();
+	if (Cue.Socket.IsNone())
+	{
+		Cue.Point = Actor->GetActorLocation();
+		return true;
+	}
+	Anchor = SocketSources.FindRef(Role).Get();
+	if (!Anchor)
+	{
+		TInlineComponentArray<USceneComponent*> Parts(Actor);
+		for (USceneComponent* Part : Parts)
+		{
+			if (Part->DoesSocketExist(Cue.Socket))
+			{
+				if (Anchor) { return false; } // A shared skeleton name needs an explicit source.
+				Anchor = Part;
+			}
+		}
+	}
+	if (!IsValid(Anchor) || Anchor->GetOwner() != Actor || !Anchor->DoesSocketExist(Cue.Socket)) { return false; }
+	Cue.Point = Anchor->GetSocketLocation(Cue.Socket);
+	return !Cue.Point.ContainsNaN();
+}
+
+void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Request)
+{
+	Interrupt();
+	Failure.Reset();
+	Current = Request.Handle;
+	bFinishing = false;
+	bSuppressed = !bEnabled;
+	if (bSuppressed || !Request.Action() || !Bound.IsValid()) { return; }
+	ResolveRoles(*Request.Action());
+	const FString Key = Request.Slot.ToString() + TEXT(".") + Current.ActionId.ToString();
+	const UDataAsset* Asset = Stages.FindRef(FName(*Key));
+	if (!IsValid(Asset))
+	{
+		if (!Request.Action()->Stage.IsEmpty()) { Failure = TEXT("Missing presentation: ") + Key; }
+		return;
+	}
+	if (Player.Start(GetOwner(), Current, Asset, LiveRoles(), Failure))
+	{
+		if (bSuppressed || Current != Request.Handle)
+		{
+			Player.Skip(Request.Handle);
+			return;
+		}
+		bOwnsStage = true;
+		Gather(*Asset);
+		FireThrough(0);
+	}
+}
+
+void UDreamSkillPresentationComponent::Gather(const UDataAsset& Asset)
+{
+#if DSK_WITH_STAGE
+	const auto& Stage = CastChecked<UDreamStageAsset>(&Asset)->GetStage();
+	for (const auto& Entry : Stage.Entries)
+	{
+		FTimed Item;
+		switch (Entry.Verb)
+		{
+		case EDnaStageVerb::Spawn: Item.Cue.Kind = EDreamSkillCue::SpawnFX; break;
+		case EDnaStageVerb::Sound: Item.Cue.Kind = EDreamSkillCue::Sound; break;
+		case EDnaStageVerb::Shake: Item.Cue.Kind = EDreamSkillCue::Shake; break;
+		case EDnaStageVerb::StopVfx: Item.Cue.Kind = EDreamSkillCue::StopFX; break;
+		default: continue;
+		}
+		if (Entry.Asset.Len() >= NAME_SIZE) { Failure = TEXT("Overlong feedback key."); continue; }
+		Item.AtMs = FMath::RoundToInt(Entry.Start * 1000.f);
+		Item.Cue.Handle = Current;
+		Item.Cue.Asset = FName(*Entry.Asset);
+		Item.Cue.EventId = FGuid::NewGuid();
+		Item.Cue.Amount = Entry.Verb == EDnaStageVerb::Spawn ? 1.f : Entry.Amount;
+		Item.Cue.DurationMs = Entry.bRange ? FMath::Max(1, FMath::RoundToInt(Entry.End * 1000.f) - Item.AtMs) : 0;
+		Item.Role = Entry.Target;
+		Item.bPersistent = Entry.bFlag;
+		Timeline.Add(MoveTemp(Item));
+	}
+#endif
+}
+
+void UDreamSkillPresentationComponent::FireThrough(int32 LocalMs)
+{
+	while (!bSuppressed && Timeline.IsValidIndex(Cursor) && Timeline[Cursor].AtMs <= LocalMs)
+	{
+		// Copy and consume before dispatch. A project listener can skip synchronously.
+		FTimed Item = Timeline[Cursor++];
+		Release(Item.AtMs, Item.Cue.Kind == EDreamSkillCue::StopFX);
+		USceneComponent* Anchor = nullptr;
+		if (!Locate(Item.Role, Item.Cue, Anchor))
+		{
+			Failure = TEXT("Unbound presentation role or socket: ") + Item.Role.ToString();
+			continue;
+		}
+		const int32 End = Item.Cue.DurationMs ? Item.AtMs + Item.Cue.DurationMs : INDEX_NONE;
+		Emit(Item.Cue, Anchor, Item.bPersistent, End);
+	}
+	Release(LocalMs);
+}
+
+void UDreamSkillPresentationComponent::Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs)
+{
+	if (Handle != Current || bSuppressed || bFinishing || !bOwnsStage) { return; }
+	if (!Player.IsPlaying())
+	{
+		// Another system replaced this director. Do not advance its new playback.
+		bOwnsStage = false;
+		Release(MAX_int32);
+		return;
+	}
+	FireThrough(LocalMs);
+	if (!bSuppressed) { Player.Advance(Handle, LocalMs); }
+}
+
+void UDreamSkillPresentationComponent::Notify(const FDreamSkillNotice& Notice)
+{
+	if (bSuppressed || bFinishing || Notice.Handle != Current || !Notice.Id.IsValid() || Delivered.Contains(Notice.Id)) { return; }
+	Delivered.Add(Notice.Id);
+	const auto ActorsNow = LiveRoles();
+	for (int32 Index = 0; Index < Notice.Calls.Num(); ++Index)
+	{
+		FDreamSkillFeedback Cue;
+		const FGuid Id = FGuid::NewDeterministicGuid(Notice.Id.ToString(), uint64(Index));
+		if (FDreamSkillFeedbackSink::Parse(Notice.Calls[Index], Current, Id, Notice.HitPoint, ActorsNow, Cue)) { Emit(Cue); }
+		if (bSuppressed || Current != Notice.Handle) { break; }
+	}
+}
+
+void UDreamSkillPresentationComponent::EndAction(const FDreamSkillActionHandle& Handle, bool bCompleted)
+{
+	if (Handle != Current || bFinishing) { return; }
+	bFinishing = true;
+	if (bCompleted && !bSuppressed && Player.Finish(Handle) && Player.IsRestoring())
+	{
+		SetComponentTickEnabled(bAutoTail);
+		return;
+	}
+	Interrupt();
+}
+
+void UDreamSkillPresentationComponent::Interrupt()
+{
+	bSuppressed = true;
+	bOwnsStage = false;
+	SetComponentTickEnabled(false);
+	Player.Skip(Current);
+	Release(MAX_int32);
+	Timeline.Reset();
+	Cursor = 0;
+	Delivered.Reset();
+	Roles.Reset();
+	Sockets.Reset();
+	Current = {};
+}
+
+bool UDreamSkillPresentationComponent::Skip(const FDreamSkillActionHandle& Handle)
+{
+	if (bSuppressed || Handle != Current || !Handle.ExecutionId.IsValid()) { return false; }
+	Interrupt();
+	return true;
+}
+
+void UDreamSkillPresentationComponent::SetEnabled(bool bInEnabled)
+{
+	bEnabled = bInEnabled;
+	if (!bEnabled) { Interrupt(); }
+}
+
+void UDreamSkillPresentationComponent::AdvanceTail(float Seconds)
+{
+	if (!bFinishing || bSuppressed) { return; }
+	Player.AdvanceTail(Seconds);
+	if (!Player.IsRestoring()) { Interrupt(); }
+}
+
+void UDreamSkillPresentationComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, TickFunction);
+	if (bAutoTail) { AdvanceTail(DeltaTime); }
+}
+
+void UDreamSkillPresentationComponent::Detach()
+{
+	Interrupt();
+	Player.Reset();
+	Bound.Reset();
+	Stages.Reset();
+	DefaultRoles.Reset();
+}
+
+void UDreamSkillPresentationComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Detach();
+	Super::EndPlay(Reason);
+}
+
+void UDreamSkillPresentationComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
+{
+	Detach();
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
+}
