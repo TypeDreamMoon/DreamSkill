@@ -48,6 +48,18 @@ namespace UE::DreamSkill::Tests::Net
 			return true;
 		}
 
+		bool RestartAfterInterruption(FAutomationTestBase& Test)
+		{
+			FString Error;
+			if (!Test.TestTrue(TEXT("Reconnection alone cannot exit recovery"),
+				Host->IsRecovering() && !Link->StartAuthority(Host, Router, Set.Get(), Tree.Get(), Error)
+				&& Error.Contains(TEXT("Recover()")) && Host->IsRecovering()
+				&& !Link->Snapshot().Session.IsValid() && Router->State().IsNone())) { return false; }
+			return Test.TestTrue(TEXT("Server authorizes recovery before rebinding"), Host->Recover())
+				&& Start(Test) && Test.TestTrue(TEXT("New session starts idle"),
+					Link->Snapshot().Session.IsValid() && Link->Snapshot().State == TEXT("Idle"));
+		}
+
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!World.Open(Test)) { return false; }
@@ -192,6 +204,9 @@ namespace UE::DreamSkill::Tests::Net
 		TestTrue(TEXT("Disconnect retires preview, ability and router"), F.Resolutions.Num() == 3
 			&& F.Resolutions[2] == Outstanding && !F.Reasons[2].IsNone() && !F.Link->Snapshot().Session.IsValid()
 			&& !F.Host->IsActiveSkill() && F.Router->State().IsNone());
+		if (!F.RestartAfterInterruption(*this)) { return false; }
+		TestTrue(TEXT("Fresh input after reconnect pays once"), F.Link->PredictInput(TEXT("IA_Light")).IsValid()
+			&& F.Link->StepAuthority(0) && F.Router->Consumed() == 1 && F.World.Attributes->GetMana() == 10.f);
 		return !HasAnyErrors();
 	}
 
@@ -234,7 +249,7 @@ namespace UE::DreamSkill::Tests::Net
 			&& F.Link->StepAuthority(2) && F.Link->Snapshot().State == TEXT("Dead") && !F.Host->IsActiveSkill()
 			&& F.World.Attributes->GetMana() == 95.f);
 		F.Link->Shutdown();
-		if (!F.Start(*this)) { return false; }
+		if (!F.RestartAfterInterruption(*this)) { return false; }
 		for (uint32 Seq = 1; Seq <= 16; ++Seq)
 		{
 			auto Invalid = F.Packet(Seq);

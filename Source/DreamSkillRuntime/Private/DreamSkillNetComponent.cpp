@@ -87,6 +87,11 @@ bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamS
 		Error = TEXT("Start the replicated component after player ownership is established.");
 		return false;
 	}
+	if (IsValid(Host) && Host->GetOwner() == Owner && Host->IsRecovering())
+	{
+		Error = TEXT("The interrupted host is still recovering. Call Host->Recover() only after server-authorized recovery or respawn.");
+		return false;
+	}
 	if (!Router->Start(Host, Set, Tree, Error)) { return false; }
 	Routes = Router;
 	Bindings = MoveTemp(Keys);

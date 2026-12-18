@@ -57,7 +57,9 @@ class DREAMSKILLRUNTIME_API UDreamSkillNetComponent : public UActorComponent
 	GENERATED_BODY()
 public:
 	UDreamSkillNetComponent();
-	/** After Equip and possession, pass an idle router. Call Shutdown before changing owners or sets. */
+	/** After Equip and possession, pass an idle router. Call Shutdown before changing owners or sets.
+	 * An interrupted host stays in recovery. Only server gameplay may authorize respawn or recovery
+	 * and call Host->Recover() before retrying. A new connection cannot clear this state. */
 	bool StartAuthority(UDreamSkillComponent* Host, UDreamSkillRouter* Router, UDreamSkillSet* Set, UStateTree* Tree, FString& Error);
 	/** May be called before initial replication. Rebinding retires old local predictions. */
 	bool BindClient(UDreamSkillSet* Set);
