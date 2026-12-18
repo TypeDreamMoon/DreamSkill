@@ -7,21 +7,17 @@
 
 namespace UE::DreamSkill::Editor
 {
-	TSharedRef<SWidget> SDskWorkspace::Browser()
+	TSharedRef<SWidget> SDskWorkspace::Browser(bool bSources)
 	{
+		auto& Search = bSources ? SourceFilter : Filter;
+		auto& List = bSources ? Sources : Files;
 		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("技能"), "Icons.TagCollection", [this] { return !bFiles; }, [this] { bFiles = false; BuildLibrary(); })]
-				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("文件"), "Icons.FolderClosed", [this] { return bFiles; }, [this] { bFiles = true; BuildLibrary(); })]
-			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(10, 10)
 			[
-				SAssignNew(Filter, SSearchBox).HintText(INVTEXT("搜索技能、动作或文件"))
+				SAssignNew(Search, SSearchBox).HintText(bSources ? INVTEXT("搜索文件") : INVTEXT("搜索技能或动作"))
 					.OnTextChanged_Lambda([this](const FText&) { BuildLibrary(); })
 			]
-			+ SVerticalBox::Slot().FillHeight(1).Padding(6, 0)[SAssignNew(Files, SScrollBox)]
+			+ SVerticalBox::Slot().FillHeight(1).Padding(6, 0)[SAssignNew(List, SScrollBox)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(12, 10)
 			[
 				SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(FStyleColors::Foreground)
@@ -33,32 +29,33 @@ namespace UE::DreamSkill::Editor
 	void SDskWorkspace::Reveal(FString File, int32 Line, int32 Column)
 	{
 		Show(File, Line, Column);
-		ViewMode = EView::Source;
-		bFiles = true;
+		FocusPane(EPane::Files);
+		FocusPane(EPane::Source);
 		BuildLibrary();
 	}
 
 	void SDskWorkspace::Visit(FName State)
 	{
-		Side = ESide::Details;
-		if (ViewMode == EView::Source) { ViewMode = EView::Preview; }
+		FocusPane(EPane::Details);
+		if (ViewMode == EView::Source) { FocusPane(EPane::Preview); }
 		Select(State, 0);
 	}
 
 	void SDskWorkspace::BuildLibrary()
 	{
-		if (!Files || !Filter) { return; }
+		if (!Files || !Filter || !Sources || !SourceFilter) { return; }
+		Sources->ClearChildren();
 		Files->ClearChildren();
 		const FString Query = Filter->GetText().ToString().TrimStartAndEnd();
 		int32 Matches = 0;
-		if (bFiles || !Document->Valid())
+		const FString FileQuery = SourceFilter->GetText().ToString().TrimStartAndEnd();
 		{
 			for (const FString& File : Document->Files())
 			{
-				if (!Query.IsEmpty() && !File.Contains(Query)) { continue; }
+				if (!FileQuery.IsEmpty() && !File.Contains(FileQuery)) { continue; }
 				const bool bCurrent = Document->Current() == File;
 				auto Color = File.EndsWith(TEXT(".dsk")) ? FStyleColors::AccentBlue : File.EndsWith(TEXT(".dtr")) ? FStyleColors::AccentOrange : FStyleColors::AccentPurple;
-				Files->AddSlot().Padding(0, 1)
+				Sources->AddSlot().Padding(0, 1)
 				[
 					Studio::Surface(bCurrent ? FStyleColors::SelectParent : FStyleColors::Panel,
 						Studio::Click(SNew(SHorizontalBox)
@@ -68,10 +65,9 @@ namespace UE::DreamSkill::Editor
 						[SNew(STextBlock).ColorAndOpacity(FStyleColors::AccentOrange).Text_Lambda([this, File] { return Document->Dirty(File) ? INVTEXT("*") : FText::GetEmpty(); })],
 						[this, File] { Reveal(File); }, File, FMargin(7, 6)), 0, true)
 				];
-				++Matches;
 			}
 		}
-		else
+		if (Document->Valid())
 		{
 			const auto& Set = Document->Set();
 			TArray<FName> Slots;

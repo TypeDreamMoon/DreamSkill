@@ -19,9 +19,11 @@ public:
 		UE::DreamSkill::Editor::MCP::Startup();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
 		{
-			const auto Panel = SNew(UE::DreamSkill::Editor::SDskWorkspace);
-			return SNew(SDockTab).TabRole(ETabRole::NomadTab)
-				.OnCanCloseTab(SDockTab::FCanCloseTab::CreateSP(Panel, &UE::DreamSkill::Editor::SDskWorkspace::ConfirmDiscard))[Panel];
+			const auto Tab = SNew(SDockTab).TabRole(ETabRole::NomadTab);
+			const auto Panel = SNew(UE::DreamSkill::Editor::SDskWorkspace).OwnerTab(Tab);
+			Tab->SetCanCloseTab(SDockTab::FCanCloseTab::CreateSP(Panel, &UE::DreamSkill::Editor::SDskWorkspace::ConfirmDiscard));
+			Tab->SetContent(Panel);
+			return Tab;
 		}))
 		.SetDisplayName(NSLOCTEXT("DreamSkill", "Workspace", "DreamSkill Workspace"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());

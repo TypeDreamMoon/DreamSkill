@@ -3,15 +3,18 @@
 #pragma once
 
 #include "DskWorkspace.h"
+#include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SBox;
+class SDockTab;
 class SMultiLineEditableTextBox;
 class SScrollBox;
 class SSearchBox;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FStudioWorkflow; }
+	namespace Tests { class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; }
 	class SDskTimeline;
 	class SDskPreview;
 	class SDskReplay;
@@ -20,6 +23,7 @@ namespace UE::DreamSkill::Editor
 	{
 	public:
 		SLATE_BEGIN_ARGS(SDskWorkspace) {}
+			SLATE_ARGUMENT(TSharedPtr<SDockTab>, OwnerTab)
 		SLATE_END_ARGS()
 		void Construct(const FArguments&);
 		bool ConfirmDiscard() const;
@@ -27,6 +31,8 @@ namespace UE::DreamSkill::Editor
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FWorkspaceCapture;
 		friend class Tests::FStudioWorkflow;
+		friend class Tests::FDockingWorkflow;
+		friend class Tests::FAuthoringFlow;
 #endif
 
 	private:
@@ -34,11 +40,17 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		TSharedRef<SWidget> Browser();
-		TSharedRef<SWidget> Center();
-		TSharedRef<SWidget> RightPane();
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Timeline, Count };
+		void InitPanes(TSharedPtr<SDockTab> Owner);
+		void RestorePanes(bool Reset);
+		void ClosePanes();
+		void FocusPane(EPane Pane);
+		void Activated(EPane Pane);
+		TSharedRef<SWidget> WindowMenu();
+		TSharedRef<SWidget> Browser(bool bSources);
+		TSharedRef<SWidget> SourcePane();
+		TSharedRef<SWidget> TimelinePane();
 		TSharedRef<SWidget> Welcome();
-		TSharedRef<SWidget> Tab(FString Title, FName Icon, TFunction<bool()> Active, TFunction<void()> Choose);
 		TSharedRef<SWidget> Actions();
 		void BuildLibrary();
 		void BuildDetails();
@@ -64,12 +76,18 @@ namespace UE::DreamSkill::Editor
 
 		TSharedRef<FWorkspace> Document = MakeShared<FWorkspace>();
 		TSharedPtr<SMultiLineEditableTextBox> Source;
-		TSharedPtr<SScrollBox> Files, Problems, Routes, Details, Horizontal;
+		TSharedPtr<SScrollBox> Files, Sources, Problems, Routes, Details, Horizontal;
+		TSharedPtr<SSearchBox> SourceFilter;
+		TSharedPtr<FTabManager> PaneManager;
+		TSharedPtr<SDockTab> TestOwner;
+		TSharedPtr<SBox> DockHost;
+		TArray<TSharedPtr<SWidget>> PaneContent;
+		bool bPersistPanes = false, bRestoring = false, bPanesReady = false;
 		TSharedPtr<SSearchBox> Filter;
 		TSet<FName> Expanded;
 		EView ViewMode = EView::Preview;
 		ESide Side = ESide::Details;
-		bool bFiles = false, bLoop = false;
+		bool bLoop = false;
 		float Speed = 1.f;
 		TSharedPtr<SDskTimeline> Timeline;
 		TSharedPtr<SDskPreview> Preview;

@@ -217,6 +217,35 @@ SkillSet Rin {
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDockingWorkflow, "DreamSkill.Editor.Workspace.Docking",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FDockingWorkflow::RunTest(const FString& Parameters)
+	{
+		FSources Files;
+		if (!Files.Open(*this)) { return false; }
+		auto Panel = SNew(SDskWorkspace);
+		if (!TestTrue(TEXT("Restore native workspace"), Panel->Open(Files.Root) && Panel->bPanesReady)) { return false; }
+		const auto Manager = Panel->PaneManager;
+		const FTabId SourceId(TEXT("DreamSkill.Source"));
+		const FTabId TimelineId(TEXT("DreamSkill.Timeline"));
+		auto SourceTab = Manager->FindExistingLiveTab(SourceId);
+		if (!TestTrue(TEXT("Native source and timeline tabs"), SourceTab && Manager->FindExistingLiveTab(TimelineId).IsValid())) { return false; }
+		Panel->Reveal(TEXT("Slash.dsk"));
+		Panel->Document->Edit(Panel->Document->Text() + TEXT("// retain this draft"));
+		Panel->Seek(310);
+		SourceTab->RequestCloseTab();
+		SourceTab.Reset();
+		TestFalse(TEXT("Close only the docked source tab"), Manager->FindExistingLiveTab(SourceId).IsValid());
+		Panel->FocusPane(SDskWorkspace::EPane::Source);
+		TestTrue(TEXT("Reopen source"), Manager->FindExistingLiveTab(SourceId).IsValid());
+		Panel->RestorePanes(true);
+		TestTrue(TEXT("Reset restores source and timeline"), Manager->FindExistingLiveTab(SourceId).IsValid() && Manager->FindExistingLiveTab(TimelineId).IsValid());
+		TestTrue(TEXT("Reset preserves position and dirty draft"), Panel->PositionMs == 310 && Panel->Document->Dirty()
+			&& Panel->Document->Text().EndsWith(TEXT("// retain this draft")));
+		Panel->ClosePanes();
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorkspaceTab, "DreamSkill.Editor.Workspace.ToolsTab",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FWorkspaceTab::RunTest(const FString& Parameters)

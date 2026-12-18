@@ -14,7 +14,7 @@
 #include "Misc/Paths.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -25,35 +25,25 @@ namespace UE::DreamSkill::Editor
 		return Studio::Click(Studio::Label(Label), MoveTemp(Action), Label, FMargin(9, 4));
 	}
 
-	void SDskWorkspace::Construct(const FArguments&)
+	TSharedRef<SWidget> SDskWorkspace::TimelinePane()
+	{
+		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[Transport()]
+		+ SVerticalBox::Slot().FillHeight(1)
+		[
+			SNew(SScrollBox) + SScrollBox::Slot()
+			[
+				SAssignNew(Horizontal, SScrollBox).Orientation(Orient_Horizontal)
+				+ SScrollBox::Slot().FillSize(1).MinSize(TAttribute<float>::CreateLambda([this]
+				{ return Timeline ? Timeline->MinimumWidth() : 480.f; }))[SAssignNew(Timeline, SDskTimeline)]
+			]
+		]);
+	}
+
+	void SDskWorkspace::Construct(const FArguments& Args)
 	{
 		Status = TEXT("打开 .dsks 技能集，或从两段连招示例开始");
-		auto Main = SNew(SSplitter).PhysicalSplitterHandleSize(4).HitDetectionSplitterHandleSize(7)
-			+ SSplitter::Slot().Value(0.18f).MinSize(166)[Browser()]
-			+ SSplitter::Slot().Value(0.82f).MinSize(560)
-			[
-				SNew(SSplitter).Orientation(Orient_Vertical).PhysicalSplitterHandleSize(4).HitDetectionSplitterHandleSize(7)
-				+ SSplitter::Slot().Value(0.58f).MinSize(190)
-				[
-					SNew(SSplitter).PhysicalSplitterHandleSize(4).HitDetectionSplitterHandleSize(7)
-					+ SSplitter::Slot().Value(0.66f).MinSize(280)[Center()]
-					+ SSplitter::Slot().Value(0.34f).MinSize(272)[RightPane()]
-				]
-				+ SSplitter::Slot().Value(0.42f).MinSize(130)
-				[
-					Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Transport()]
-					+ SVerticalBox::Slot().FillHeight(1)
-					[
-						SNew(SScrollBox) + SScrollBox::Slot()
-						[
-							SAssignNew(Horizontal, SScrollBox).Orientation(Orient_Horizontal)
-							+ SScrollBox::Slot().FillSize(1).MinSize(TAttribute<float>::CreateLambda([this]
-							{ return Timeline ? Timeline->MinimumWidth() : 480.f; }))[SAssignNew(Timeline, SDskTimeline)]
-						]
-					])
-				]
-			];
+		InitPanes(Args._OwnerTab);
 		ChildSlot
 		[
 			Studio::Surface(FStyleColors::Background, SNew(SVerticalBox)
@@ -62,7 +52,7 @@ namespace UE::DreamSkill::Editor
 			[
 				SNew(SWidgetSwitcher).WidgetIndex_Lambda([this] { return Document->Root().IsEmpty() ? 0 : 1; })
 				+ SWidgetSwitcher::Slot()[Welcome()]
-				+ SWidgetSwitcher::Slot()[Main]
+				+ SWidgetSwitcher::Slot()[SAssignNew(DockHost, SBox)]
 			]
 			+ SVerticalBox::Slot().MaxHeight(78.f).AutoHeight()[SAssignNew(Problems, SScrollBox)]
 			+ SVerticalBox::Slot().AutoHeight()
@@ -87,9 +77,9 @@ namespace UE::DreamSkill::Editor
 		Timeline->OnCommit = [this](FGuid Id, int32 Start, int32 End) { EditTiming(Id, Start, End); };
 		Replay->OnFrame = [this](const FDreamSkillSimFrame& Row)
 		{
-			Side = ESide::Replay;
+			FocusPane(EPane::Replay);
 			Select(Row.State, Row.LocalMs, Row.RouteId);
-			if (!Row.SourceFile.IsEmpty()) { Show(Row.SourceFile, Row.SourceLine); if (bFiles) { BuildLibrary(); } }
+			if (!Row.SourceFile.IsEmpty()) { Show(Row.SourceFile, Row.SourceLine); BuildLibrary(); }
 		};
 	}
 
@@ -117,9 +107,10 @@ namespace UE::DreamSkill::Editor
 		Selected = NAME_None;
 		PositionMs = 0;
 		Expanded.Reset();
-		bFiles = !Document->Valid();
-		ViewMode = bFiles ? EView::Source : EView::Preview;
-		Side = ESide::Details;
+		if (!bPanesReady) { RestorePanes(false); }
+		FocusPane(Document->Valid() ? EPane::Skills : EPane::Files);
+		FocusPane(Document->Valid() ? EPane::Preview : EPane::Source);
+		FocusPane(EPane::Details);
 		Filter->SetText(FText::GetEmpty());
 		Timeline->Zoom(0);
 		Horizontal->ScrollToStart();
@@ -151,7 +142,7 @@ namespace UE::DreamSkill::Editor
 		const auto Key = Event.GetKey();
 		if (Key == EKeys::S) { Save(); }
 		else if (Key == EKeys::O) { Browse(); }
-		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !Details->HasFocusedDescendants())
+		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !SourceFilter->HasFocusedDescendants() && !Details->HasFocusedDescendants())
 		{
 			if (Document->Undo(Key == EKeys::Y || Event.IsShiftDown())) { Refresh(); }
 		}
@@ -219,7 +210,7 @@ namespace UE::DreamSkill::Editor
 						Select(State, Item.StartMs);
 						Clip = Item.StableId;
 						Timeline->FocusClip(Clip);
-						Side = ESide::Details;
+						FocusPane(EPane::Details);
 						BuildDetails();
 						return;
 					}

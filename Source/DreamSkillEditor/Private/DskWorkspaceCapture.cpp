@@ -55,10 +55,10 @@ namespace UE::DreamSkill::Editor
 			{
 				++Pass;
 				Started = FPlatformTime::Seconds();
-				if (Pass == 1) { Panel->ViewMode = SDskWorkspace::EView::Graph; }
+				if (Pass == 1) { Panel->FocusPane(SDskWorkspace::EPane::Graph); }
 				else if (Pass == 2)
 				{
-					Panel->ViewMode = SDskWorkspace::EView::Preview;
+					Panel->FocusPane(SDskWorkspace::EPane::Preview);
 					const auto* Action = Panel->Document->FindAction(Panel->Selected);
 					if (Action)
 					{

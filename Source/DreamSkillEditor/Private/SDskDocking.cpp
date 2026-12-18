@@ -1,0 +1,154 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "SDskWorkspace.h"
+#include "DskSlate.h"
+#include "SDskPreview.h"
+#include "SDskReplay.h"
+#include "Framework/Docking/LayoutService.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+namespace UE::DreamSkill::Editor
+{
+	namespace Docking
+	{
+		struct FPanel
+		{
+			FName Id;
+			const TCHAR* Title;
+			FName Icon;
+		};
+		const FPanel Panes[] = {
+			{ "DreamSkill.Skills", TEXT("技能"), "Icons.TagCollection" },
+			{ "DreamSkill.Files", TEXT("文件"), "Icons.FolderClosed" },
+			{ "DreamSkill.Preview", TEXT("角色预览"), "Icons.box-perspective" },
+			{ "DreamSkill.Graph", TEXT("状态图"), "Icons.Blueprint" },
+			{ "DreamSkill.Source", TEXT("源码"), "Icons.C++" },
+			{ "DreamSkill.Details", TEXT("属性"), "Icons.Settings" },
+			{ "DreamSkill.Replay", TEXT("输入回放"), "Icons.Play" },
+			{ "DreamSkill.Timeline", TEXT("时间轴"), "Icons.EditHierarchy" }
+		};
+	}
+
+	void SDskWorkspace::InitPanes(TSharedPtr<SDockTab> Owner)
+	{
+		static_assert(UE_ARRAY_COUNT(Docking::Panes) == int32(EPane::Count));
+		// Tests and offscreen captures use their own owner and never read or save a user's layout.
+		bPersistPanes = Owner.IsValid() && !FApp::IsUnattended() && !GIsAutomationTesting;
+		if (!Owner) { Owner = TestOwner = SNew(SDockTab).TabRole(ETabRole::NomadTab); }
+		PaneManager = FGlobalTabmanager::Get()->NewTabManager(Owner.ToSharedRef());
+		Owner->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSPLambda(SharedThis(this),
+			[this](TSharedRef<SDockTab>) { ClosePanes(); }));
+		if (bPersistPanes)
+		{
+			PaneManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateSPLambda(SharedThis(this),
+				[this](const TSharedRef<FTabManager::FLayout>& Layout)
+				{
+					if (!bRestoring && Layout->GetPrimaryArea().IsValid()) { FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, Layout); }
+				}));
+		}
+		PaneContent.SetNum(int32(EPane::Count));
+		PaneContent[int32(EPane::Skills)] = Browser(false);
+		PaneContent[int32(EPane::Files)] = Browser(true);
+		PaneContent[int32(EPane::Preview)] = SAssignNew(Preview, SDskPreview);
+		PaneContent[int32(EPane::Graph)] = Studio::Surface(FStyleColors::Background, SAssignNew(Routes, SScrollBox), FMargin(12, 8));
+		PaneContent[int32(EPane::Source)] = SourcePane();
+		PaneContent[int32(EPane::Details)] = Studio::Surface(FStyleColors::Panel, SAssignNew(Details, SScrollBox), FMargin(10, 7));
+		PaneContent[int32(EPane::Replay)] = Studio::Surface(FStyleColors::Panel, SAssignNew(Replay, SDskReplay, Document), FMargin(9, 5));
+		PaneContent[int32(EPane::Timeline)] = TimelinePane();
+		for (int32 I = 0; I < PaneContent.Num(); ++I)
+		{
+			const auto& Spec = Docking::Panes[I];
+			PaneManager->RegisterTabSpawner(Spec.Id, FOnSpawnTab::CreateSPLambda(SharedThis(this),
+				[this, I](const FSpawnTabArgs&)
+				{
+					auto Tab = SNew(SDockTab).TabRole(ETabRole::PanelTab)
+						.Label(FText::FromString(Docking::Panes[I].Title))
+						[PaneContent[I].ToSharedRef()];
+					Tab->SetOnTabActivated(SDockTab::FOnTabActivatedCallback::CreateSPLambda(SharedThis(this),
+						[this, I](TSharedRef<SDockTab>, ETabActivationCause) { Activated(EPane(I)); }));
+					return Tab;
+				})).SetDisplayName(FText::FromString(Spec.Title)).SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), Spec.Icon));
+		}
+	}
+
+	void SDskWorkspace::ClosePanes()
+	{
+		if (!bPanesReady) { return; }
+		bPlaying = false;
+		if (bPersistPanes && !bRestoring) { PaneManager->SavePersistentLayout(); }
+		for (const auto& Spec : Docking::Panes)
+		{
+			if (const auto Tab = PaneManager->FindExistingLiveTab(FTabId(Spec.Id))) { Tab->SetContent(SNullWidget::NullWidget); }
+		}
+		PaneManager->CloseAllAreas();
+		DockHost->SetContent(SNullWidget::NullWidget);
+		bPanesReady = false;
+	}
+
+	void SDskWorkspace::RestorePanes(bool Reset)
+	{
+		TGuardValue<bool> Lock(bRestoring, true);
+		ClosePanes();
+		auto Stack = [](float Size, std::initializer_list<EPane> Members)
+		{
+			auto Group = FTabManager::NewStack()->SetSizeCoefficient(Size);
+			for (auto Id : Members) { Group->AddTab(Docking::Panes[int32(Id)].Id, ETabState::OpenedTab); }
+			return Group->SetForegroundTab(Docking::Panes[int32(*Members.begin())].Id);
+		};
+		const auto Default = FTabManager::NewLayout("DreamSkillWorkspace_Layout_v1")->AddArea(
+			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
+				->Split(Stack(0.185f, { EPane::Skills, EPane::Files }))
+				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.815f)
+					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
+						->Split(Stack(0.65f, { EPane::Preview, EPane::Graph, EPane::Source }))
+						->Split(Stack(0.35f, { EPane::Details, EPane::Replay })))
+					->Split(Stack(0.44f, { EPane::Timeline }))));
+		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
+		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
+		if (!Content && Layout != Default) { Content = PaneManager->RestoreFrom(Default, nullptr); }
+		if (Content)
+		{
+			DockHost->SetContent(Content.ToSharedRef());
+			bPanesReady = true;
+		}
+	}
+
+	void SDskWorkspace::Activated(EPane Pane)
+	{
+		switch (Pane)
+		{
+		case EPane::Graph: ViewMode = EView::Graph; break;
+		case EPane::Source: ViewMode = EView::Source; break;
+		case EPane::Preview: ViewMode = EView::Preview; break;
+		case EPane::Details: Side = ESide::Details; break;
+		case EPane::Replay: Side = ESide::Replay; break;
+		default: break;
+		}
+	}
+
+	void SDskWorkspace::FocusPane(EPane Pane)
+	{
+		if (!bPanesReady || bRestoring) { return; }
+		const FTabId Id(Docking::Panes[int32(Pane)].Id);
+		if (const auto Existing = PaneManager->FindExistingLiveTab(Id)) { Existing->ActivateInParent(ETabActivationCause::SetDirectly); }
+		else { PaneManager->TryInvokeTab(Id); }
+		Activated(Pane);
+	}
+
+	TSharedRef<SWidget> SDskWorkspace::WindowMenu()
+	{
+		FMenuBuilder Menu(true, nullptr);
+		for (int32 I = 0; I < PaneContent.Num(); ++I)
+		{
+			const auto& Spec = Docking::Panes[I];
+			Menu.AddMenuEntry(FText::FromString(Spec.Title), {}, FSlateIcon(FAppStyle::GetAppStyleSetName(), Spec.Icon),
+				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
+		}
+		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("恢复默认布局"), INVTEXT("保留当前草稿和回放，重新停靠所有工作区面板。"), {},
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { RestorePanes(true); })));
+		return Menu.MakeWidget();
+	}
+}

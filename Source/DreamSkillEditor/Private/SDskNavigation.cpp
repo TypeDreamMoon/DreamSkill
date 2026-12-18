@@ -138,10 +138,10 @@ namespace UE::DreamSkill::Editor
 		const auto& Site = bDefinition && !Mapping->DefinitionFile.IsEmpty() ? Mapping->Definition : Mapping->Site;
 		Show(bDefinition && !Mapping->DefinitionFile.IsEmpty() ? Mapping->DefinitionFile : Mapping->File, Site.Line, Site.Column);
 		Timeline->FocusClip(Id);
-		Side = ESide::Details;
+		FocusPane(EPane::Details);
 		BuildDetails();
-		if (bDefinition) { ViewMode = EView::Source; }
-		if (bFiles) { BuildLibrary(); }
+		if (bDefinition) { FocusPane(EPane::Source); }
+		BuildLibrary();
 		if (const auto* Action = Document->FindAction(Selected))
 		{
 			for (const auto& Item : Action->Clips)

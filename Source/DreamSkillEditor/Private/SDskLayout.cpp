@@ -9,31 +9,10 @@
 #include "Interfaces/IPluginManager.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Input/SComboButton.h"
 
 namespace UE::DreamSkill::Editor
 {
-	TSharedRef<SWidget> SDskWorkspace::Tab(FString Title, FName Glyph, TFunction<bool()> Active, TFunction<void()> Choose)
-	{
-		return Studio::Click(SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(10, 7)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[Studio::Icon(Glyph)]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(FText::FromString(Title)).Font(Studio::Font(10, true))
-					.ColorAndOpacity_Lambda([Active] { return FSlateColor(Active() ? FStyleColors::AccentBlue : FStyleColors::Foreground); })
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBox).HeightOverride(2)
-				[SNew(SImage).Image(FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox")))
-					.ColorAndOpacity_Lambda([Active] { return FSlateColor(Active() ? FStyleColors::Primary : FStyleColors::Transparent); })]
-			], MoveTemp(Choose));
-	}
-
 	void SDskWorkspace::CheckSet()
 	{
 		if (Document->Root().IsEmpty()) { return; }
@@ -51,7 +30,7 @@ namespace UE::DreamSkill::Editor
 		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
 		if (Plugin && ConfirmDiscard() && Open(Plugin->GetBaseDir() / TEXT("Examples/Training/Training.dsks")))
 		{
-			Side = ESide::Replay;
+			FocusPane(EPane::Replay);
 			Replay->RunExample();
 		}
 	}
@@ -66,6 +45,11 @@ namespace UE::DreamSkill::Editor
 				SNew(STextBlock).Font(Studio::Font(11, true)).ColorAndOpacity(FStyleColors::AccentBlue)
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Text_Lambda([this] { return Document->Valid() ? FText::FromString(Document->Set().SetId.ToString() + TEXT("     /     ") + Selected.ToString()) : FText::GetEmpty(); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
+			[
+				SNew(SComboButton).ButtonStyle(&Studio::Flat()).OnGetMenuContent(this, &SDskWorkspace::WindowMenu)
+					.IsEnabled_Lambda([this] { return bPanesReady; }).ButtonContent()[Studio::Label(TEXT("窗口"))]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.FolderOpen", TEXT("打开"), [this] { Browse(); }, TEXT("打开技能集  Ctrl+O"))]
 			+ SHorizontalBox::Slot().AutoWidth()
@@ -103,61 +87,27 @@ namespace UE::DreamSkill::Editor
 		];
 	}
 
-	TSharedRef<SWidget> SDskWorkspace::Center()
+	TSharedRef<SWidget> SDskWorkspace::SourcePane()
 	{
-		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("角色预览"), "Icons.box-perspective", [this] { return ViewMode == EView::Preview; }, [this] { ViewMode = EView::Preview; })]
-				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("状态图"), "Icons.Blueprint", [this] { return ViewMode == EView::Graph; }, [this] { ViewMode = EView::Graph; })]
-				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("源码"), "Icons.C++", [this] { return ViewMode == EView::Source; }, [this] { ViewMode = EView::Source; })]
-			]
-			+ SVerticalBox::Slot().FillHeight(1)
-			[
-				SNew(SWidgetSwitcher).WidgetIndex_Lambda([this] { return int32(ViewMode); })
-				+ SWidgetSwitcher::Slot()[SAssignNew(Preview, SDskPreview)]
-				+ SWidgetSwitcher::Slot()[Studio::Surface(FStyleColors::Background, SAssignNew(Routes, SScrollBox), FMargin(18, 10))]
-				+ SWidgetSwitcher::Slot()
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						Studio::Surface(FStyleColors::Header, SNew(STextBlock).Font(Studio::Font(10)).ColorAndOpacity(FStyleColors::AccentBlue)
-						.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%s%s      /      行 %d"),
-							*Document->Current(), Document->Dirty(Document->Current()) ? TEXT(" *") : TEXT(""), Caret)); }), FMargin(12, 5))
-					]
-					+ SVerticalBox::Slot().FillHeight(1)
-					[
-						SAssignNew(Source, SMultiLineEditableTextBox).Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
-						.Marshaller(MakeShared<FSourceText>()).AutoWrapText(true).Padding(10)
-						.IsReadOnly_Lambda([this] { return Document->Current().IsEmpty(); })
-						.OnTextChanged_Lambda([this](const FText& Text)
-						{
-							if (bUpdating) { return; }
-							Document->Edit(Text.ToString(), true);
-							Refresh(true);
-						})
-						.OnCursorMoved_Lambda([this](const FTextLocation& At) { if (!bUpdating) { FollowLine(At.GetLineIndex() + 1); } })
-					]
-				]
-			]);
-	}
-
-	TSharedRef<SWidget> SDskWorkspace::RightPane()
-	{
-		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("属性"), "Icons.Settings", [this] { return Side == ESide::Details; }, [this] { Side = ESide::Details; })]
-				+ SHorizontalBox::Slot().AutoWidth()[Tab(TEXT("输入回放"), "Icons.Play", [this] { return Side == ESide::Replay; }, [this] { Side = ESide::Replay; })]
-			]
-			+ SVerticalBox::Slot().FillHeight(1)
-			[
-				SNew(SWidgetSwitcher).WidgetIndex_Lambda([this] { return int32(Side); })
-				+ SWidgetSwitcher::Slot().Padding(12, 8)[SAssignNew(Details, SScrollBox)]
-				+ SWidgetSwitcher::Slot().Padding(10, 6)[SAssignNew(Replay, SDskReplay, Document)]
-			]);
+		return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			Studio::Surface(FStyleColors::Header, SNew(STextBlock).Font(Studio::Font(10)).ColorAndOpacity(FStyleColors::AccentBlue)
+			.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%s%s      /      行 %d"),
+				*Document->Current(), Document->Dirty(Document->Current()) ? TEXT(" *") : TEXT(""), Caret)); }), FMargin(12, 5))
+		]
+		+ SVerticalBox::Slot().FillHeight(1)
+		[
+			SAssignNew(Source, SMultiLineEditableTextBox).Font(FCoreStyle::GetDefaultFontStyle("Mono", 10))
+			.Marshaller(MakeShared<FSourceText>()).AutoWrapText(true).Padding(10)
+			.IsReadOnly_Lambda([this] { return Document->Current().IsEmpty(); })
+			.OnTextChanged_Lambda([this](const FText& Text)
+			{
+				if (bUpdating) { return; }
+				Document->Edit(Text.ToString(), true);
+				Refresh(true);
+			})
+			.OnCursorMoved_Lambda([this](const FTextLocation& At) { if (!bUpdating) { FollowLine(At.GetLineIndex() + 1); } })
+		];
 	}
 }
