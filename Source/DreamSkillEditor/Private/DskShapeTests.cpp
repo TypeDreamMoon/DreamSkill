@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskShapeEditor.h"
+#include <limits>
 #include "DskWorkspace.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
@@ -52,6 +53,27 @@ namespace UE::DreamSkill::Editor::Tests
 			&& Pose.Frame.GetUnitAxis(EAxis::Z).Equals(FVector::ForwardVector));
 		Draft.Tip = TEXT("SamePosition");
 		TestTrue(TEXT("Coincident sockets collapse to a sphere"), Draft.Resolve(Lookup, Pose, Error) && Pose.HalfHeight == 8.);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShapeGesture, "DreamSkill.Editor.Workspace.ShapeScale",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FShapeGesture::RunTest(const FString& Parameters)
+	{
+		FShapeDraft Draft;
+		Draft.Hit.Shape = EDreamSkillHitShape::Capsule;
+		Draft.Hit.RadiusCm = 8;
+		Draft.Hit.HalfHeightCm = 20;
+		const auto Initial = Draft.Hit;
+		TestFalse(TEXT("Shared definitions cannot be resized"), Draft.ScaleFrom(Initial, 160));
+		Draft.bReadOnly = false;
+		TestTrue(TEXT("Capsule retains aspect"), Draft.ScaleFrom(Initial, 160) && Draft.Hit.RadiusCm == 16 && Draft.Hit.HalfHeightCm == 40);
+		TestTrue(TEXT("Reverse uses initial dimensions"), Draft.ScaleFrom(Initial, -160) && Draft.Hit.RadiusCm == 4 && Draft.Hit.HalfHeightCm == 10);
+		Draft.Hit.Shape = EDreamSkillHitShape::Box;
+		Draft.Hit.HalfExtentCm = FVector(2, 4, 6);
+		const auto Box = Draft.Hit;
+		TestTrue(TEXT("All three dimensions"), Draft.ScaleFrom(Box, 160) && Draft.Hit.HalfExtentCm.Equals(FVector(4, 8, 12)));
+		TestFalse(TEXT("Invalid delta"), Draft.ScaleFrom(Box, std::numeric_limits<double>::infinity()));
 		return !HasAnyErrors();
 	}
 

@@ -28,6 +28,7 @@ namespace UE::DreamSkill::Editor
 		int32 Uses = 0;
 		bool bReadOnly = true;
 
+		bool ScaleFrom(const FDreamSkillHitDefinition& Initial, double DeltaPixels);
 		bool Resolve(TFunctionRef<bool(FName, FTransform&)> Lookup, FShapePose& Pose, FString& Error) const;
 		bool Apply(FWorkspace& Document, FString& Error) const;
 	};

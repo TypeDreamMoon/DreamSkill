@@ -88,6 +88,61 @@ namespace UE::DreamSkill::Editor
 			USlateThemeManager::Get().OnThemeChanged().AddSP(SharedThis(this), &SDskPreviewViewport::ThemeChanged);
 		}
 
+		virtual FReply OnPreviewMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event) override
+		{
+			const auto Shapes = static_cast<FSkillViewportClient&>(*Client).Shapes;
+			const auto Selected = Shapes ? Shapes->Selection() : nullptr;
+			if (!Mesh() || !Selected || Selected->bReadOnly || !Event.IsShiftDown() || Event.GetEffectingButton() != EKeys::LeftMouseButton)
+			{
+				return SEditorViewport::OnPreviewMouseButtonDown(Geo, Event);
+			}
+			Resizing = Selected;
+			OriginalShape = Selected->Hit;
+			GrabX = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).X;
+			return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+		}
+
+		virtual FReply OnMouseMove(const FGeometry& Geo, const FPointerEvent& Event) override
+		{
+			if (!Resizing) { return SEditorViewport::OnMouseMove(Geo, Event); }
+			const double X = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).X;
+			if (Resizing->ScaleFrom(OriginalShape, X - GrabX)) { Client->Invalidate(); }
+			return FReply::Handled();
+		}
+
+		virtual FReply OnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event) override
+		{
+			if (!Resizing || Event.GetEffectingButton() != EKeys::LeftMouseButton) { return SEditorViewport::OnMouseButtonUp(Geo, Event); }
+			Resizing.Reset();
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+
+		virtual FReply OnKeyDown(const FGeometry& Geo, const FKeyEvent& Event) override
+		{
+			if (Resizing && Event.GetKey() == EKeys::Escape)
+			{
+				CancelResize();
+				return FReply::Handled().ReleaseMouseCapture();
+			}
+			return SEditorViewport::OnKeyDown(Geo, Event);
+		}
+
+		virtual void OnMouseCaptureLost(const FCaptureLostEvent& Event) override
+		{
+			CancelResize();
+			SEditorViewport::OnMouseCaptureLost(Event);
+		}
+
+		void CancelResize()
+		{
+			if (Resizing)
+			{
+				Resizing->Hit = OriginalShape;
+				Resizing.Reset();
+				Client->Invalidate();
+			}
+		}
+
 		void ThemeChanged(FGuid)
 		{
 			Client->Invalidate();
@@ -175,6 +230,9 @@ namespace UE::DreamSkill::Editor
 			.SetCreatePhysicsScene(false).SetTransactional(false));
 		UPoseableMeshComponent* Body = nullptr; // Referenced by Scene.
 		FDskEffectPreview Effects;
+		TSharedPtr<FShapeDraft> Resizing;
+		FDreamSkillHitDefinition OriginalShape;
+		double GrabX = 0;
 		FVector2f LastSize = FVector2f::ZeroVector;
 	};
 

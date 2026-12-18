@@ -60,7 +60,8 @@ namespace UE::DreamSkill::Editor
 			if (Item.Track == TEXT("hit")) { Hit = Item.StableId; }
 		}
 		if (Hit.IsValid()) { Pick(Hit); }
-		if (!bMesh || !bBound) { Status = TEXT("本机模板不全，可在角色预览与资源面板手动绑定动作和特效。"); }
+		Status = bMesh && bBound ? TEXT("分层打击    ·    选择命中片段后按住 Shift 左右拖动视口，可缩放判定范围。")
+			: TEXT("本机模板不全，可在角色预览与资源面板手动绑定动作和特效。");
 		return bMesh && bBound && Hit.IsValid();
 	}
 

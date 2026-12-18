@@ -101,6 +101,27 @@ namespace UE::DreamSkill::Editor
 		}
 	}
 
+	bool FShapeDraft::ScaleFrom(const FDreamSkillHitDefinition& Initial, double DeltaPixels)
+	{
+		if (bReadOnly || Initial.Shape != Hit.Shape || !FMath::IsFinite(DeltaPixels)) { return false; }
+		const double Scale = FMath::Exp2(FMath::Clamp(DeltaPixels / 160., -8., 8.));
+		if (Hit.Shape == EDreamSkillHitShape::Box)
+		{
+			const FVector Extent = Initial.HalfExtentCm * Scale;
+			if (Extent.ContainsNaN() || Extent.GetMin() < .001 || Extent.GetMax() > MAX_flt) { return false; }
+			Hit.HalfExtentCm = Extent;
+		}
+		else
+		{
+			const double Radius = Initial.RadiusCm * Scale;
+			const double Height = Initial.HalfHeightCm * Scale;
+			if (Radius < .001 || Radius > MAX_flt || Height > MAX_flt) { return false; }
+			Hit.RadiusCm = static_cast<float>(Radius);
+			if (Hit.Shape == EDreamSkillHitShape::Capsule) { Hit.HalfHeightCm = static_cast<float>(Height); }
+		}
+		return true;
+	}
+
 	bool FShapeDraft::Resolve(TFunctionRef<bool(FName, FTransform&)> Lookup, FShapePose& Pose, FString& Error) const
 	{
 		using EType = Shapes::EType;
@@ -240,9 +261,9 @@ namespace UE::DreamSkill::Editor
 		Socket(bSweep ? TEXT("起点 From") : Hit.Socket.IsNone() ? TEXT("原点 Origin") : TEXT("挂点 Socket"), false);
 		if (bSweep) { Socket(TEXT("终点 To"), true); }
 
-		auto Dimension = [&](FString Label, double Value, TFunction<void(FDreamSkillHitDefinition&, double)> Set)
+		auto Dimension = [&](FString Label, TFunction<double(const FDreamSkillHitDefinition&)> Read, TFunction<void(FDreamSkillHitDefinition&, double)> Set)
 		{
-			Field(Label, SNew(SSpinBox<double>).Value(Value).MinValue(.001).Delta(.1).LinearDeltaSensitivity(2)
+			Field(Label, SNew(SSpinBox<double>).Value_Lambda([Draft, Read] { return Read(Draft->Hit); }).MinValue(.001).Delta(.1).LinearDeltaSensitivity(2)
 				.MaxFractionalDigits(4).ToolTipText(INVTEXT("左右拖动预览尺寸，或单击输入厘米数"))
 				.OnValueChanged_Lambda([Draft, Redraw, Set](double V)
 				{
@@ -255,16 +276,16 @@ namespace UE::DreamSkill::Editor
 		{
 			for (int32 Axis = 0; Axis < 3; ++Axis)
 			{
-				Dimension(FString::Printf(TEXT("半长 %c  cm"), TEXT('X') + Axis), Hit.HalfExtentCm[Axis],
+				Dimension(FString::Printf(TEXT("半长 %c  cm"), TEXT('X') + Axis), [Axis](const auto& Shape) { return Shape.HalfExtentCm[Axis]; },
 					[Axis](auto& Shape, double V) { Shape.HalfExtentCm[Axis] = V; });
 			}
 		}
 		else
 		{
-			Dimension(TEXT("半径  cm"), Hit.RadiusCm, [](auto& Shape, double V) { Shape.RadiusCm = static_cast<float>(V); });
+			Dimension(TEXT("半径  cm"), [](const auto& Shape) { return Shape.RadiusCm; }, [](auto& Shape, double V) { Shape.RadiusCm = static_cast<float>(V); });
 			if (Hit.Shape == EType::Capsule)
 			{
-				Dimension(TEXT("半高  cm"), Hit.HalfHeightCm, [](auto& Shape, double V) { Shape.HalfHeightCm = static_cast<float>(V); });
+				Dimension(TEXT("半高  cm"), [](const auto& Shape) { return Shape.HalfHeightCm; }, [](auto& Shape, double V) { Shape.HalfHeightCm = static_cast<float>(V); });
 			}
 		}
 		auto Note = [&](FString Message, FSlateColor Tint)
@@ -280,6 +301,7 @@ namespace UE::DreamSkill::Editor
 		}
 		else
 		{
+			Note(TEXT("预览中按住 Shift 左右拖动可缩放，按 Esc 取消本次拖动。"), FStyleColors::Foreground);
 			if (Draft->Uses > 1) { Note(FString::Printf(TEXT("此修改会影响技能内的 %d 个检测片段。"), Draft->Uses), FStyleColors::Warning); }
 			Panel->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 5, 0, 0)
 			[
@@ -317,16 +339,16 @@ namespace UE::DreamSkill::Editor
 		const FVector Z = Pose.Frame.GetUnitAxis(EAxis::Z);
 		if (Hit.Shape == EType::Box)
 		{
-			DrawWireBox(PDI, Pose.Frame.ToMatrixNoScale(), FBox(-Hit.HalfExtentCm, Hit.HalfExtentCm), Color, SDPG_Foreground, 1.8f, 0.f, true);
+			DrawWireBox(PDI, Pose.Frame.ToMatrixNoScale(), FBox(-Hit.HalfExtentCm, Hit.HalfExtentCm), Color, SDPG_Foreground, 0.75f, 0.f, true);
 		}
 		else if (Hit.Shape == EType::Sphere || Pose.HalfHeight <= Hit.RadiusCm)
 		{
-			DrawWireSphere(PDI, Center, Color, Hit.RadiusCm, 32, SDPG_Foreground, 1.8f, 0.f, true);
+			DrawWireSphere(PDI, Center, Color, Hit.RadiusCm, 32, SDPG_Foreground, 0.75f, 0.f, true);
 		}
 		else
 		{
 			DrawWireCapsule(PDI, Center, Pose.Frame.GetUnitAxis(EAxis::X), Pose.Frame.GetUnitAxis(EAxis::Y),
-				Z, Color, Hit.RadiusCm, Pose.HalfHeight, 32, SDPG_Foreground, 1.8f, 0.f, true);
+				Z, Color, Hit.RadiusCm, Pose.HalfHeight, 32, SDPG_Foreground, 0.75f, 0.f, true);
 		}
 		if (Hit.Shape == EType::SocketSweep && Pose.HalfHeight > Hit.RadiusCm)
 		{
