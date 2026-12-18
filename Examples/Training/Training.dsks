@@ -5,5 +5,12 @@ SkillSet Training
     InputBuffer = 150ms
     Tree = "Footwork.dtr"
     Skills { Step = Footwork }
+    Animation {
+        Channels {
+            Body = Slot(FullBody, Group = Main, Mask = All)
+            RightArm = Slot(ArmRight, Group = Right, Mask = RightChain)
+            LeftArm = Slot(ArmLeft, Group = Left, Mask = LeftChain)
+        }
+    }
     Inputs { IA_Step = Input.Step }
 }

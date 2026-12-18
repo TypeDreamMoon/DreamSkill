@@ -10,7 +10,7 @@ public class DreamSkillEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "Json", "Sockets", "Projects", "GameplayTags", "StateTreeModule", "Slate", "SlateCore",
 			"UnrealEd", "DesktopPlatform", "WorkspaceMenuStructure", "PropertyEditor", "AssetRegistry",
-			"GameplayAbilities", "GameplayTasks", "DreamSkillGAS", "DreamSkillCore", "DreamSkillRuntime", "DreamSkillLang", "DreamSkillCompiler"
+			"Niagara", "AnimationCore", "DreamSkillAnimation", "GameplayAbilities", "GameplayTasks", "DreamSkillGAS", "DreamSkillCore", "DreamSkillRuntime", "DreamSkillLang", "DreamSkillCompiler"
 		});
 	}
 }
