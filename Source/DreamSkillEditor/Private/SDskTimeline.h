@@ -3,32 +3,62 @@
 #pragma once
 
 #include "DreamSkillDefinition.h"
+#include "DskCameraPreview.h"
 #include "Widgets/SLeafWidget.h"
 
 struct FAssetData;
 
 namespace UE::DreamSkill::Editor
 {
+	namespace Tests { class FTimelineSelectionTest; }
+
+	enum class EClipCommand : uint8 { Copy, Paste, Duplicate, Remove, Undo, Redo, Save, Play, Back, Forward };
+
 	class SDskTimeline final : public SLeafWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SDskTimeline) {}
 		SLATE_END_ARGS()
 		void Construct(const FArguments&) { SetClipping(EWidgetClipping::ClipToBounds); }
-		void Populate(const FDreamSkillAction* Action, int32 Rate);
+		void Populate(const FDreamSkillAction* Action, int32 Rate, TConstArrayView<FDskCameraMarker> Shots = {});
 		void Zoom(float Factor);
-		void FocusClip(FGuid Id) { Selected = Id; Invalidate(EInvalidateWidgetReason::Paint); }
+		void FocusClip(FGuid Id);
+		void SetSelection(TArray<FGuid> Ids);
+		const TArray<FGuid>& GetSelection() const { return Selection; }
+		int32 EndTime() const { return Span; }
+		void FoldAll();
+		bool bMagnet = true;
 		bool bSnap = true;
 		float MinimumWidth() const { return Width; }
 		void Seek(int32 Ms);
 		TFunction<void(int32)> OnSeek;
 		TFunction<void(FGuid, int32, int32)> OnCommit;
 		TFunction<void(FGuid)> OnPick;
+		TFunction<void(TArray<FGuid>, int32)> OnBatchMove;
+		TFunction<void(EClipCommand)> OnCommand;
+		TFunction<void(FDskCameraMarker)> OnShot;
 		TFunction<TSharedRef<SWidget>(int32)> OnMenu;
 		TFunction<void(const FAssetData&, int32)> OnAsset;
 		TFunction<void(FString)> OnError;
 
 	private:
+		friend class Tests::FTimelineSelectionTest;
+		static constexpr float Header = 166.f, Ruler = 43.f, RowHeight = 27.f;
+		struct FLane
+		{
+			TArray<int32> Members;
+			bool bToggle = false;
+			bool Folded() const { return Members.Num() > 1; }
+		};
+		void RebuildLanes();
+		void ToggleFold(FName Track);
+		int32 HitClip(const FGeometry& Geo, FVector2f Point) const;
+		void BoxSelect(const FGeometry& Geo, FVector2f Point);
+		void NotifySelection();
+		void CancelGesture();
+		int32 Snapped(const FGeometry& Geo, int32 Delta, bool bFree);
+		float Top() const { return Ruler + (Cameras.Num() ? RowHeight : 0.f); }
+		virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent&) override;
 		virtual bool SupportsKeyboardFocus() const override { return true; }
 		virtual FVector2D ComputeDesiredSize(float) const override;
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry&, const FSlateRect&, FSlateWindowElementList&,
@@ -40,13 +70,21 @@ namespace UE::DreamSkill::Editor
 		virtual FReply OnMouseMove(const FGeometry&, const FPointerEvent&) override;
 		virtual FReply OnMouseButtonUp(const FGeometry&, const FPointerEvent&) override;
 		virtual void OnMouseCaptureLost(const FCaptureLostEvent&) override;
+		static float PlotWidth(const FGeometry& Geo);
 		float X(const FGeometry& Geometry, int32 Ms) const;
 		int32 ToTime(const FGeometry& Geometry, float Pixel, bool bFree) const;
 		TArray<FDreamSkillClip> Rows;
+		TArray<FDskCameraMarker> Cameras;
+		TArray<FLane> Lanes;
+		TMap<FName, int32> TrackCounts;
+		TSet<FName> FoldedTracks;
+		TArray<FGuid> Selection, Before;
+		FVector2f StartPoint = {}, EndPoint = {};
+		bool bSelecting = false, bAdditive = false, bScrub = false;
+		int32 Span = 0, Magnet = INDEX_NONE;
 		TMap<FName, int32> Markers;
 		int32 Duration = 0, FrameRate = 60, CursorMs = 0;
 		float Width = 480.f;
-		FGuid Selected;
 		int32 Drag = INDEX_NONE, HoverMs = INDEX_NONE;
 		int32 DropTime(const FGeometry&, const FPointerEvent&) const;
 		bool bTrim = false;
