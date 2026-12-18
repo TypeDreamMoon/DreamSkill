@@ -52,6 +52,192 @@ Skill StarfallCast
             BudgetWidth = 480
             BudgetHeight = 270
         }
+        Effects {
+            Overture {
+                Kind = Music
+                Start = 0ms
+                End = @Recover
+                Asset = StarTheme
+                Strength = 0.42
+                FadeIn = 180ms
+                FadeOut = 400ms
+            }
+            Rim {
+                Kind = Light
+                Start = 380ms
+                End = 2710ms
+                Layer = Realm
+                Role = Hero
+                Parameter = Rim
+                Radius = 580cm
+                Color = (0.18, 0.52, 1)
+                Strength = 320
+                FadeIn = 280ms
+                FadeOut = 160ms
+            }
+            Mantle {
+                Kind = Material
+                Start = 650ms
+                End = 2700ms
+                Layer = Realm
+                Role = Hero
+                Asset = StarMantle
+                Parameter = Outline
+                Strength = 3.8
+                FadeIn = 520ms
+                FadeOut = 150ms
+            }
+            Disperse {
+                Kind = Material
+                Start = 900ms
+                End = 1850ms
+                Layer = Realm
+                Role = Hero
+                Asset = StarMantle
+                Parameter = Dissolve
+                Strength = 0.33
+                FadeIn = 400ms
+                FadeOut = 360ms
+                Budget = false
+            }
+            Sparks {
+                Kind = Niagara
+                Start = 980ms
+                End = 2690ms
+                Layer = Realm
+                Role = Hero
+                Asset = StarBurst
+                Socket = Weapon
+                Offset = (0cm, 0cm, 42cm)
+                FadeIn = 80ms
+                FadeOut = 80ms
+            }
+            Arc {
+                Kind = Niagara
+                Start = 1000ms
+                End = 2700ms
+                Layer = Realm
+                Role = Hero
+                Asset = BladeTrail
+                Socket = hand_r
+                Strength = 0.75
+                Budget = false
+            }
+            Gather {
+                Kind = Sound
+                Start = 1040ms
+                End = 1900ms
+                Asset = ChargeSFX
+                Strength = 0.75
+                FadeIn = 30ms
+                FadeOut = 160ms
+            }
+            SpotKey {
+                Kind = Light
+                Start = 1060ms
+                End = 2180ms
+                Layer = Realm
+                Role = Hero
+                Socket = spine_03
+                Parameter = Spot
+                Radius = 420cm
+                Offset = (-45cm, 145cm, 120cm)
+                Color = (1, 0.52, 0.28)
+                Strength = 270
+                FadeIn = 140ms
+                FadeOut = 300ms
+                Budget = false
+            }
+            Focus {
+                Kind = Screen
+                Start = 1100ms
+                End = 1940ms
+                Layer = Realm
+                Parameter = KeepColor
+                Color = (0.08, 0.95, 0.65)
+                Radius = 0.46
+                Strength = 0.78
+                FadeIn = 180ms
+                FadeOut = 280ms
+            }
+            PulseWave {
+                Kind = Screen
+                Start = 2220ms
+                End = 2680ms
+                Layer = Realm
+                Parameter = Distort
+                Strength = 0.52
+                Rate = 2
+                Radius = 0.36
+                FadeIn = 170ms
+                FadeOut = 100ms
+                Budget = false
+            }
+            Rush {
+                Kind = Screen
+                Start = 2430ms
+                End = 2730ms
+                Layer = Realm
+                Parameter = Radial
+                Strength = 0.93
+                Radius = 0.18
+                FadeIn = 140ms
+                FadeOut = 90ms
+            }
+            Detonate {
+                Kind = Sound
+                Start = @Release
+                End = @Recover
+                Asset = ImpactSFX
+                Strength = 0.95
+                FadeOut = 130ms
+            }
+            Strike {
+                Kind = Screen
+                Start = @Impact
+                End = @Impact+110ms
+                Layer = Battlefield
+                Parameter = Impact
+                Color = (1, 0.91, 0.76)
+                Strength = 0.96
+                FadeOut = 80ms
+            }
+            Afterglow {
+                Kind = Screen
+                Start = @Impact
+                End = @Impact+430ms
+                Layer = Battlefield
+                Parameter = Radial
+                Radius = 0.26
+                Strength = 0.65
+                FadeOut = 400ms
+                Budget = false
+            }
+            GroundBurst {
+                Kind = Niagara
+                Start = @Impact
+                End = @Recover
+                Layer = Battlefield
+                Role = Hero
+                Asset = StarBurst
+                Offset = (0cm, 0cm, 60cm)
+                Strength = 1.4
+                FadeOut = 180ms
+            }
+            GroundLight {
+                Kind = Light
+                Start = @Impact
+                End = @Impact+440ms
+                Layer = Battlefield
+                Role = Hero
+                Parameter = Point
+                Offset = (0cm, 60cm, 120cm)
+                Color = (1, 0.46, 0.17)
+                Radius = 620cm
+                Strength = 950
+                FadeOut = 420ms
+            }
+        }
         // 仅在战场的命中时刻查询目标。跳过镜头也保留这次判定。
         Timeline {
             hit
