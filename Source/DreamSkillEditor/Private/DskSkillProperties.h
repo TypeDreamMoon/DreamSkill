@@ -1,0 +1,46 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "DreamSkillParser.h"
+
+namespace UE::DreamSkill::Editor
+{
+	class FWorkspace;
+
+	/** Indices address a single immutable snapshot. A missing node is an optional insertion. */
+	struct FSkillProperty
+	{
+		FString Key, Value, Hint;
+		int32 Node = INDEX_NONE;
+		bool bText = false;
+		bool bDeclaration = false;
+		bool bBuiltIn = false;
+	};
+
+	struct FSkillPropertyGroup
+	{
+		FString Title, MissingGroup, ReadOnly;
+		int32 Owner = INDEX_NONE;
+		TArray<int32> Fields;
+		bool bExpanded = false;
+	};
+
+	class FSkillProperties
+	{
+	public:
+		bool Open(const FWorkspace& Workspace, FName Selected, FString& Error);
+		bool Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error) const;
+		const FString& File() const { return Source.FilePath; }
+		const Lang::FSpan& Site(int32 Index) const { return Source.Nodes[Index].Span; }
+		const TArray<FSkillPropertyGroup>& Groups() const { return Sections; }
+		const FSkillProperty& Field(int32 Index) const { return Fields[Index]; }
+
+	private:
+		Lang::FDocument Source;
+		FString Folder, Fingerprint;
+		FName State;
+		TArray<FSkillPropertyGroup> Sections;
+		TArray<FSkillProperty> Fields;
+	};
+}
