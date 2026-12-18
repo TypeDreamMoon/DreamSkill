@@ -41,7 +41,7 @@ namespace UE::DreamSkill::Editor
 				]
 				+ SSplitter::Slot().Value(0.42f).MinSize(130)
 				[
-					Studio::Surface(Studio::Panel, SNew(SVerticalBox)
+					Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()[Transport()]
 					+ SVerticalBox::Slot().FillHeight(1)
 					[
@@ -56,7 +56,7 @@ namespace UE::DreamSkill::Editor
 			];
 		ChildSlot
 		[
-			Studio::Surface(Studio::Base, SNew(SVerticalBox)
+			Studio::Surface(FStyleColors::Background, SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[HeaderBar()]
 			+ SVerticalBox::Slot().FillHeight(1).Padding(0, 4)
 			[
@@ -67,16 +67,16 @@ namespace UE::DreamSkill::Editor
 			+ SVerticalBox::Slot().MaxHeight(78.f).AutoHeight()[SAssignNew(Problems, SScrollBox)]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				Studio::Surface(Studio::Bar, SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Studio::Icon("Icons.Info", Studio::Dim, 13)]
+				Studio::Surface(FStyleColors::Header, SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Studio::Icon("Icons.Info", FStyleColors::Foreground, 13)]
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(Studio::Dim).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(FStyleColors::Foreground).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 					.Text_Lambda([this] { return FText::FromString(Status); }).ToolTipText_Lambda([this] { return FText::FromString(Status); })
 				]
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
-					SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(Studio::Mint)
+					SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(FStyleColors::AccentBlue)
 					.Text_Lambda([this] { return FText::FromString(Document->Current() + (Document->Dirty(Document->Current()) ? TEXT("  *") : TEXT(""))); })
 					.ToolTipText_Lambda([this] { return FText::FromString(Document->Root()); })
 				], FMargin(12, 4))

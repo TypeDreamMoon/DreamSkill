@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskPreview.h"
+#include "DskSlate.h"
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetData.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -26,7 +27,7 @@ namespace UE::DreamSkill::Editor
 	{
 	public:
 		using FEditorViewportClient::FEditorViewportClient;
-		virtual FLinearColor GetBackgroundColor() const override { return FLinearColor(0.052f, 0.069f, 0.083f); }
+		virtual FLinearColor GetBackgroundColor() const override { return FStyleColors::Recessed.GetSpecifiedColor(); }
 	};
 
 	class SDskPreviewViewport final : public SEditorViewport

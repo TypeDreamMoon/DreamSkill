@@ -22,14 +22,14 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).Text(FText::FromString(Title)).Font(Studio::Font(10, true))
-					.ColorAndOpacity_Lambda([Active] { return FSlateColor(Active() ? Studio::Mint : Studio::Dim); })
+					.ColorAndOpacity_Lambda([Active] { return FSlateColor(Active() ? FStyleColors::AccentBlue : FStyleColors::Foreground); })
 				]
 			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SBox).HeightOverride(2)
 				[SNew(SImage).Image(FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox")))
-					.ColorAndOpacity_Lambda([Active] { return FSlateColor(Active() ? Studio::Mint : FLinearColor::Transparent); })]
+					.ColorAndOpacity_Lambda([Active] { return FSlateColor(Active() ? FStyleColors::Primary : FStyleColors::Transparent); })]
 			], MoveTemp(Choose));
 	}
 
@@ -57,12 +57,12 @@ namespace UE::DreamSkill::Editor
 
 	TSharedRef<SWidget> SDskWorkspace::HeaderBar()
 	{
-		return Studio::Surface(Studio::Panel, SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0, 8, 0).VAlign(VAlign_Center)[Studio::Icon("Icons.EditHierarchy", Studio::Mint, 21)]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(TEXT("DreamSkill"), Studio::Ink, 13, true)]
+		return Studio::Surface(FStyleColors::Panel, SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0, 8, 0).VAlign(VAlign_Center)[Studio::Icon("Icons.EditHierarchy", FStyleColors::AccentBlue, 21)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(TEXT("DreamSkill"), FStyleColors::ForegroundHeader, 13, true)]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(14, 0)
 			[
-				SNew(STextBlock).Font(Studio::Font(11, true)).ColorAndOpacity(Studio::Mint)
+				SNew(STextBlock).Font(Studio::Font(11, true)).ColorAndOpacity(FStyleColors::AccentBlue)
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Text_Lambda([this] { return Document->Valid() ? FText::FromString(Document->Set().SetId.ToString() + TEXT("     /     ") + Selected.ToString()) : FText::GetEmpty(); })
 			]
@@ -75,13 +75,13 @@ namespace UE::DreamSkill::Editor
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90CounterClockwise", {}, [this] { if (Document->Undo()) { Refresh(); } }, TEXT("撤销源码修改  Ctrl+Z"))]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90Clockwise", {}, [this] { if (Document->Undo(true)) { Refresh(); } }, TEXT("重做  Ctrl+Y"))]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0)
-			[Studio::Tool("Icons.Check", TEXT("校验"), [this] { CheckSet(); }, TEXT("校验整个技能集  Ctrl+Enter"), Studio::Mint)]
+			[Studio::Tool("Icons.Check", TEXT("校验"), [this] { CheckSet(); }, TEXT("校验整个技能集  Ctrl+Enter"), FStyleColors::AccentBlue)]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SBox).IsEnabled_Lambda([this] { return Document->Valid(); })
-				[Studio::Surface(Studio::Focus, Studio::Tool("Icons.Play", TEXT("应用到 PIE"),
+				[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Play", TEXT("应用到 PIE"),
 					[this] { if (Document->Valid()) { ApplyToPIE(Document->Set(), Status); } },
-					TEXT("将草稿应用到独立 PIE 的选定角色，回到空闲状态时换版。不会保存文件。"), Studio::Mint), 0, true)]
+					TEXT("将草稿应用到独立 PIE 的选定角色，回到空闲状态时换版。不会保存文件。"), FStyleColors::ForegroundHover), 0, true)]
 			], FMargin(12, 7));
 	}
 
@@ -90,21 +90,21 @@ namespace UE::DreamSkill::Editor
 		return SNew(SBox).VAlign(VAlign_Center).HAlign(HAlign_Center)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Studio::Icon("Icons.EditHierarchy", Studio::Mint, 38)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 6)[Studio::Label(TEXT("技能工作区"), Studio::Ink, 21, true)]
-			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("打开 .dsks 技能集，编排动作、调整窗口并回放输入。"), Studio::Dim, 11)]
+			+ SVerticalBox::Slot().AutoHeight()[Studio::Icon("Icons.EditHierarchy", FStyleColors::AccentBlue, 38)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 6)[Studio::Label(TEXT("技能工作区"), FStyleColors::ForegroundHeader, 21, true)]
+			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("打开 .dsks 技能集，编排动作、调整窗口并回放输入。"), FStyleColors::Foreground, 11)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 24, 0, 0)
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(Studio::Focus, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("Ctrl+O"), Studio::Mint), 4, true)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(Studio::Bar, Studio::Tool("Icons.Play", TEXT("打开两段连招示例"), [this] { OpenExample(); }), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("Ctrl+O"), FStyleColors::AccentBlue), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("打开两段连招示例"), [this] { OpenExample(); }), 4, true)]
 			]
 		];
 	}
 
 	TSharedRef<SWidget> SDskWorkspace::Center()
 	{
-		return Studio::Surface(Studio::Panel, SNew(SVerticalBox)
+		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
@@ -116,13 +116,13 @@ namespace UE::DreamSkill::Editor
 			[
 				SNew(SWidgetSwitcher).WidgetIndex_Lambda([this] { return int32(ViewMode); })
 				+ SWidgetSwitcher::Slot()[SAssignNew(Preview, SDskPreview)]
-				+ SWidgetSwitcher::Slot()[Studio::Surface(Studio::Base, SAssignNew(Routes, SScrollBox), FMargin(18, 10))]
+				+ SWidgetSwitcher::Slot()[Studio::Surface(FStyleColors::Background, SAssignNew(Routes, SScrollBox), FMargin(18, 10))]
 				+ SWidgetSwitcher::Slot()
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						Studio::Surface(Studio::Bar, SNew(STextBlock).Font(Studio::Font(10)).ColorAndOpacity(Studio::Blue)
+						Studio::Surface(FStyleColors::Header, SNew(STextBlock).Font(Studio::Font(10)).ColorAndOpacity(FStyleColors::AccentBlue)
 						.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%s%s      /      行 %d"),
 							*Document->Current(), Document->Dirty(Document->Current()) ? TEXT(" *") : TEXT(""), Caret)); }), FMargin(12, 5))
 					]
@@ -145,7 +145,7 @@ namespace UE::DreamSkill::Editor
 
 	TSharedRef<SWidget> SDskWorkspace::RightPane()
 	{
-		return Studio::Surface(Studio::Panel, SNew(SVerticalBox)
+		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)

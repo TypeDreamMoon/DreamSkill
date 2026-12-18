@@ -22,37 +22,37 @@ namespace UE::DreamSkill::Editor
 		const auto* Action = Document->FindAction(Selected);
 		if (!Action)
 		{
-			Details->AddSlot()[Studio::Label(TEXT("请选择动作或查看状态图"), Studio::Dim)];
+			Details->AddSlot()[Studio::Label(TEXT("请选择动作或查看状态图"), FStyleColors::Foreground)];
 			return;
 		}
 		const auto* Item = Action->Clips.FindByPredicate([this](const auto& Value) { return Value.StableId == Clip; });
 		const auto* Site = Document->Set().ClipSources.Find(Clip);
-		const auto Accent = Item ? Studio::Tint(Item->Track) : Studio::Mint;
+		const auto Accent = Item ? Studio::Tint(Item->Track) : FStyleColors::AccentBlue;
 		auto Field = [this](FString Key, TSharedRef<SWidget> Widget)
 		{
 			Details->AddSlot().Padding(0, 4)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-					[SNew(SBox).WidthOverride(77)[Studio::Label(Key, Studio::Dim, 9)]]
+					[SNew(SBox).WidthOverride(77)[Studio::Label(Key, FStyleColors::Foreground, 9)]]
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Widget]
 			];
 		};
 		Details->AddSlot().Padding(0, 2, 0, 6)
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Studio::Label(Selected.ToString(), Studio::Ink, 14, true)]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Studio::Label(Selected.ToString(), FStyleColors::ForegroundHeader, 14, true)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[Studio::Surface(Studio::Bar, Studio::Label(FString::Printf(TEXT("%d ms"), Action->DurationMs), Studio::Dim, 9), FMargin(7, 3), true)]
+			[Studio::Surface(FStyleColors::Header, Studio::Label(FString::Printf(TEXT("%d ms"), Action->DurationMs), FStyleColors::Foreground, 9), FMargin(7, 3), true)]
 		];
 		if (Item && Site)
 		{
 			Details->AddSlot().Padding(0, 0, 0, 4)
 			[
-				Studio::Surface(Studio::Bar, SNew(SVerticalBox)
+				Studio::Surface(FStyleColors::Header, SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()[Studio::Label(Item->Track.ToString() + TEXT("   /   ") + Item->Verb.ToString(), Accent, 10, true)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)
-					[SNew(STextBlock).Text(FText::FromString(Item->Arguments)).ColorAndOpacity(Studio::Ink).AutoWrapText(true)], 9, true)
+					[SNew(STextBlock).Text(FText::FromString(Item->Arguments)).ColorAndOpacity(FStyleColors::ForegroundHeader).AutoWrapText(true)], 9, true)
 			];
 			const bool bEditable = Site->DefinitionFile.IsEmpty();
 			TSharedPtr<SEditableTextBox> Start, End;
@@ -62,7 +62,7 @@ namespace UE::DreamSkill::Editor
 					+ SHorizontalBox::Slot().FillWidth(1)
 					[SAssignNew(Box, SEditableTextBox).Text(FText::AsNumber(Ms, &FNumberFormattingOptions::DefaultNoGrouping()))
 						.IsReadOnly(!bEditable).SelectAllTextWhenFocused(true).Padding(FMargin(7, 4))]
-					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(8, 0, 0, 0)[Studio::Label(Expression, Studio::Dim, 9)]);
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(8, 0, 0, 0)[Studio::Label(Expression, FStyleColors::Foreground, 9)]);
 			};
 			Time(TEXT("开始  ms"), Item->StartMs, Site->Start, Start);
 			if (Item->EndMs >= 0) { Time(TEXT("结束  ms"), Item->EndMs, Site->End, End); }
@@ -71,7 +71,7 @@ namespace UE::DreamSkill::Editor
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
-					Studio::Surface(Studio::Focus, Studio::Tool(bEditable ? "Icons.Check" : "Icons.Link",
+					Studio::Surface(FStyleColors::SelectParent, Studio::Tool(bEditable ? "Icons.Check" : "Icons.Link",
 						bEditable ? TEXT("更新时间") : TEXT("共享定义"), [this, Start, End, bEditable, Id = Clip]
 						{
 							if (!bEditable) { Pick(Id, true); return; }
@@ -83,16 +83,16 @@ namespace UE::DreamSkill::Editor
 							};
 							if (!Parse(Start, A) || (End && !Parse(End, B))) { Status = TEXT("时间须为非负整数毫秒"); return; }
 							EditTiming(Id, A, B);
-						}, {}, Studio::Mint), 0, true)
+						}, {}, FStyleColors::AccentBlue), 0, true)
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0)
 				[Studio::Tool("Icons.C++", TEXT("查看源码"), [this, File = Site->File, Line = Site->Site.Line] { Reveal(File, Line); })]
 			];
 			Details->AddSlot().Padding(0, 2)[Studio::Tool("Icons.ArrowLeft", TEXT("返回动作属性"), [this] { Select(Selected, PositionMs); })];
-			Field(TEXT("源位置"), Studio::Label(FString::Printf(TEXT("%s   ·   %d"), *Site->File, Site->Site.Line), Studio::Blue, 9));
+			Field(TEXT("源位置"), Studio::Label(FString::Printf(TEXT("%s   ·   %d"), *Site->File, Site->Site.Line), FStyleColors::AccentBlue, 9));
 			return;
 		}
-		Field(TEXT("当前时间"), SNew(STextBlock).ColorAndOpacity(Studio::Mint)
+		Field(TEXT("当前时间"), SNew(STextBlock).ColorAndOpacity(FStyleColors::AccentBlue)
 			.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%d ms"), PositionMs)); }));
 		Field(TEXT("时间标记"), Studio::Label(FString::FromInt(Action->Markers.Num())));
 		TMap<FName, int32> Pins = Action->Markers;
@@ -101,13 +101,13 @@ namespace UE::DreamSkill::Editor
 		{
 			Details->AddSlot().Padding(0, 1)
 			[
-				Studio::Surface(Studio::Bar, Studio::Click(SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Pair.Key.ToString(), Studio::Amber)]
-					+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::Printf(TEXT("%d ms"), Pair.Value), Studio::Dim, 9)],
+				Studio::Surface(FStyleColors::Header, Studio::Click(SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Pair.Key.ToString(), FStyleColors::AccentOrange)]
+					+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::Printf(TEXT("%d ms"), Pair.Value), FStyleColors::Foreground, 9)],
 					[this, Ms = Pair.Value] { bPlaying = false; Seek(Ms); }, TEXT("跳到标记"), FMargin(9, 5)), 0, true)
 			];
 		}
-		Details->AddSlot().Padding(0, 12, 0, 4)[Studio::Label(TEXT("动作片段"), Studio::Dim, 9, true)];
+		Details->AddSlot().Padding(0, 12, 0, 4)[Studio::Label(TEXT("动作片段"), FStyleColors::Foreground, 9, true)];
 		for (const auto& Event : Action->Clips)
 		{
 			Details->AddSlot()
@@ -115,8 +115,8 @@ namespace UE::DreamSkill::Editor
 				Studio::Click(SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
 					[Studio::Icon("Icons.FilledCircle", Studio::Tint(Event.Track), 7)]
-					+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Event.Arguments.IsEmpty() ? Event.Verb.ToString() : Event.Arguments, Studio::Ink, 9)]
-					+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::Printf(TEXT("%d ms"), Event.StartMs), Studio::Dim, 9)],
+					+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Event.Arguments.IsEmpty() ? Event.Verb.ToString() : Event.Arguments, FStyleColors::ForegroundHeader, 9)]
+					+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::Printf(TEXT("%d ms"), Event.StartMs), FStyleColors::Foreground, 9)],
 					[this, Id = Event.StableId] { Pick(Id); }, Event.Arguments, FMargin(5, 4))
 			];
 		}

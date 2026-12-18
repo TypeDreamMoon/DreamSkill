@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskWorkspace.h"
+#include "DskSlate.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -31,13 +32,12 @@ namespace UE::DreamSkill::Editor
 			auto Node = [this, Current](FName Id)
 			{
 				const FName Target = Id == TEXT("End") ? FName(TEXT("Idle")) : Id;
-				const FString Caption = Id.ToString().Replace(TEXT("."), TEXT(".\n"));
-				return SNew(SButton).ContentPadding(FMargin(3, 5)).ToolTipText(FText::FromName(Target))
+				const FString Caption = Id.ToString();
+				return SNew(SButton).ButtonStyle(&Studio::Flat()).ContentPadding(0).HAlign(HAlign_Fill).ToolTipText(FText::FromName(Target))
 					.Clipping(EWidgetClipping::ClipToBounds)
-					.ButtonColorAndOpacity(Target == Current ? FLinearColor(0.08f, 0.64f, 0.68f) : FLinearColor(0.41f, 0.48f, 0.58f))
 					.OnClicked_Lambda([this, Target] { if (OnState) { OnState(Target); } return FReply::Handled(); })
-					[ SNew(STextBlock).Text(FText::FromString(Caption)).Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-						.Justification(ETextJustify::Center) ];
+					[Studio::Surface(Target == Current ? FStyleColors::SelectInactive : FStyleColors::Header,
+						SNew(SBox).HAlign(HAlign_Center)[Studio::Label(Caption, Target == Current ? FStyleColors::ForegroundHover : FStyleColors::Foreground, 10, true)], FMargin(4, 10), true)];
 			};
 			for (int32 I = 0; I < Count; ++I)
 			{
@@ -64,18 +64,21 @@ namespace UE::DreamSkill::Editor
 						+ SHorizontalBox::Slot().AutoWidth()[SNew(SSpacer).Size(FVector2D(Gap, 1))]
 						+ SHorizontalBox::Slot().FillWidth(RuleShare).VAlign(VAlign_Center)
 						[
-							SNew(SButton).Clipping(EWidgetClipping::ClipToBounds).ToolTipText(FText::FromString(Tip))
-							.ButtonColorAndOpacity(I == Attempt ? FLinearColor(0.87f, 0.44f, 0.08f) : FLinearColor(0.19f, 0.23f, 0.29f))
+							SNew(SButton).ButtonStyle(&Studio::Flat()).ContentPadding(0).HAlign(HAlign_Fill).Clipping(EWidgetClipping::ClipToBounds).ToolTipText(FText::FromString(Tip))
 							.OnClicked_Lambda([this, File = Edge.SourceFile, Line = Edge.SourceLine]
 							{
 								if (OnSource) { OnSource(File, Line); }
 								return FReply::Handled();
 							})
 							[
-								SNew(SVerticalBox)
-								+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Title))]
-								+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Rule)).Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))]
-								+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Detail)).Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))]
+								Studio::Surface(I == Attempt ? FStyleColors::SelectParent : FStyleColors::Panel, SNew(SVerticalBox)
+								+ SVerticalBox::Slot().AutoHeight()
+								[
+									SNew(SHorizontalBox)
+									+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Title, I == Attempt ? FStyleColors::Warning : FStyleColors::AccentBlue, 10, true)]
+									+ SHorizontalBox::Slot().FillWidth(0.8f).HAlign(HAlign_Right)[Studio::Label(Detail, FStyleColors::Foreground, 8)]
+								]
+								+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[Studio::Label(Rule, FStyleColors::Foreground, 9)], FMargin(11, 7), true)
 							]
 						]
 						+ SHorizontalBox::Slot().AutoWidth()[SNew(SSpacer).Size(FVector2D(Gap, 1))]
@@ -95,7 +98,7 @@ namespace UE::DreamSkill::Editor
 			auto Line = [&](TArray<FVector2f> Path, bool bActive)
 			{
 				FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), MoveTemp(Path), ESlateDrawEffect::None,
-					bActive ? FLinearColor(1.f, 0.51f, 0.15f) : FLinearColor(0.28f, 0.4f, 0.5f), true, 1.75f);
+					(bActive ? FStyleColors::Warning : FStyleColors::Hover2).GetColor(Style), true, 1.75f);
 			};
 			if (Count > 1)
 			{
@@ -115,10 +118,11 @@ namespace UE::DreamSkill::Editor
 	void SDskWorkspace::DrawRoutes(FGuid Via)
 	{
 		Routes->ClearChildren();
+		Routes->AddSlot().Padding(0, 0, 0, 6)[Studio::Label(TEXT("点击动作切换状态，点击条件定位源码。高亮连线为本次尝试的分支。"), FStyleColors::Foreground, 9)];
 		auto Group = [this, Via](const TArray<FDreamSkillRoute>& Edges)
 		{
 			auto Graph = SNew(SDskBranches, Selected, Edges, Via);
-			Graph->OnState = [this](FName State) { Select(State, 0); };
+			Graph->OnState = [this](FName State) { Visit(State); };
 			Graph->OnSource = [this](FString File, int32 Line) { Reveal(File, Line); };
 			Routes->AddSlot().AutoSize()[Graph];
 		};

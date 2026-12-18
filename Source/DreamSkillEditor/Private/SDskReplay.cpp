@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskReplay.h"
+#include "DskSlate.h"
 #include "DskPublish.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -82,22 +83,25 @@ namespace UE::DreamSkill::Editor
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(INVTEXT("Run inputs")).OnClicked_Lambda([this] { Run(false); return FReply::Handled(); })]
-				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(INVTEXT("+ Frame")).OnClicked_Lambda([this] { Run(true); return FReply::Handled(); })]
-				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(INVTEXT("Prev")).OnClicked_Lambda([this] { Jump(Current - 1); return FReply::Handled(); })]
-				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(INVTEXT("Next")).OnClicked_Lambda([this] { Jump(Current + 1); return FReply::Handled(); })]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Play", TEXT("运行"), [this] { Run(false); }, TEXT("重放输入脚本"), FStyleColors::ForegroundHover), 0, true)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(5, 0)[Studio::Tool("Icons.Plus", TEXT("追加一帧"), [this] { Run(true); }, TEXT("在脚本末尾追加一帧后重跑"))]
+				+ SHorizontalBox::Slot().FillWidth(1)[SNew(SBox)]
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.ChevronLeft", {}, [this] { Jump(Current - 1); }, TEXT("上一条记录"))]
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.ChevronRight", {}, [this] { Jump(Current + 1); }, TEXT("下一条记录"))]
 			]
-			+ SVerticalBox::Slot().FillHeight(0.42f)
+			+ SVerticalBox::Slot().FillHeight(0.44f).Padding(0, 7, 0, 2)
 			[
-				SAssignNew(Script, SMultiLineEditableTextBox)
+				SAssignNew(Script, SMultiLineEditableTextBox).Padding(6).AutoWrapText(true)
 				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9))
 				.ToolTipText(INVTEXT("One round per line. Time in ms, input IDs and optional Stamina=20, Before.Stamina=0, Grant=Perfect, Distance=200, Tag=State.Dead or Reject=Cost."))
 				.OnTextChanged_Lambda([this](const FText&) { ClearTrace(); })
 			]
-			+ SVerticalBox::Slot().FillHeight(0.58f).Padding(0, 4)[SAssignNew(Events, SScrollBox)]
+			+ SVerticalBox::Slot().FillHeight(0.56f).Padding(0, 4)[SAssignNew(Events, SScrollBox)]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(STextBlock).AutoWrapText(true).Text_Lambda([this] { return FText::FromString(Details); })
+				Studio::Surface(FStyleColors::Recessed, SNew(STextBlock).AutoWrapText(true).Font(Studio::Font(9))
+					.Text_Lambda([this] { return FText::FromString(Details); }), FMargin(8, 6), true)
 			]
 		];
 	}
@@ -127,7 +131,7 @@ namespace UE::DreamSkill::Editor
 		if (Events) { Events->ClearChildren(); }
 		Frames.Reset();
 		Current = INDEX_NONE;
-		Details = TEXT("Input rounds in ms. Simulation covers routes and costs. Target enemy at 200 cm, HP 50/100.");
+		Details = TEXT("每行一轮，时间单位为毫秒。模拟目标位于 200 cm，生命值 50 / 100。");
 	}
 
 	void SDskReplay::Run(bool bStep)
@@ -147,11 +151,21 @@ namespace UE::DreamSkill::Editor
 			const auto& Row = Frames[I];
 			const FString Caption = FString::Printf(TEXT("%lld ms   %s   %s   %s"), Row.Now, *Row.State.ToString(),
 				Row.Edge.IsNone() ? TEXT("") : *Row.Edge.ToString(), Row.Reason.IsNone() ? TEXT("") : *Row.Reason.ToString());
-			Events->AddSlot()
+			const bool bRejected = !Row.Reason.IsNone();
+			const FString Reason = bRejected ? Row.Reason.ToString() : (Row.Edge.IsNone() ? FString() : Row.Edge.ToString());
+			Events->AddSlot().Padding(0, 1)
 			[
-				SNew(SButton).Text(FText::FromString(Caption))
-				.ButtonColorAndOpacity_Lambda([this, I] { return Current == I ? FLinearColor(0.1f, 0.5f, 0.75f) : FLinearColor::White; })
-				.OnClicked_Lambda([this, I] { Jump(I); return FReply::Handled(); })
+				SNew(SBorder).BorderImage(&Studio::Round).Padding(0)
+				.BorderBackgroundColor_Lambda([this, I] { return Current == I ? FStyleColors::SelectInactive : FStyleColors::Panel; })
+				[
+					Studio::Click(SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)
+					[Studio::Icon(bRejected ? "Icons.AlertCircle" : "Icons.FilledCircle", bRejected ? FStyleColors::Warning : FStyleColors::AccentBlue, 11)]
+					+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(63)[Studio::Label(FString::Printf(TEXT("%lld ms"), Row.Now), FStyleColors::Foreground, 9)]]
+					+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Row.State.ToString(), FStyleColors::ForegroundHeader, 9, true)]
+					+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).MaxDesiredWidth(86)[Studio::Label(Reason, bRejected ? FStyleColors::Warning : FStyleColors::Foreground, 9)]],
+					[this, I] { Jump(I); }, Caption, FMargin(7, 4))
+				]
 			];
 		}
 		Jump(Frames.Num() - 1);
@@ -163,13 +177,21 @@ namespace UE::DreamSkill::Editor
 		if (!Frames.IsValidIndex(Index)) { return; }
 		Current = Index;
 		const auto& Row = Frames[Index];
-		Details = FString::Printf(TEXT("%lld ms   Cast %d.%d   Local %d ms   Command %llu   Candidates %d   Consumed %d\n"),
-			Row.Now, Row.Execution, Row.Generation, Row.LocalMs, Row.CommandId, Row.Candidates, Row.Consumed);
+		Details = FString::Printf(TEXT("施放 %d.%d    ·    命令 %llu    ·    候选 %d    ·    已消费 %d\n"),
+			Row.Execution, Row.Generation, Row.CommandId, Row.Candidates, Row.Consumed);
+		if (!Row.Reason.IsNone())
+		{
+			Details += FString::Printf(TEXT("%s  /  %s    %s:%d\n"), *Row.Edge.ToString(), *Row.Reason.ToString(), *Row.SourceFile, Row.SourceLine);
+		}
+		if (Index >= 0 && Index < Events->GetChildren()->Num())
+		{
+			Events->ScrollDescendantIntoView(Events->GetChildren()->GetChildAt(Index), false, EDescendantScrollDestination::IntoView);
+		}
 		for (int32 I = 0; I < Row.Submitted.Num(); ++I)
 		{
 			Details += FString::Printf(TEXT("%s #%llu   "), *Row.Commands[I].ToString(), Row.Submitted[I]);
 		}
-		for (FName Window : Row.OpenWindows) { Details += Window.ToString() + TEXT(" open   "); }
+		for (FName Window : Row.OpenWindows) { Details += Window.ToString() + TEXT(" 开放    "); }
 		for (const auto& Pair : Row.Resources) { Details += FString::Printf(TEXT("%s %g   "), *Pair.Key.ToString(), Pair.Value); }
 		if (OnFrame) { OnFrame(Row); }
 	}

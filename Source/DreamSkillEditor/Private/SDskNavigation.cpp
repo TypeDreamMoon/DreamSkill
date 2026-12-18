@@ -37,17 +37,17 @@ namespace UE::DreamSkill::Editor
 
 	TSharedRef<SWidget> SDskWorkspace::Transport()
 	{
-		return Studio::Surface(Studio::Bar, SNew(SHorizontalBox)
+		return Studio::Surface(FStyleColors::Header, SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(2, 0, 14, 0)
 			[
 				SNew(SComboButton).OnGetMenuContent(this, &SDskWorkspace::Actions)
 				.ButtonStyle(&Studio::Flat()).ContentPadding(FMargin(6, 2))
-				.ButtonContent()[SNew(STextBlock).Font(Studio::Font(11, true)).ColorAndOpacity(Studio::Ink)
+				.ButtonContent()[SNew(STextBlock).Font(Studio::Font(11, true)).ColorAndOpacity(FStyleColors::ForegroundHeader)
 					.Text_Lambda([this] { return FText::FromName(Selected); })]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 18, 0)
 			[
-				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Mono", 10)).ColorAndOpacity(Studio::Mint)
+				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Mono", 10)).ColorAndOpacity(FStyleColors::AccentBlue)
 				.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%04d ms   %03lld f"), PositionMs,
 					FMath::RoundToInt64(double(PositionMs) * Document->Set().FrameRate / 1000.0))); })
 			]
@@ -55,8 +55,8 @@ namespace UE::DreamSkill::Editor
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Animation.Backward_Step", {}, [this] { StepFrame(-1); }, TEXT("上一帧"))]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				Studio::Surface(Studio::Focus, Studio::Click(SNew(SBox).WidthOverride(17).HeightOverride(17)
-				[SNew(SImage).ColorAndOpacity(Studio::Mint).Image_Lambda([this] { return FAppStyle::GetBrush(bPlaying ? "Animation.Pause" : "Animation.Forward"); })],
+				Studio::Surface(FStyleColors::SelectParent, Studio::Click(SNew(SBox).WidthOverride(17).HeightOverride(17)
+				[SNew(SImage).ColorAndOpacity(FStyleColors::AccentBlue).Image_Lambda([this] { return FAppStyle::GetBrush(bPlaying ? "Animation.Pause" : "Animation.Forward"); })],
 					[this] { TogglePlay(); }, TEXT("播放 / 暂停"), FMargin(11, 5)), 0, true)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Animation.Forward_Step", {}, [this] { StepFrame(1); }, TEXT("下一帧"))]
@@ -65,13 +65,13 @@ namespace UE::DreamSkill::Editor
 			[
 				Studio::Click(SNew(SBox).WidthOverride(17).HeightOverride(17)
 					[SNew(SImage).Image(FAppStyle::GetBrush("Animation.Loop.Enabled"))
-						.ColorAndOpacity_Lambda([this] { return FSlateColor(bLoop ? Studio::Mint : Studio::Dim); })],
+						.ColorAndOpacity_Lambda([this] { return FSlateColor(bLoop ? FStyleColors::AccentBlue : FStyleColors::Foreground); })],
 					[this] { bLoop = !bLoop; }, TEXT("循环播放"), FMargin(8, 4))
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				Studio::Click(SNew(SBox).WidthOverride(43).HAlign(HAlign_Center)
-					[SNew(STextBlock).Font(Studio::Font(10, true)).ColorAndOpacity(Studio::Ink)
+					[SNew(STextBlock).Font(Studio::Font(10, true)).ColorAndOpacity(FStyleColors::ForegroundHeader)
 						.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%g×"), Speed)); })],
 					[this] { Speed = Speed >= 2.f ? 0.25f : Speed * 2.f; }, TEXT("播放速度   0.25× / 0.5× / 1× / 2×"), FMargin(0, 4))
 			]
@@ -79,7 +79,7 @@ namespace UE::DreamSkill::Editor
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				Studio::Click(SNew(STextBlock).Text(INVTEXT("帧吸附")).Font(Studio::Font(9))
-					.ColorAndOpacity_Lambda([this] { return FSlateColor(Timeline && Timeline->bSnap ? Studio::Mint : Studio::Dim); }),
+					.ColorAndOpacity_Lambda([this] { return FSlateColor(Timeline && Timeline->bSnap ? FStyleColors::AccentBlue : FStyleColors::Foreground); }),
 					[this] { Timeline->bSnap = !Timeline->bSnap; }, TEXT("按帧吸附，按住 Shift 临时精确到毫秒"), FMargin(6, 5))
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Minus", {}, [this] { Timeline->Zoom(0.67f); }, TEXT("缩小"))]

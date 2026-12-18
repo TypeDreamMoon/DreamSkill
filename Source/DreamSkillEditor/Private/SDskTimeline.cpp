@@ -60,29 +60,29 @@ namespace UE::DreamSkill::Editor
 	}
 
 	int32 SDskTimeline::OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out,
-		int32 Layer, const FWidgetStyle&, bool) const
+		int32 Layer, const FWidgetStyle& Style, bool) const
 	{
 		const auto* White = FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox"));
 		const auto Size = Geo.GetLocalSize();
-		auto Box = [&](int32 Z, float Left, float Top, float W, float H, FLinearColor Color, bool Round = false)
+		auto Box = [&](int32 Z, float Left, float Top, float W, float H, FSlateColor Color, bool Round = false)
 		{
 			FSlateDrawElement::MakeBox(Out, Layer + Z, Geo.ToPaintGeometry(FVector2f(W, H),
-				FSlateLayoutTransform(FVector2f(Left, Top))), Round ? &Studio::Round : White, ESlateDrawEffect::None, Color);
+				FSlateLayoutTransform(FVector2f(Left, Top))), Round ? &Studio::Round : White, ESlateDrawEffect::None, Color.GetColor(Style));
 		};
-		auto Label = [&](float Left, float Top, const FString& Value, FLinearColor Color, bool Bold = false)
+		auto Label = [&](float Left, float Top, const FString& Value, FSlateColor Color, bool Bold = false)
 		{
 			FSlateDrawElement::MakeText(Out, Layer + 5, Geo.ToPaintGeometry(FVector2f(Size.X, RowHeight),
-				FSlateLayoutTransform(FVector2f(Left, Top))), Value, Studio::Font(9, Bold), ESlateDrawEffect::None, Color);
+				FSlateLayoutTransform(FVector2f(Left, Top))), Value, Studio::Font(9, Bold), ESlateDrawEffect::None, Color.GetColor(Style));
 		};
-		Box(0, 0, 0, Size.X, Size.Y, Studio::Base);
+		Box(0, 0, 0, Size.X, Size.Y, FStyleColors::Background);
 		if (Duration <= 0)
 		{
-			Label(16, 14, TEXT("选择一个有时长的动作以查看轨道"), Studio::Dim);
+			Label(16, 14, TEXT("选择一个有时长的动作以查看轨道"), FStyleColors::Foreground);
 			return Layer + 5;
 		}
-		Box(1, 0, 0, Size.X, Ruler - 1, Studio::Panel);
-		Label(14, 6, FString::Printf(TEXT("%d 条轨道"), Rows.Num()), Studio::Ink, true);
-		Label(14, 23, FString::Printf(TEXT("%d fps     /     %d ms"), FrameRate, Duration), Studio::Dim);
+		Box(1, 0, 0, Size.X, Ruler - 1, FStyleColors::Panel);
+		Label(14, 6, FString::Printf(TEXT("%d 条轨道"), Rows.Num()), FStyleColors::ForegroundHeader, true);
+		Label(14, 23, FString::Printf(TEXT("%d fps     /     %d ms"), FrameRate, Duration), FStyleColors::Foreground);
 		// Use integral, evenly spaced ticks at every zoom level.
 		const double Ideal = double(Duration) * 70 / PlotWidth(Geo);
 		int32 Step = 1;
@@ -92,13 +92,13 @@ namespace UE::DreamSkill::Editor
 		for (int64 T = 0; T <= Duration; T += Step)
 		{
 			const float At = X(Geo, int32(T));
-			Box(2, At, 17, 1, Size.Y - 17, Studio::Line);
+			Box(2, At, 17, 1, Size.Y - 17, FStyleColors::Secondary);
 			const float Spacing = PlotWidth(Geo) * double(Step) / Duration;
 			for (int32 K = 1; K < 5 && At + Spacing * K / 5 < X(Geo, Duration); ++K)
 			{
-				Box(2, At + Spacing * K / 5, 17, 1, 4, Studio::Line);
+				Box(2, At + Spacing * K / 5, 17, 1, 4, FStyleColors::Secondary);
 			}
-			Label(At - 4, 1, FString::FromInt(int32(T)), Studio::Dim);
+			Label(At - 4, 1, FString::FromInt(int32(T)), FStyleColors::Foreground);
 		}
 		TArray<FName> Pins;
 		Markers.GetKeys(Pins);
@@ -107,11 +107,11 @@ namespace UE::DreamSkill::Editor
 		for (FName Pin : Pins)
 		{
 			const float At = X(Geo, Markers[Pin]);
-			Box(2, At, 27, 1, Size.Y - 27, Studio::RGB(0x735736));
-			Box(3, At - 2, 29, 5, 5, Studio::Amber);
+			Box(2, At, 27, 1, Size.Y - 27, FMath::Lerp(FStyleColors::Panel.GetColor(Style), FStyleColors::AccentOrange.GetColor(Style), 0.2f));
+			Box(3, At - 2, 29, 5, 5, FStyleColors::AccentOrange);
 			if (At >= Reserved)
 			{
-				Label(At + 6, 23, Pin.ToString(), Studio::Amber);
+				Label(At + 6, 23, Pin.ToString(), FStyleColors::AccentOrange);
 				Reserved = At + Pin.ToString().Len() * 8 + 14;
 			}
 		}
@@ -127,15 +127,15 @@ namespace UE::DreamSkill::Editor
 			const bool bActive = Start <= CursorMs && (bRange ? CursorMs < End : Start == CursorMs);
 			const bool bSelected = Clip.StableId == Selected;
 			const auto Tint = Studio::Tint(Clip.Track);
-			Box(1, 0, Y, Size.X, RowHeight - 1, bSelected ? Studio::Focus : (I % 2 ? Studio::RGB(0x171b24) : Studio::RGB(0x1b202b)));
-			Box(2, 0, Y, Header - 1, RowHeight - 1, bSelected ? Studio::Focus : Studio::Bar);
+			Box(1, 0, Y, Size.X, RowHeight - 1, bSelected ? FStyleColors::SelectParent : (I % 2 ? FStyleColors::Recessed : FStyleColors::Panel));
+			Box(2, 0, Y, Header - 1, RowHeight - 1, bSelected ? FStyleColors::SelectInactive : FStyleColors::Header);
 			Box(3, 12, Y + 9, 4, 10, Tint, true);
-			Label(24, Y + 6, Clip.Track.ToString().Left(10), bSelected ? Tint : Studio::Ink, true);
-			Label(89, Y + 6, Clip.Verb.ToString().Left(10), Studio::Dim);
+			Label(24, Y + 6, Clip.Track.ToString().Left(10), bSelected ? Tint : FStyleColors::ForegroundHeader, true);
+			Label(89, Y + 6, Clip.Verb.ToString().Left(10), FStyleColors::Foreground);
 			if (bRange)
 			{
-				if (bSelected) { Box(3, Left - 1, Y + 2, W + 2, RowHeight - 4, Studio::Ink, true); }
-				Box(4, Left, Y + 3, W, RowHeight - 6, FMath::Lerp(Studio::Base, Tint, bActive ? 0.62f : 0.26f), true);
+				if (bSelected) { Box(3, Left - 1, Y + 2, W + 2, RowHeight - 4, FStyleColors::ForegroundHeader, true); }
+				Box(4, Left, Y + 3, W, RowHeight - 6, FMath::Lerp(FStyleColors::Background.GetColor(Style), Tint.GetColor(Style), bActive ? 0.30f : 0.15f), true);
 				Box(5, Left + W - 4, Y + 8, 2, RowHeight - 16, Tint);
 			}
 			else
@@ -143,21 +143,21 @@ namespace UE::DreamSkill::Editor
 				const float Mid = Y + RowHeight * 0.5f;
 				FSlateDrawElement::MakeLines(Out, Layer + 4, Geo.ToPaintGeometry(),
 					TArray<FVector2f>{{Left, Mid - 5}, {Left + 5, Mid}, {Left, Mid + 5}, {Left - 5, Mid}, {Left, Mid - 5}},
-					ESlateDrawEffect::None, bSelected ? Studio::Ink : Tint, true, 2.5f);
+					ESlateDrawEffect::None, (bSelected ? FStyleColors::ForegroundHover : Tint).GetColor(Style), true, 2.5f);
 			}
 			const FString Info = I == Drag && Offset ? FString::FromInt(bTrim ? End : Start) + TEXT(" ms") : Clip.Arguments.Left(48);
 			float TextX = bRange && W > Info.Len() * 7 + 18 ? Left + 8 : Left + W + 5;
 			if (TextX + Info.Len() * 7 > Size.X) { TextX = FMath::Max(Header + 4, Left - 8 - Info.Len() * 7); }
-			Label(TextX, Y + 6, Info, Studio::Ink);
+			Label(TextX, Y + 6, Info, FStyleColors::ForegroundHover);
 		}
 		const float Head = X(Geo, CursorMs);
-		Box(6, Head, 19, 1.5f, Size.Y - 19, Studio::Mint);
+		Box(6, Head, 19, 1.5f, Size.Y - 19, FStyleColors::AccentBlue);
 		const FString Readout = FString::FromInt(CursorMs);
 		const float TagWidth = Readout.Len() * 8 + 16;
 		const float At = FMath::Clamp(Head - TagWidth / 2, Header - 5, float(Size.X) - TagWidth);
-		Box(7, At, 0, TagWidth, 20, Studio::Mint, true);
+		Box(7, At, 0, TagWidth, 20, FStyleColors::AccentBlue, true);
 		FSlateDrawElement::MakeText(Out, Layer + 8, Geo.ToPaintGeometry(FVector2f(TagWidth, 20),
-			FSlateLayoutTransform(FVector2f(At + 8, 2))), Readout, Studio::Font(9, true), ESlateDrawEffect::None, Studio::Base);
+			FSlateLayoutTransform(FVector2f(At + 8, 2))), Readout, Studio::Font(9, true), ESlateDrawEffect::None, FStyleColors::ForegroundInverted.GetColor(Style));
 		return Layer + 8;
 	}
 

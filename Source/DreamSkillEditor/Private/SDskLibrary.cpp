@@ -9,7 +9,7 @@ namespace UE::DreamSkill::Editor
 {
 	TSharedRef<SWidget> SDskWorkspace::Browser()
 	{
-		return Studio::Surface(Studio::Panel, SNew(SVerticalBox)
+		return Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
@@ -24,7 +24,7 @@ namespace UE::DreamSkill::Editor
 			+ SVerticalBox::Slot().FillHeight(1).Padding(6, 0)[SAssignNew(Files, SScrollBox)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(12, 10)
 			[
-				SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(Studio::Dim)
+				SNew(STextBlock).Font(Studio::Font(9)).ColorAndOpacity(FStyleColors::Foreground)
 				.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%d 个技能    /    %d 个动作"),
 					Document->Set().Slots.Num(), ActionCount)); })
 			]);
@@ -57,15 +57,15 @@ namespace UE::DreamSkill::Editor
 			{
 				if (!Query.IsEmpty() && !File.Contains(Query)) { continue; }
 				const bool bCurrent = Document->Current() == File;
-				auto Color = File.EndsWith(TEXT(".dsk")) ? Studio::Blue : File.EndsWith(TEXT(".dtr")) ? Studio::Amber : Studio::Lilac;
+				auto Color = File.EndsWith(TEXT(".dsk")) ? FStyleColors::AccentBlue : File.EndsWith(TEXT(".dtr")) ? FStyleColors::AccentOrange : FStyleColors::AccentPurple;
 				Files->AddSlot().Padding(0, 1)
 				[
-					Studio::Surface(bCurrent ? Studio::Focus : Studio::Panel,
+					Studio::Surface(bCurrent ? FStyleColors::SelectParent : FStyleColors::Panel,
 						Studio::Click(SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)[Studio::Icon("Icons.C++", Color, 14)]
-						+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(File, bCurrent ? Studio::Mint : Studio::Ink)]
+						+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(File, bCurrent ? FStyleColors::AccentBlue : FStyleColors::ForegroundHeader)]
 						+ SHorizontalBox::Slot().AutoWidth()
-						[SNew(STextBlock).ColorAndOpacity(Studio::Amber).Text_Lambda([this, File] { return Document->Dirty(File) ? INVTEXT("*") : FText::GetEmpty(); })],
+						[SNew(STextBlock).ColorAndOpacity(FStyleColors::AccentOrange).Text_Lambda([this, File] { return Document->Dirty(File) ? INVTEXT("*") : FText::GetEmpty(); })],
 						[this, File] { Reveal(File); }, File, FMargin(7, 6)), 0, true)
 				];
 				++Matches;
@@ -95,14 +95,14 @@ namespace UE::DreamSkill::Editor
 				[
 					Studio::Click(SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
-						[Studio::Icon(bExpanded ? "Icons.ChevronDown" : "Icons.ChevronRight", bActive ? Studio::Mint : Studio::Dim, 12)]
+						[Studio::Icon(bExpanded ? "Icons.ChevronDown" : "Icons.ChevronRight", bActive ? FStyleColors::AccentBlue : FStyleColors::Foreground, 12)]
 						+ SHorizontalBox::Slot().FillWidth(1)
 						[
 							SNew(SVerticalBox)
-							+ SVerticalBox::Slot().AutoHeight()[Studio::Label(Title, bActive ? Studio::Mint : Studio::Ink, 10, true)]
-							+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Studio::Label(Key.ToString(), Studio::Dim, 9)]
+							+ SVerticalBox::Slot().AutoHeight()[Studio::Label(Title, bActive ? FStyleColors::AccentBlue : FStyleColors::ForegroundHeader, 10, true)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Studio::Label(Key.ToString(), FStyleColors::Foreground, 9)]
 						]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(FString::FromInt(Found.Num()), Studio::Dim, 9)],
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(FString::FromInt(Found.Num()), FStyleColors::Foreground, 9)],
 						[this, Key] { if (!Expanded.Remove(Key)) { Expanded.Add(Key); } BuildLibrary(); }, Def.SkillId.ToString(), FMargin(7, 5))
 				];
 				++Matches;
@@ -114,16 +114,16 @@ namespace UE::DreamSkill::Editor
 					const FString Length = FString::Printf(TEXT("%d ms"), Action->DurationMs);
 					Files->AddSlot().Padding(8, 1, 0, 1)
 					[
-						Studio::Surface(bHere ? Studio::Focus : Studio::Panel, Studio::Click(SNew(SHorizontalBox)
+						Studio::Surface(bHere ? FStyleColors::SelectInactive : FStyleColors::Panel, Studio::Click(SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
-							[Studio::Icon("Icons.Play", bHere ? Studio::Mint : Studio::Dim, 11)]
-							+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Action->Id.ToString(), bHere ? Studio::Mint : Studio::Ink)]
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(Length, Studio::Dim, 9)],
+							[Studio::Icon("Icons.Play", bHere ? FStyleColors::ForegroundHover : FStyleColors::Foreground, 11)]
+							+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Action->Id.ToString(), bHere ? FStyleColors::ForegroundHover : FStyleColors::ForegroundHeader)]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(Length, FStyleColors::Foreground, 9)],
 							[this, State] { Visit(State); }, State.ToString(), FMargin(12, 5, 6, 5)), 0, true)
 					];
 				}
 			}
 		}
-		if (!Matches) { Files->AddSlot().Padding(10, 12)[Studio::Label(TEXT("没有匹配的结果"), Studio::Dim)]; }
+		if (!Matches) { Files->AddSlot().Padding(10, 12)[Studio::Label(TEXT("没有匹配的结果"), FStyleColors::Foreground)]; }
 	}
 }
