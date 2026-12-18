@@ -1,0 +1,35 @@
+Skill CrossStrike
+{
+    Name = "交叉打击"
+    Entry = Cast
+    Ability = GA_DreamSkill
+
+    Hit Fist {
+        Shape = Sphere
+        Socket = hand_r
+        Radius = 22cm
+        Samples = 4
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = GE_Damage
+        Power = Caster.Attack
+    }
+
+    Action Cast {
+        Duration = 900ms
+        Markers { Impact = 420ms }
+        Timeline {
+            anim
+                0ms play MM_Attack_01 on Body master
+                50ms play MM_Attack_02 on LeftArm sync Normalized
+                80ms play MM_Attack_03 on RightArm sync Normalized
+            vfx
+                270ms spawn RadialBurst at Fist
+            hit
+                @Impact..@Impact+120ms detect Fist
+            cancel
+                550ms..850ms window Evade
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

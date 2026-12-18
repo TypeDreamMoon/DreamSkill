@@ -1,0 +1,6 @@
+StateTree(Name="Skills/ST_Layered", Schema=SkillComponent)
+{
+    SkillRoutes {
+        Strike from Idle -> Strike.Cast on Input.Strike
+    }
+}

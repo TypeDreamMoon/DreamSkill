@@ -3,6 +3,8 @@
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
 #include "DskSkillWizard.h"
+#include "NiagaraSystem.h"
+#include "Misc/PackageName.h"
 #include "DskSourceText.h"
 #include "DskLivePreview.h"
 #include "SDskPreview.h"
@@ -38,6 +40,28 @@ namespace UE::DreamSkill::Editor
 			Replay->LoadExample(FName(*(TEXT("IA_") + Slot)));
 		}
 		Status = TEXT("已创建并校验  ") + State.ToString() + TEXT("    ·    在输入回放中运行新技能");
+	}
+
+	bool SDskWorkspace::OpenLayered()
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		if (!Plugin || !ConfirmDiscard() || !Open(Plugin->GetBaseDir() / TEXT("Examples/Layered/Layered.dsks"))) { return false; }
+		const auto* Action = Document->FindAction(Selected);
+		if (!Action || !Document->Valid()) { return false; }
+		const bool bMesh = Preview->LoadMannequin();
+		const FString SystemPath(TEXT("/Niagara/DefaultAssets/Templates/Systems/RadialBurst"));
+		auto* Burst = FPackageName::DoesPackageExist(SystemPath)
+			? LoadObject<UNiagaraSystem>(nullptr, *(SystemPath + TEXT(".RadialBurst"))) : nullptr;
+		bool bBound = false;
+		FGuid Hit;
+		for (const auto& Item : Action->Clips)
+		{
+			if (Item.Track == TEXT("vfx") && Burst) { bBound = Preview->BindAsset(Item.StableId, Burst, Status); }
+			if (Item.Track == TEXT("hit")) { Hit = Item.StableId; }
+		}
+		if (Hit.IsValid()) { Pick(Hit); }
+		if (!bMesh || !bBound) { Status = TEXT("本机模板不全，可在角色预览与资源面板手动绑定动作和特效。"); }
+		return bMesh && bBound && Hit.IsValid();
 	}
 
 	void SDskWorkspace::OpenExample()
@@ -102,7 +126,8 @@ namespace UE::DreamSkill::Editor
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); }, {}, FStyleColors::ForegroundHover), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("Ctrl+O"), FStyleColors::AccentBlue), 4, true)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("打开两段连招示例"), [this] { OpenExample(); }), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("两段连招"), [this] { OpenExample(); }), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("分层打击示例"), [this] { OpenLayered(); }, TEXT("使用 Manny 模板、Niagara 和 DreamStage 轨道")), 4, true)]
 			]
 		];
 	}

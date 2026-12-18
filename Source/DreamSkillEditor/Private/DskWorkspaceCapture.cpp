@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SDskPreview.h"
+#include "AssetCompilingManager.h"
 #include "SDskReplay.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
@@ -21,14 +22,41 @@ namespace UE::DreamSkill::Editor
 		{
 			if (!Panel)
 			{
-				FString Path;
-				if (!FParse::Value(FCommandLine::Get(), TEXT("DreamSkillSample="), Path)) { return true; }
-				Panel = SNew(SDskWorkspace);
-				if (!Panel->Open(Path) || !Panel->Document->Valid()) { Test->AddError(TEXT("Cannot load set.")); return true; }
-				Panel->Replay->Run(false);
-				if (!Panel->Replay->Frames.Num()) { Test->AddError(TEXT("Cannot simulate set.")); return true; }
-				Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
-				if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
+				bLayered = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillLayered"));
+				if (bLayered)
+				{
+					Panel = SNew(SDskWorkspace);
+					if (!Panel->OpenLayered())
+					{
+						Test->AddError(TEXT("Layered example could not open: ") + Panel->Status);
+						for (const auto& Issue : Panel->Document->Diagnostics()) { Test->AddError(Issue.Diagnostic.Message); }
+						return true;
+					}
+					TArray<UObject*> Assets;
+					for (const auto& Pair : Panel->Preview->Resources) { Assets.Add(Pair.Value.Get()); }
+					FAssetCompilingManager::Get().FinishCompilationForObjects(Assets);
+					Test->TestTrue(TEXT("Three real sequences and a system"), Assets.Num() == 4);
+					Panel->Seek(40);
+					Test->TestTrue(TEXT("Base pose before arms"), Panel->Preview->LayerCount == 1 && Panel->Preview->ActiveEffects() == 0);
+					Panel->Seek(420);
+					Test->TestTrue(TEXT("Three active layers with a hand hit and Niagara"), Panel->Preview->LayerCount == 3
+						&& Panel->Preview->ActiveEffects() == 1 && Panel->Preview->PoseError.IsEmpty()
+						&& Panel->Preview->Shapes->Selection() && Panel->Preview->Shapes->Selection()->Hit.Socket == TEXT("hand_r"));
+					Panel->Seek(100);
+					Test->TestEqual(TEXT("No FX after reverse seek before spawn"), Panel->Preview->ActiveEffects(), 0);
+					Panel->Seek(420);
+				}
+				else
+				{
+					FString Path;
+					if (!FParse::Value(FCommandLine::Get(), TEXT("DreamSkillSample="), Path)) { return true; }
+					Panel = SNew(SDskWorkspace);
+					if (!Panel->Open(Path) || !Panel->Document->Valid()) { Test->AddError(TEXT("Cannot load set.")); return true; }
+					Panel->Replay->Run(false);
+					if (!Panel->Replay->Frames.Num()) { Test->AddError(TEXT("Cannot simulate set.")); return true; }
+					Panel->Replay->Jump(FMath::Max(0, Panel->Replay->Frames.Num() - 2));
+					if (!Panel->Preview->LoadMannequin()) { Test->AddError(TEXT("Preview binding unavailable.")); return true; }
+				}
 				Window = SNew(SWindow).Title(INVTEXT("DreamSkill Workspace")).ClientSize(FVector2D(1600, 960))
 					.SizingRule(ESizingRule::FixedSize).SupportsMaximize(false).SupportsMinimize(false)[Panel.ToSharedRef()];
 				FSlateApplication::Get().AddWindow(Window.ToSharedRef());
@@ -51,7 +79,14 @@ namespace UE::DreamSkill::Editor
 				Test->TestTrue(TEXT("Write isolated workspace sample"), FFileHelper::SaveArrayToFile(Bytes, *File));
 				Test->AddInfo(FString::Printf(TEXT("View %d  %s"), Pass, *File));
 			}
-			if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
+			if (bLayered && Pass == 0)
+			{
+				++Pass;
+				Panel->FocusPane(SDskWorkspace::EPane::Bindings);
+				Started = FPlatformTime::Seconds();
+				return false;
+			}
+			if (!bLayered && FParse::Param(FCommandLine::Get(), TEXT("DreamSkillViews")) && Pass < 3)
 			{
 				++Pass;
 				Started = FPlatformTime::Seconds();
@@ -79,6 +114,7 @@ namespace UE::DreamSkill::Editor
 		FAutomationTestBase* Test;
 		TSharedPtr<SDskWorkspace> Panel;
 		TSharedPtr<SWindow> Window;
+		bool bLayered = false;
 		int32 Pass = 0;
 		double Started = 0;
 	};

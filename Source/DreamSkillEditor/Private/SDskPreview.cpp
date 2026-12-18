@@ -379,7 +379,17 @@ namespace UE::DreamSkill::Editor
 			for (const auto& Layer : Plan.Layers)
 			{
 				const FName Key(*Layer.Source);
-				if (!Layer.bAdditive && !Bound(Key)) { SetResource(Key, Layer.Channel == TEXT("LeftArm") && Stand ? Stand : Sequence); }
+				if (Layer.bAdditive || Bound(Key)) { continue; }
+				UAnimSequence* Default = Layer.Channel == TEXT("LeftArm") && Stand ? Stand : Sequence;
+				if (Key == TEXT("MM_Attack_02") || Key == TEXT("MM_Attack_03"))
+				{
+					const FString Path = Root + TEXT("Mannequins/Anims/Unarmed/Attack/") + Key.ToString();
+					if (FPackageName::DoesPackageExist(Path))
+					{
+						Default = LoadObject<UAnimSequence>(nullptr, *(Path + TEXT(".") + Key.ToString()));
+					}
+				}
+				if (Default && Default->GetSkeleton() == Mesh->GetSkeleton()) { SetResource(Key, Default); }
 			}
 		}
 		Sample(TimeMs);

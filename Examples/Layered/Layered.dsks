@@ -1,0 +1,19 @@
+SkillSet Layered
+{
+    Backend = GAS
+    FrameRate = 60
+    InputBuffer = 150ms
+    Tree = "Layered.dtr"
+    Skills { Strike = CrossStrike }
+    Inputs { IA_Strike = Input.Strike }
+    Roles { Hero = Self
+        Fist = Socket(Self, hand_r)
+    }
+    Animation {
+        Channels {
+            Body = Slot(FullBody, Group = Main, Mask = All)
+            RightArm = Slot(ArmRight, Group = Right, Mask = RightChain)
+            LeftArm = Slot(ArmLeft, Group = Left, Mask = LeftChain)
+        }
+    }
+}
