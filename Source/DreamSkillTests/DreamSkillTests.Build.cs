@@ -19,6 +19,6 @@ public class DreamSkillTests : ModuleRules
 		if (bAnim) { PrivateDependencyModuleNames.Add("DreamAnim"); }
 		bool bTree = File.Exists(Path.Combine(PluginDirectory, "..", "DreamStateTree", "DreamStateTree.uplugin"));
 		PrivateDefinitions.Add("DSK_WITH_TREE=" + (bTree ? "1" : "0"));
-		if (Target.bBuildEditor) { PrivateDependencyModuleNames.Add("UnrealEd"); }
+		if (Target.bBuildEditor) { PrivateDependencyModuleNames.AddRange(new[] { "UnrealEd", "BlueprintGraph", "KismetCompiler", "Kismet" }); }
 	}
 }
