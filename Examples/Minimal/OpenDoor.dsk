@@ -1,0 +1,18 @@
+Skill OpenDoor
+{
+    Name = "双开关解锁"
+    Entry = Open
+    Cost { Charge = 1 }
+    Action Open {
+        Duration = 250ms
+        Roles {
+            Left = Component(SwitchLeft)
+            Right = Component(SwitchRight)
+            Hinge = Component(DoorHinge, Access = Write)
+        }
+        Execute {
+            Emit(Door.Unlocked)
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

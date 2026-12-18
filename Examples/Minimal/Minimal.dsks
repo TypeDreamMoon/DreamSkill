@@ -1,0 +1,8 @@
+SkillSet Minimal
+{
+    Backend = Minimal
+    Skills {
+        Ward = PassiveShield
+        Unlock = OpenDoor
+    }
+}

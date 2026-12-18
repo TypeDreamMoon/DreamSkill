@@ -1,0 +1,22 @@
+Skill PassiveShield
+{
+    Name = "受击护盾"
+    Type = Passive
+    Entry = Protect
+    Cooldown = 1s
+    Trigger {
+        On = Combat.Damaged
+        When = Event.Target == Self && Event.FinalDamage > 0 && !HasTag(Self, State.Dead)
+        Chance = 0.5
+        Dedup = Event.Id
+    }
+    Action Protect {
+        Instant = true
+        Roles {
+            Hero = Object(Self)
+        }
+        Execute {
+            ApplyEffect(Shield, Hero, 30)
+        }
+    }
+}
