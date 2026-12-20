@@ -103,6 +103,9 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 private:
+	friend struct FDreamSkillBackendRegistry;
+	friend class FDreamSkillTrackRun;
+	TSharedPtr<class FDreamSkillTrackRun> TrackRun;
 	friend class UDreamSkillRouter;
 	friend class UDreamSkillCombatDriver;
 	TArray<TPair<FName, int32>> Markers;
@@ -139,6 +142,7 @@ private:
 	{
 		FDreamSkillRequest Data;
 		TSharedPtr<FDreamSkillSession> CandidateSession;
+		TSharedPtr<FDreamSkillTrackRun> Tracks;
 		TSharedPtr<FDreamSkillPreparedAnimation> Animation;
 		TSharedPtr<FDreamSkillPreparedCombat> Combat;
 		TUniquePtr<FDreamSkillExecution> Candidate;
