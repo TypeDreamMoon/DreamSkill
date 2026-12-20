@@ -71,18 +71,26 @@ namespace UE::GlassCourt::Afterlight
 	{
 		if (T<=0 || T>=1) { return; }
 		const float Fade = 1-FMath::SmoothStep(.37f,1.f,T);
-		const float Sweep = FMath::SmoothStep(0.f,.75f,T);
-		const FVector A(-.36,.93,0), B(-.33,-.13,.935);
-		const float End = .45f+2.94f*Sweep;
-		const float Start = End-(.15f+2.6f*Fade)*Sweep;
-		const FVector Origin(110,0,124);
+		// Arc in the blade plane, open to the reverse angle at the release cut.
+		const float Sweep = FMath::SmoothStep(.14f,.68f,T);
+		const FVector A(.88,.48,0), B(.15,-.28,-.95);
+		const float End = -1.43f+2.44f*Sweep;
+		const float Start = End-(.34f+1.42f*Fade)*Sweep;
+		const FVector Origin(26,-6,83);
 		for (int32 I=0;I<3;++I)
 		{
-			const float R=196+I*24+95*T;
+			const float R=94+I*16+94*T;
 			Trail.Arc(Origin,A,B,R,Fade*(I?2:20),Start,End-.03f*I);
 			Core.Arc(Origin,A,B,R+2,Fade*(I?1:3),Start,End-.03f*I);
 		}
 		Core.Sparks({146,0,98},(T-.28f)*1.42f,89,255);
+		if (T>.35f)
+		{
+			const float Size = 200*Fade*FMath::SmoothStep(.35f,.51f,T);
+			const FVector Apex=Origin+A*(94+94*T);
+			Core.Stroke(Apex-A*Size,Apex+A*Size,FVector(0,0,.014*Size));
+			Core.Star(Apex,Size*.34f);
+		}
 	}
 
 	void Nova(FStrokes& Layer,FStrokes& Core,float T)
@@ -163,10 +171,10 @@ namespace UE::GlassCourt
 		{
 			const float Bind = (Ms-Hero.Marker("Contact"))/275.f;
 			const float Strike = (Ms-Hero.Marker("Impact"))/350.f;
-			Origin=Strike<0 ? FVector(68,9,146) : FVector(111,5,123);
+			Origin=Strike<0 ? FVector(68,9,146) : FVector(109,0,127);
 			Flash=FMath::Max(0.f,1-FMath::Abs(Strike<0 ? Bind : Strike)*4);
 			Trail.Sparks({68,9,146},Bind,48,93);
-			Core.Sparks({111,5,123},Strike,74,152);
+			Core.Sparks({109,0,127},Strike,74,152);
 			if (Flash>0) { Core.Star(Origin,36*Flash); }
 			if (Strike>0 && Strike<1)
 			{

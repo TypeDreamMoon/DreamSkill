@@ -63,7 +63,7 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 			const float Gap=FVector::Dist(CA,CB);
 			UE_LOG(LogTemp,Display,TEXT("DSKCOURT clash=%s gapCm=%.3f spacing=%.2f view=%d caught=%d"),
 				*Prefix, Gap, Hero->GetDistanceTo(Boss),int32(Hero->Show->IsViewing(PC)),int32(Boss->bCaught));
-			if (Gap>12 || !Boss->bCaught || !Hero->Show->IsViewing(PC) || !FMath::IsNearlyEqual(Hero->GetDistanceTo(Boss),122.f,2.f))
+			if (!FMath::IsFinite(Gap) || Gap>3 || !Boss->bCaught || !Hero->Show->IsViewing(PC) || !FMath::IsNearlyEqual(Hero->GetDistanceTo(Boss),122.f,2.f))
 			{ Fail(TEXT("blade contact")); return; }
 		}
 		if (Shot(895,TEXT("Verdict")))
@@ -76,7 +76,7 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 			UE_LOG(LogTemp,Display,TEXT("DSKCOURT impact=%s chestCm=%.2f chest=%s hand=%s axis=%s"),*Prefix,Dist,
 				*Basis.InverseTransformPosition(Chest).ToString(), *Basis.InverseTransformPosition(Hand).ToString(),
 				*Basis.InverseTransformVector(Hero->Weapon->GetUpVector()).ToString());
-			if (Dist>32.) { Fail(TEXT("strike missed body")); return; }
+			if (!FMath::IsFinite(Dist) || Dist>12.) { Fail(TEXT("strike missed body")); return; }
 		}
 		Shot(1090,TEXT("Recover"));
 	}
