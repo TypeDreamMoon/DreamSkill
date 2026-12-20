@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 class UWorld;
+class UDreamSkillSet;
 
 namespace UE::DreamSkill::Sandbox
 {
@@ -19,7 +20,7 @@ namespace UE::DreamSkill::Sandbox
 
 		bool Build(UWorld& World, const FConfig& Config, FString& Error);
 		bool BuildOcean(UWorld& World, FString& Error);
-		void Update(const FFrame& Frame);
+		void Update(const FFrame& Frame, UDreamSkillSet* Set);
 		void Stop();
 
 	private:

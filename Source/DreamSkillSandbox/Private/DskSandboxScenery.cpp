@@ -4,6 +4,8 @@
 
 #include "DreamSkillProjectile.h"
 #include "DreamSkillSandboxTypes.h"
+#include "DreamSkillDefinition.h"
+#include "DreamSkillSandboxPair.h"
 #include "DskSandboxScenerySet.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -25,11 +27,37 @@
 
 namespace UE::DreamSkill::Sandbox
 {
+	FPairBuilder& TrainingPairBuilder()
+	{
+		static FPairBuilder Builder;
+		return Builder;
+	}
+
 	struct FScenery::FImpl
 	{
 		FScenerySet Set;
 		TStrongObjectPtr<USkeletalMesh> Manny, Quinn;
 		TStrongObjectPtr<UAnimSequence> Idle, Jog, Swing, Shoot, Charged, Stagger, Death;
+
+		TStrongObjectPtr<UAnimSequence> MoonCast, MoonReaction;
+		bool bTriedBake = false;
+
+		void PreparePair(UDreamSkillSet* Skills, const FFrame& Frame)
+		{
+			if (bTriedBake || !FApp::CanEverRender() || Frame.Slot != TEXT("Execute") || Frame.Units.IsEmpty() ||
+				!TrainingPairBuilder().IsBound() || !Skills) { return; }
+			const auto* Skill = Skills->FindSkill(Frame.Slot);
+			const auto* Action = Skill ? Skill->FindAction(Frame.Units[0].Action) : nullptr;
+			if (!Action || !Action->Pair.bEnabled || Action->Pair.InitiatorPose != TEXT("MoonStrike")) { return; }
+			bTriedBake = true;
+			UAnimSequence* Cast = nullptr;
+			UAnimSequence* Reaction = nullptr;
+			if (TrainingPairBuilder().Execute(*Action, Manny.Get(), Quinn.Get(), Idle.Get(), Cast, Reaction))
+			{
+				MoonCast.Reset(Cast);
+				MoonReaction.Reset(Reaction);
+			}
+		}
 
 		struct FModel
 		{
@@ -155,9 +183,16 @@ namespace UE::DreamSkill::Sandbox
 			}
 			const double T = Unit.ActionMs;
 			const double SinceHit = Now - Model.HitMs;
-			if (Unit.HP <= 0)
+			const bool bLead = Unit.Action == TEXT("PairUp") && MoonCast;
+			const bool bReaction = Unit.Action == TEXT("MoonStagger") && MoonReaction && T <= 800.;
+			// This execution uses a palm contact. Hide the training blades while the hand is constrained.
+			if (auto* Prop = Model.Weapon.Get()) { Prop->SetVisibility(Unit.HP > 0 && !bLead && !bReaction); }
+			if (bLead || bReaction)
 			{
-				if (Model.Weapon.IsValid()) { Model.Weapon->SetVisibility(false); }
+				Model.Pose(bLead ? MoonCast.Get() : MoonReaction.Get(), T / 1800.);
+			}
+			else if (Unit.HP <= 0)
+			{
 				Model.Pose(Death.Get(), SinceHit / (1000.*Death->GetPlayLength()));
 			}
 			else if (Unit.Action == TEXT("MoonStagger") && T >= 450.)
@@ -226,9 +261,10 @@ namespace UE::DreamSkill::Sandbox
 		return true;
 	}
 
-	void FScenery::Update(const FFrame& Frame)
+	void FScenery::Update(const FFrame& Frame, UDreamSkillSet* Skills)
 	{
 		if (!Impl || !Impl->Manny) { return; }
+		Impl->PreparePair(Skills, Frame);
 		for (const auto& Unit : Frame.Units) { Impl->Sample(Unit, Frame.Ms); }
 		Impl->Projectiles(Frame);
 	}

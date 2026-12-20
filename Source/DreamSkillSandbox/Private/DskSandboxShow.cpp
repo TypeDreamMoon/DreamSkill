@@ -36,7 +36,7 @@ namespace UE::DreamSkill::Sandbox
 		const float Exit = FMath::SmoothStep(float(FMath::Max(Commit, Release - 260)), float(Release), float(Ms));
 		const float Push = FMath::SmoothStep(float(Contact), float(Commit), float(Ms));
 		const FVector Axis = (Partner.GetActorLocation() - Hero.GetActorLocation()).GetSafeNormal2D();
-		const FVector Side = FVector::CrossProduct(Axis, FVector::UpVector);
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Axis);
 		const FVector Aim = FMath::Lerp(Hero.GetActorLocation(), Partner.GetActorLocation(), .5) + FVector(0, 0, 16 + 22 * Push);
 		const FVector Eye = Aim + Side * (440 - 125 * Push) - Axis * (85 - 130 * Push) + FVector(0, 0, 42 - 60 * Push);
 		const float Weight = Enter * (1.f - Exit);

@@ -102,7 +102,7 @@ namespace UE::DreamSkill::Sandbox
 				(Worlds.Ocean() && !Ocean.BuildOcean(*Worlds.Ocean(), Reason)) ||
 				!Battle.Initialize(*World, Config, Draft.Get(), Reason) || !bOpen) { return Fail(Reason); }
 			State.Frame = Battle.Frame();
-			Arena.Update(State.Frame);
+			Arena.Update(State.Frame, Battle.ActiveSet());
 			if (!Camera.Create(*World, Worlds.Ocean(), Reason) ||
 				(Camera.Output() && !Show.Initialize(Worlds.Game(), *World, Worlds.Ocean(), Reason)))
 			{
@@ -147,7 +147,7 @@ namespace UE::DreamSkill::Sandbox
 				return;
 			}
 			if (!State.bReplay) { State.LengthMs = State.Frame.Ms; }
-			Arena.Update(State.Frame);
+			Arena.Update(State.Frame, Battle.ActiveSet());
 			if (State.SeekingMs != INDEX_NONE && State.Frame.Ms >= State.SeekingMs)
 			{
 				State.SeekingMs = INDEX_NONE;
