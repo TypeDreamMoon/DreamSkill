@@ -54,6 +54,6 @@ namespace UE::DreamSkill::Sandbox
 		FFrame Frame;
 		FString Status, Error;
 		bool bReady = false, bPaused = true, bReplay = false, bRealm = false;
-		int32 Commands = 0, Steps = 0, LengthMs = 0;
+		int32 Commands = 0, Steps = 0, LengthMs = 0, SeekingMs = INDEX_NONE;
 	};
 }
