@@ -10,6 +10,7 @@
 #include "SDskPreview.h"
 #include "SDskPair.h"
 #include "SDskTimeline.h"
+#include "SDskRegisteredTracks.h"
 #include "SDskReplay.h"
 #include "Interfaces/IPluginManager.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -34,6 +35,7 @@ namespace UE::DreamSkill::Editor
 	{
 		FString SetPath;
 		FName State;
+		if (Registered->Pending()) { Status = TEXT("请先应用或重载注册轨道属性。"); FocusPane(EPane::Registered); return; }
 		if (PendingProperties()) { Status = TEXT("请先应用或重载待处理的技能属性。"); InspectSkill(true); return; }
 		if (!ShowSkillWizard(*Document, Append, SetPath, State) || !Open(SetPath)) { return; }
 		Visit(State);

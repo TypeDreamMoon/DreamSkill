@@ -8,6 +8,7 @@
 #include "SDskPair.h"
 #include "SDskTimeline.h"
 #include "SDskEffects.h"
+#include "SDskRegisteredTracks.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -125,6 +126,7 @@ namespace UE::DreamSkill::Editor
 		Preview->Sample(PositionMs);
 		Paired->Sample(PositionMs);
 		Rig->Sample(PositionMs);
+		Registered->Seek(PositionMs);
 	}
 
 	void SDskWorkspace::TogglePlay()
@@ -195,6 +197,7 @@ namespace UE::DreamSkill::Editor
 		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers(), Document->Set().Channels);
 		Paired->Configure(Document->FindAction(State));
 		Effects->Populate(Document->FindAction(State));
+		Registered->Configure(State);
 		Rig->Configure(Document, State);
 		BuildLibrary();
 		BuildDetails();

@@ -22,6 +22,7 @@ namespace UE::DreamSkill::Editor
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
 	class SDskEffects;
+	class SDskRegisteredTracks;
 	class SDskGraph;
 	class SDskSkillProperties;
 	class SDskPreview;
@@ -42,9 +43,11 @@ namespace UE::DreamSkill::Editor
 		void Construct(const FArguments&);
 		bool ConfirmDiscard() const;
 		bool Open(const FString& Path);
+		friend class SDskRegisteredTracks;
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FWorkspaceCapture;
 		friend class FSandboxUICapture;
+		friend class FTracksUICapture;
 		TWeakPtr<SWidget> WelcomeMark;
 		friend class Tests::FStudioWorkflow;
 		friend class Tests::FDockingWorkflow;
@@ -62,7 +65,7 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Count };
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -146,6 +149,7 @@ namespace UE::DreamSkill::Editor
 		float Speed = 1.f;
 		TSharedPtr<SDskTimeline> Timeline;
 		TSharedPtr<SDskEffects> Effects;
+		TSharedPtr<SDskRegisteredTracks> Registered;
 		TSharedPtr<SDskPreview> Preview;
 		TSharedPtr<SDskReplay> Replay;
 		TSharedPtr<SDskRoles> Roles;

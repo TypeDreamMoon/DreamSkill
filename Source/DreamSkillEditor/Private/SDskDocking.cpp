@@ -8,6 +8,7 @@
 #include "SDskPair.h"
 #include "SDskSandbox.h"
 #include "SDskTimeline.h"
+#include "SDskRegisteredTracks.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -39,7 +40,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Pair", TEXT("双人交互"), "Duel" },
 			{ "DreamSkill.Rig", TEXT("镜头"), "Preview" },
 			{ "DreamSkill.Effects", TEXT("演出轨道"), "Timeline" },
-			{ "DreamSkill.Sandbox", TEXT("战斗沙盒"), "Duel" }
+			{ "DreamSkill.Sandbox", TEXT("战斗沙盒"), "Duel" },
+			{ "DreamSkill.RegisteredTracks", TEXT("注册轨道"), "Timeline" }
 		};
 	}
 
@@ -78,6 +80,7 @@ namespace UE::DreamSkill::Editor
 		};
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
 		PaneContent[int32(EPane::Effects)] = EffectsPane();
+		PaneContent[int32(EPane::Registered)] = SAssignNew(Registered, SDskRegisteredTracks, SharedThis(this));
 		PaneContent[int32(EPane::Rig)] = RigPane();
 		PaneContent[int32(EPane::Sandbox)] = SAssignNew(Battle, SDskSandbox, Document);
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
@@ -144,12 +147,14 @@ namespace UE::DreamSkill::Editor
 					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
 						->Split(Stack(0.60f, { EPane::Preview, EPane::Pair, EPane::Graph, EPane::Source, EPane::Roles }))
 						->Split(Stack(0.40f, { EPane::Details, EPane::Rig, EPane::Replay, EPane::Bindings, EPane::Duel })))
-					->Split(Stack(0.44f, { EPane::Timeline, EPane::Effects }))));
+					->Split(Stack(0.44f, { EPane::Timeline, EPane::Effects, EPane::Registered }))));
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
 		if (Layout != Default)
 		{
 			// Extend earlier layouts without replacing the user's dock arrangement.
 			FLayoutExtender Extender;
+			Extender.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId("DreamSkill.RegisteredTracks"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
 				FTabManager::FTab(FTabId("DreamSkill.Effects"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Preview"), ELayoutExtensionPosition::After,
@@ -176,6 +181,7 @@ namespace UE::DreamSkill::Editor
 		switch (Pane)
 		{
 		case EPane::Sandbox: bPlaying = false; break;
+		case EPane::Registered: Registered->Poll(); break;
 		case EPane::Graph: ViewMode = EView::Graph; break;
 		case EPane::Source: ViewMode = EView::Source; break;
 		case EPane::Preview: ViewMode = EView::Preview; break;

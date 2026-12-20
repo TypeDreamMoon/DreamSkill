@@ -72,6 +72,13 @@ namespace UE::DreamSkill::Editor
 		}
 		Add(TEXT("Niagara 特效…"), EInsertClip::Niagara);
 		Add(TEXT("声音…"), EInsertClip::Sound);
+		Menu.AddMenuEntry(INVTEXT("注册轨道…"), INVTEXT("选择 C++ 或蓝图注册的类型与版本，在此处创建轨道。"), Icons::Get("Timeline"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, Time]
+			{
+				bPlaying = false;
+				Seek(Time);
+				FocusPane(EPane::Registered);
+			})));
 		const auto Shots = Preview->Shots().ShotNames();
 		if (Shots.Num())
 		{
