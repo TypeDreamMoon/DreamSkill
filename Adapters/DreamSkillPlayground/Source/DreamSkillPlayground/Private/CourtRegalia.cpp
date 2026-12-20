@@ -235,6 +235,29 @@ namespace UE::GlassCourt::Regalia
 		return B;
 	}
 
+	// Both sleeves run from the elbow/knee towards the distal joint. Keep
+	// articulation clear at the ends so a bent wrist cannot clip a rigid plate.
+	FArmor Bracer(bool Greave)
+	{
+		FArmor B;
+		const FRing Upper{3.8,6.4,6.1}, Flare{6,7.6,7.2}, Mid{13,6.9,6.6};
+		B.Band(Ink,{3,4.1,4.1},Upper);
+		B.Band(Edge,Upper,Flare);
+		B.Band(Enamel,Flare,Mid);
+		B.Band(Ink,Mid,{22,4.9,4.9});
+		B.Band(Edge,{22,4.9,4.9},{23,5.,5.});
+		B.Band(Enamel,{23,5.,5.},{24,4.6,4.6});
+		B.Band(Ink,{24,4.6,4.6},{24.5,3.5,3.5});
+		B.Leaf(Enamel,Edge,{6,0,Greave?-1.:3.},{4.7,0,23},{0,5.8,0},{3.1,0,0},.33);
+		B.Leaf(Edge,Inlay,{9,0,6},{5.2,0,22},{0,3,0},{2.1,0,0});
+		B.Leaf(Light,Light,{9.4,0,7},{6.1,0,20},{0,.58,0},{2.,0,0});
+		for (double S : {-1.,1.})
+		{
+			B.Leaf(Enamel,Inlay,{1,7*S,6},{3,4.6*S,20},{2.4,0,.3},{0,S,0});
+		}
+		return B;
+	}
+
 	// The same reference frame works for a live skeletal mesh and a Realm
 	// poseable mesh, including when the proxy first appears mid-strike.
 	FTransform Rest(const FReferenceSkeleton& Ref, int32 Index)
@@ -281,12 +304,14 @@ namespace UE::GlassCourt
 		}
 		const FReferenceSkeleton& Ref = Body.GetSkinnedAsset()->GetRefSkeleton();
 		const FQuat Facing = FRotator(0,90,0).Quaternion();
-		auto Attach = [&](FName Bone, const FArmor& Armor, FVector Scale, FName Pivot = NAME_None)
+		auto Attach = [&](FName Bone, const FArmor& Armor, FVector Scale, FName Pivot = NAME_None, FName Distal = NAME_None)
 		{
 			const int32 Index = Ref.FindBoneIndex(Bone);
 			if (Index==INDEX_NONE) { return; }
 			const FTransform Bind = Rest(Ref,Index);
-			const FVector Centre = Pivot.IsNone() ? Bind.GetLocation() : Rest(Ref,Ref.FindBoneIndex(Pivot)).GetLocation();
+			const int32 PivotBone = Pivot.IsNone() ? Index : Ref.FindBoneIndex(Pivot);
+			if (PivotBone==INDEX_NONE) { return; }
+			const FVector Centre = Rest(Ref,PivotBone).GetLocation();
 			auto* Part = NewObject<UProceduralMeshComponent>(Body.GetOwner(), NAME_None, RF_Transient);
 			Part->ComponentTags.Add(ArmorTag);
 			if (Regent) { Part->ComponentTags.Add(RegentTag); }
@@ -296,7 +321,17 @@ namespace UE::GlassCourt
 			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Part->SetCastShadow(false);
 			Part->SetupAttachment(&Body,Bone);
-			Part->SetRelativeTransform(FTransform(Facing,Centre,Scale).GetRelativeTransform(Bind));
+			FQuat Frame = Facing;
+			if (!Distal.IsNone())
+			{
+				const int32 End = Ref.FindBoneIndex(Distal);
+				if (End==INDEX_NONE) { return; }
+				const FVector Delta = Rest(Ref,End).GetLocation()-Centre;
+				if (Delta.IsNearlyZero()) { return; }
+				Scale.Z = Delta.Size()/27.;
+				Frame = FRotationMatrix::MakeFromZX(Delta,Facing.GetAxisX()).ToQuat();
+			}
+			Part->SetRelativeTransform(FTransform(Frame,Centre,Scale).GetRelativeTransform(Bind));
 			for (int32 I=0; I<Count; ++I)
 			{
 				const auto& Section = Armor.Sections[I];
@@ -315,6 +350,12 @@ namespace UE::GlassCourt
 		const FVector Size(Sol ? .86 : Regent ? 1.1 : 1.);
 		Attach("clavicle_l",Pauldron(-1.,Regent,Sol),Size,"upperarm_l");
 		Attach("clavicle_r",Pauldron(1.,Regent,Sol),Size,"upperarm_r");
+		const auto Arm = Bracer(false);
+		const auto Leg = Bracer(true);
+		Attach("lowerarm_l",Arm,Size,NAME_None,"hand_l");
+		Attach("lowerarm_r",Arm,Size,NAME_None,"hand_r");
+		Attach("calf_l",Leg,Size*1.22,NAME_None,"foot_l");
+		Attach("calf_r",Leg,Size*1.22,NAME_None,"foot_r");
 	}
 
 	void UpdateDress(USkinnedMeshComponent& Body, float TimeMs, bool bFinisher)
