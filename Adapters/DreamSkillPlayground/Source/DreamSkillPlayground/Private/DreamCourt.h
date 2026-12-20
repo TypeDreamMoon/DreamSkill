@@ -53,6 +53,7 @@ public:
 	UPROPERTY() TObjectPtr<ADreamCourtMode> Court;
 	UPROPERTY() TObjectPtr<ADreamCourtFighter> Partner;
 	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequence>> Poses;
+	UPROPERTY() TMap<FString, TObjectPtr<UAnimSequence>> PoseCache;
 
 	UE::DreamSkill::FReactionState State;
 	UE::DreamSkill::FCombatBuffer Buffer;

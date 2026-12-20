@@ -52,19 +52,18 @@ bool ADreamCourtFighter::EquipCourt(ADreamCourtMode& Arena, bool Enemy, bool Pol
 
 	// Resolve the full set before changing the equipped graph. Nothing loads at contact time.
 	TMap<FName, TObjectPtr<UAnimSequence>> Next;
-	TMap<FString, UAnimSequence*> LocalPoses;
-	auto Load = [this, &Next, &LocalPoses](FName Key, const TCHAR* Path)
+	auto Load = [this, &Next](FName Key, const TCHAR* Path)
 	{
 		const FString Name(Path);
 		const FString Object = TEXT("/Game/Characters/Mannequins/Anims/") + Name + TEXT(".") + FPaths::GetCleanFilename(Name);
-		auto*& Pose = LocalPoses.FindOrAdd(Object);
+		auto& Pose = PoseCache.FindOrAdd(Object);
 		if (!Pose)
 		{
 			Pose = LoadObject<UAnimSequence>(nullptr, *Object);
 			// Skill time drives the pose. Only CMC may write displacement. Keep the source immutable.
 			if (Pose && Pose->HasRootMotion())
 			{
-				Pose = DuplicateObject<UAnimSequence>(Pose, this);
+				Pose = DuplicateObject<UAnimSequence>(Pose.Get(), this);
 				Pose->SetFlags(RF_Transient);
 				Pose->bEnableRootMotion = false;
 				Pose->bForceRootLock = true;
