@@ -12,6 +12,7 @@ The base plugin includes the editor, sandbox, runtime and Minimal backend. Proje
 | GAS | DreamSkill and [DreamSkillAbilities](Adapters/DreamSkillAbilities/README.md). Enable GameplayAbilities |
 | Registered track demo | Add [DreamSkillPulse](Examples/Tracks/README.md) to either configuration |
 | Training game probe | Add [DreamSkillTraining](Adapters/DreamSkillTraining/README.md) to the configuration without GAS |
+| Playable duel | Install [DreamSkillPlayground](Examples/Playground/README.md) with DreamAnim, DreamStage and DreamRealm |
 
 On PowerShell 7, run the installer from the repository root with your project path and chosen adapters. It copies missing files and refuses mismatched local changes. Enable the copied plugins using the Plugins window or project descriptor, then rebuild. The script never edits the project descriptor.
 
@@ -20,6 +21,10 @@ On PowerShell 7, run the installer from the repository root with your project pa
 ~~~
 
 For a manual install, copy the desired folders from Adapters to the project's Plugins directory beside DreamSkill. A nested adapter source directory alone does not enable it.
+
+## Play a complete duel
+
+[Glass Court](Examples/Playground/README.md) is an optional standalone game sample. Switch between blade and lance, break the Regent’s guard, counter an attack and trigger a separate stage for Zenith. The sample includes the DreamAnim graph and skill sources. It uses local UE template assets.
 
 ## First replay
 

@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)]
     [string]$Project,
     [Parameter(Mandatory)]
-    [ValidateSet('DreamSkillAbilities', 'DreamSkillPulse', 'DreamSkillTraining')]
+    [ValidateSet('DreamSkillAbilities', 'DreamSkillPulse', 'DreamSkillTraining', 'DreamSkillPlayground')]
     [string[]]$Adapter
 )
 $ErrorActionPreference = 'Stop'
