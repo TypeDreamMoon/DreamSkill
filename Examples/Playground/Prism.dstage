@@ -5,8 +5,8 @@ stage Prism
     Ascend local (295, 145, -27) rot (9.99, -152.87, -6) of Hero fov 51
     Aureole local (462, 10, -26) rot (6.23, -178.75, -2) of Hero fov 53
     Crown local (445, -90, -15) rot (7.23, 168.44, 1) of Hero fov 51
-    Visor local (132, -74, 85) rot (-7.90, 150.72, 4) of Hero fov 34
-    Gather local (152, 6, 65) rot (-1.88, -177.74, -3) of Hero fov 33
+    Visor local (149, -49, 86) rot (-6.55, 161.79, 4) of Hero fov 39
+    Gather local (158, 6, 65) rot (-0.72, -177.83, -3) of Hero fov 35
     Edge local (202, 155, 19) rot (7.66, -140.79, 7) of Hero fov 48
     Unseal local (387, 192, -16) rot (5.22, -152.51, 3) of Hero fov 56
     Fall local (-246, 358, 88) rot (-9.51, -49.39, -5) of Hero fov 57

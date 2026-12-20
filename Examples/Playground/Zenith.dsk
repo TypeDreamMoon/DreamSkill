@@ -43,10 +43,10 @@ Skill Zenith
             Enter = @EnterStage
             Return = @Return
             Fallback = World
-            Width = 1280
-            Height = 720
-            BudgetWidth = 640
-            BudgetHeight = 360
+            Width = 1600
+            Height = 900
+            BudgetWidth = 800
+            BudgetHeight = 450
         }
         Effects {
             Dawn {
@@ -71,7 +71,7 @@ Skill Zenith
                 Parameter = Rim
                 Radius = 580cm
                 Color = (1, 0.47, 0.09)
-                Strength = 300
+                Strength = 115
                 FadeIn = 160ms
                 FadeOut = 80ms
             }
