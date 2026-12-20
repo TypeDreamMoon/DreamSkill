@@ -10,6 +10,8 @@
 	"Plugins": [
 		{ "Name": "DreamSkill", "Enabled": true },
 		{ "Name": "DreamAnim", "Enabled": true },
+		{ "Name": "DreamRealm", "Enabled": true },
+		{ "Name": "DreamStage", "Enabled": true },
 		{ "Name": "MotionWarping", "Enabled": true }
 	],
 	"Modules": [
