@@ -2,6 +2,7 @@
 
 #include "DreamCourt.h"
 #include "DreamSkillCombatComponent.h"
+#include "DreamCourtSound.h"
 #include "DreamSkillComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
@@ -94,6 +95,7 @@ bool ADreamCourtFighter::Impact(const FDreamSkillImpact& Contact)
 	{
 		const bool Parry = Result.Result==EContactResult::Parried;
 		Victim.Energy = FMath::Min(100.f,Victim.Energy+25);
+		UDreamCourtSound::Strike(this,.63f,true);
 		if (Parry) { State.Stun=.68f; bStaggerPending=true; }
 		Court->Signal(Parry ? TEXT("PARRY   /   LMB to counter") : TEXT("PERFECT   /   LMB to counter"), .68f);
 		Court->Record(Parry ? "Parry" : "Perfect");
@@ -102,6 +104,7 @@ bool ADreamCourtFighter::Impact(const FDreamSkillImpact& Contact)
 	if (!Result.Confirmed()) { return false; }
 	bConfirmed = true;
 	Victim.HitFlash = .23f;
+	UDreamCourtSound::Strike(this,Big?.92f:.39f,false);
 	if (Victim.State.Health>0 && !Victim.bCaught && (Victim.State.Stun>0 || Result.Result==EContactResult::Break))
 	{
 		Victim.bStaggerPending = true;

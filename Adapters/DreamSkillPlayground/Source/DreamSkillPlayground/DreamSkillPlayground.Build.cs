@@ -9,6 +9,6 @@ public class DreamSkillPlayground : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillCore", "DreamSkillRuntime", "DreamSkillCombat",
-			"DreamSkillAnimation", "DreamAnim", "MotionWarping", "DreamSkillPresentation", "ProceduralMeshComponent" });
+			"DreamSkillAnimation", "DreamAnim", "MotionWarping", "DreamSkillPresentation", "ProceduralMeshComponent", "AudioExtensions" });
 	}
 }
