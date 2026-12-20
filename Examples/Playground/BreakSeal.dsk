@@ -1,0 +1,25 @@
+Skill BreakSeal
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 240cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Crush
+        Power = 64
+    }
+    Action Cast {
+        Duration = 810ms
+        Markers { Impact = 367ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Heavy on Body sync Normalized
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

@@ -1,0 +1,28 @@
+Skill SunPierce
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Cooldown = 2000ms
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 335cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Pierce
+        Power = 36
+    }
+    Action Cast {
+        Duration = 710ms
+        Markers { Impact = 305ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Rush on Body sync Normalized
+            motion
+                0ms..240ms rms Direction distance 430cm
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

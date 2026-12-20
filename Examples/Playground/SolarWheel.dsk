@@ -1,0 +1,25 @@
+Skill SolarWheel
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 365cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Sweep
+        Power = 53
+    }
+    Action Cast {
+        Duration = 970ms
+        Markers { Impact = 426ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Heavy on Body sync Normalized
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

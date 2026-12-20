@@ -1,0 +1,26 @@
+Skill HighTide
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Cooldown = 2600ms
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 252cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Launch
+        Power = 31
+    }
+    Action Cast {
+        Duration = 740ms
+        Markers { Impact = 260ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Rise on Body sync Normalized
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

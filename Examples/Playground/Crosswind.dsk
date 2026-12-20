@@ -1,0 +1,28 @@
+Skill Crosswind
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Cooldown = 1700ms
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 249cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 29
+    }
+    Action Cast {
+        Duration = 610ms
+        Markers { Impact = 290ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Rush on Body sync Normalized
+            motion
+                0ms..220ms rms Direction distance 315cm
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}
