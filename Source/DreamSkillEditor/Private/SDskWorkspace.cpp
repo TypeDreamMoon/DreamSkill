@@ -2,6 +2,7 @@
 
 #include "SDskWorkspace.h"
 #include "SDskRigPanel.h"
+#include "SDskSandbox.h"
 #include "DskSlate.h"
 #include "DskLaneEdit.h"
 #include "SDskGraph.h"
@@ -151,6 +152,7 @@ namespace UE::DreamSkill::Editor
 	bool SDskWorkspace::Open(const FString& Path)
 	{
 		if (!Document->Open(Path, Status)) { return false; }
+		Battle->ChangeDocument();
 		Properties.Reset();
 		PropertyScroll->ClearChildren();
 		bSkillSheet = false;
@@ -197,6 +199,7 @@ namespace UE::DreamSkill::Editor
 
 	FReply SDskWorkspace::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
 	{
+		if (Battle->HasKeyboardFocus() || Battle->HasFocusedDescendants()) { return FReply::Unhandled(); }
 		if (Timeline->HasKeyboardFocus() && Timeline->HasMouseCapture()) { return FReply::Unhandled(); }
 		if (!Event.IsControlDown())
 		{

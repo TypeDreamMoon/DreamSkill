@@ -156,6 +156,9 @@ namespace UE::DreamSkill::Editor
 				SNew(SComboButton).ButtonStyle(&Studio::Flat()).OnGetMenuContent(this, &SDskWorkspace::WindowMenu)
 					.IsEnabled_Lambda([this] { return bPanesReady; }).ButtonContent()[Studio::Label(TEXT("窗口"))]
 			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[SNew(SBox).IsEnabled_Lambda([this] { return bPanesReady; })
+				[Studio::Tool("Icons.Play", TEXT("沙盒"), [this] { FocusPane(EPane::Sandbox); }, TEXT("在独立世界中实战测试当前草稿"), FStyleColors::AccentBlue)]]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); })]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[SNew(SBox).IsEnabled_Lambda([this] { return Document->Valid(); })

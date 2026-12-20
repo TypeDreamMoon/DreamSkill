@@ -29,6 +29,7 @@ namespace UE::DreamSkill::Editor
 	class SDskRoles;
 	class SDskPair;
 	class SDskRigPanel;
+	class SDskSandbox;
 	namespace Tests { class FRigWorkflow; }
 	namespace Tests { class FPairWorkspace; class FStarfallPreview; class FEffectsWorkspace; }
 
@@ -43,6 +44,7 @@ namespace UE::DreamSkill::Editor
 		bool Open(const FString& Path);
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FWorkspaceCapture;
+		friend class FSandboxUICapture;
 		TWeakPtr<SWidget> WelcomeMark;
 		friend class Tests::FStudioWorkflow;
 		friend class Tests::FDockingWorkflow;
@@ -60,7 +62,7 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Count };
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -149,6 +151,7 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<SDskRoles> Roles;
 		TSharedPtr<SDskPair> Paired;
 		TSharedPtr<SDskRigPanel> Rig;
+		TSharedPtr<SDskSandbox> Battle;
 		TStrongObjectPtr<UObject> RigSequence;
 		FString RigReport;
 		FName Selected;

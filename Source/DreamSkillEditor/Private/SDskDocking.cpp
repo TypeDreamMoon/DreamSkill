@@ -6,6 +6,7 @@
 #include "SDskReplay.h"
 #include "SDskRoles.h"
 #include "SDskPair.h"
+#include "SDskSandbox.h"
 #include "SDskTimeline.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -37,7 +38,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Roles", TEXT("角色与时钟"), "Action" },
 			{ "DreamSkill.Pair", TEXT("双人交互"), "Duel" },
 			{ "DreamSkill.Rig", TEXT("镜头"), "Preview" },
-			{ "DreamSkill.Effects", TEXT("演出轨道"), "Timeline" }
+			{ "DreamSkill.Effects", TEXT("演出轨道"), "Timeline" },
+			{ "DreamSkill.Sandbox", TEXT("战斗沙盒"), "Duel" }
 		};
 	}
 
@@ -77,6 +79,7 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
 		PaneContent[int32(EPane::Effects)] = EffectsPane();
 		PaneContent[int32(EPane::Rig)] = RigPane();
+		PaneContent[int32(EPane::Sandbox)] = SAssignNew(Battle, SDskSandbox, Document);
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
 		Paired->OnJump = [this](int32 Time) { bPlaying = false; Seek(Time); };
 		Paired->OnMessage = [this](FString Text) { Status = MoveTemp(Text); };
@@ -99,6 +102,11 @@ namespace UE::DreamSkill::Editor
 						[PaneContent[I].ToSharedRef()];
 					Tab->SetOnTabActivated(SDockTab::FOnTabActivatedCallback::CreateSPLambda(SharedThis(this),
 						[this, I](TSharedRef<SDockTab>, ETabActivationCause) { Activated(EPane(I)); }));
+					if (EPane(I) == EPane::Sandbox)
+					{
+						Tab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSPLambda(Battle.ToSharedRef(),
+							[Panel = Battle.ToWeakPtr()](TSharedRef<SDockTab>) { Panel.Pin()->Stop(); }));
+					}
 					return Tab;
 				})).SetDisplayName(FText::FromString(Spec.Title)).SetIcon(Icons::Get(Spec.Icon));
 		}
@@ -108,6 +116,7 @@ namespace UE::DreamSkill::Editor
 	{
 		if (!bPanesReady) { return; }
 		bPlaying = false;
+		Battle->Stop();
 		if (bPersistPanes && !bRestoring) { PaneManager->SavePersistentLayout(); }
 		for (const auto& Spec : Docking::Panes)
 		{
@@ -166,6 +175,7 @@ namespace UE::DreamSkill::Editor
 	{
 		switch (Pane)
 		{
+		case EPane::Sandbox: bPlaying = false; break;
 		case EPane::Graph: ViewMode = EView::Graph; break;
 		case EPane::Source: ViewMode = EView::Source; break;
 		case EPane::Preview: ViewMode = EView::Preview; break;

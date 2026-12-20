@@ -18,6 +18,7 @@ public:
 	{
 		if (!FSlateApplication::IsInitialized() || IsRunningCommandlet()) { return; }
 		UE::DreamSkill::Editor::Icons::Register();
+		FTabManager::RegisterDefaultTabWindowSize(FTabId(TEXT("DreamSkill.Sandbox")), FVector2D(1440, 850));
 		UE::DreamSkill::Editor::MCP::Startup();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
 		{
@@ -35,7 +36,11 @@ public:
 	virtual void ShutdownModule() override
 	{
 		UE::DreamSkill::Editor::MCP::Shutdown();
-		if (FSlateApplication::IsInitialized()) { FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId); }
+		if (FSlateApplication::IsInitialized())
+		{
+			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId);
+			FTabManager::UnregisterDefaultTabWindowSize(FTabId(TEXT("DreamSkill.Sandbox")));
+		}
 		UE::DreamSkill::Editor::Icons::Unregister();
 	}
 };
