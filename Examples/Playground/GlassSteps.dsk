@@ -1,0 +1,128 @@
+Skill GlassSteps
+{
+    Entry = Cut1
+    Ability = GA_DreamSkill
+    Hit Edge1 {
+        Shape = Sphere
+        Origin = Self
+        Radius = 186cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 14
+    }
+    Hit Edge2 {
+        Shape = Sphere
+        Origin = Self
+        Radius = 186cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 16
+    }
+    Hit Edge3 {
+        Shape = Sphere
+        Origin = Self
+        Radius = 186cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 18
+    }
+    Hit Edge4 {
+        Shape = Sphere
+        Origin = Self
+        Radius = 186cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 20
+    }
+    Hit Edge5 {
+        Shape = Sphere
+        Origin = Self
+        Radius = 238cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Finisher
+        Power = 34
+    }
+
+    Action Cut1 {
+        Duration = 509ms
+        Markers { Impact = 164ms }
+        Timeline {
+            anim
+                0ms play AnimSet.Cut1 on Body sync Normalized
+            hit
+                @Impact detect Edge1
+            cancel
+                @Impact+35ms..@Impact+330ms window Evade
+            combo
+                @Impact+100ms..@Impact+320ms window Link
+        }
+        Transitions { Finish -> End on Completed }
+    }
+
+    Action Cut2 {
+        Duration = 521ms
+        Markers { Impact = 176ms }
+        Timeline {
+            anim
+                0ms play AnimSet.Cut2 on Body sync Normalized
+            hit
+                @Impact detect Edge2
+            cancel
+                @Impact+35ms..@Impact+330ms window Evade
+            combo
+                @Impact+100ms..@Impact+320ms window Link
+        }
+        Transitions { Finish -> End on Completed }
+    }
+
+    Action Cut3 {
+        Duration = 541ms
+        Markers { Impact = 196ms }
+        Timeline {
+            anim
+                0ms play AnimSet.Cut3 on Body sync Normalized
+            hit
+                @Impact detect Edge3
+            cancel
+                @Impact+35ms..@Impact+330ms window Evade
+            combo
+                @Impact+100ms..@Impact+320ms window Link
+        }
+        Transitions { Finish -> End on Completed }
+    }
+
+    Action Cut4 {
+        Duration = 535ms
+        Markers { Impact = 190ms }
+        Timeline {
+            anim
+                0ms play AnimSet.Cut4 on Body sync Normalized
+            hit
+                @Impact detect Edge4
+            cancel
+                @Impact+35ms..@Impact+330ms window Evade
+            combo
+                @Impact+100ms..@Impact+320ms window Link
+        }
+        Transitions { Finish -> End on Completed }
+    }
+
+    Action Cut5 {
+        Duration = 627ms
+        Markers { Impact = 282ms }
+        Timeline {
+            anim
+                0ms play AnimSet.Cut5 on Body sync Normalized
+            hit
+                @Impact detect Edge5
+            cancel
+                @Impact+35ms..@Impact+330ms window Evade
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

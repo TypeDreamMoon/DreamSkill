@@ -1,0 +1,17 @@
+Skill Slipstream
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Cooldown = 480ms
+    Action Cast {
+        Duration = 390ms
+        Markers { Grace = 160ms }
+        Timeline {
+            anim
+                0ms play AnimSet.Dodge on Body sync Normalized
+            motion
+                0ms..220ms rms Direction distance 300cm
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

@@ -1,0 +1,25 @@
+Skill Reversal
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 336cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Crush
+        Power = 56
+    }
+    Action Cast {
+        Duration = 600ms
+        Markers { Impact = 217ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Counter on Body sync Normalized
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

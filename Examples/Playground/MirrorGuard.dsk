@@ -1,0 +1,15 @@
+Skill MirrorGuard
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Cooldown = 640ms
+    Action Cast {
+        Duration = 500ms
+        Markers { Deflect = 205ms }
+        Timeline {
+            anim
+                0ms play AnimSet.Guard on Body sync Normalized
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

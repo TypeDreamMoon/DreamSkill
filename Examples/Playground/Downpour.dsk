@@ -1,0 +1,25 @@
+Skill Downpour
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 270cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Plunge
+        Power = 31
+    }
+    Action Cast {
+        Duration = 560ms
+        Markers { Impact = 222ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Air on Body sync Normalized
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}
