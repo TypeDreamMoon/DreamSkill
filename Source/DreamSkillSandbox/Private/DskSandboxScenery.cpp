@@ -84,6 +84,13 @@ namespace UE::DreamSkill::Sandbox
 
 		bool Load(FString& Error)
 		{
+#if WITH_EDITOR
+			if (!FModuleManager::Get().IsModuleLoaded(TEXT("AnimationData")))
+			{
+				Error = TEXT("沙盒人偶需要 Animation Data 及 Control Rig，请在插件管理器启用后重启。");
+				return false;
+			}
+#endif
 			const FString Root = TEXT("/Game/Characters/");
 			TRefCountPtr<UE::PackageName::IMountPoint> Mount;
 			if (!FPackageName::MountPointExists(Root) && !FPaths::DirectoryExists(FPaths::ProjectContentDir() / TEXT("Characters")))

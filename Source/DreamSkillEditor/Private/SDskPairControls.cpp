@@ -17,6 +17,12 @@ namespace UE::DreamSkill::Editor
 	bool SDskPair::LoadExample()
 	{
 		if (!Binding) { return false; }
+		if (!FModuleManager::Get().IsModuleLoaded(TEXT("AnimationData")))
+		{
+			Issue = TEXT("试用模板角色需要启用 Animation Data 及 Control Rig。");
+			if (OnMessage) { OnMessage(Issue); }
+			return false;
+		}
 		const FString Root = TEXT("/Game/Characters/");
 		const FString Path = FPaths::ConvertRelativePathToFull(FPaths::RootDir() / TEXT("Templates/TemplateResources/High/Characters/Content/"));
 		TRefCountPtr<UE::PackageName::IMountPoint> Mount;
