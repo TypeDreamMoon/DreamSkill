@@ -3,6 +3,7 @@
 #include "DreamSkillAudioFX.h"
 #include "DreamSkillEffects.h"
 #include "Components/AudioComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -17,6 +18,7 @@ void FDreamSkillAudioFX::FVoice::Release()
 		Component->DestroyComponent();
 	}
 	Audio.Reset();
+	PreviewOwner.Reset();
 }
 
 FDreamSkillAudioFX::~FDreamSkillAudioFX()
@@ -53,8 +55,25 @@ void FDreamSkillAudioFX::Apply(APlayerController* Viewer, const TArray<FDreamSki
 		return;
 	}
 
+	Sample(Viewer, World->GetAudioTimeSeconds(), Effects, TimeMs, Assets, Mix);
+}
+
+void FDreamSkillAudioFX::Preview(const TArray<FDreamSkillEffect>& Effects, int32 TimeMs,
+	const TMap<FName, TObjectPtr<UObject>>& Assets, const FDreamSkillMix& Mix)
+{
+	if (Mix.bMuted || Effects.IsEmpty() || !GEngine || !GEngine->UseSound() || !GEngine->GetMainAudioDeviceRaw())
+	{
+		Stop();
+		return;
+	}
+	Sample(nullptr, FPlatformTime::Seconds(), Effects, TimeMs, Assets, Mix);
+}
+
+void FDreamSkillAudioFX::Sample(APlayerController* Viewer, double Clock, const TArray<FDreamSkillEffect>& Effects,
+	int32 TimeMs, const TMap<FName, TObjectPtr<UObject>>& Assets, const FDreamSkillMix& Mix)
+{
 	// Compare clocks, not successive action samples. A slow host frame alone is not a seek.
-	const double Origin = World->GetAudioTimeSeconds() - TimeMs * .001;
+	const double Origin = Clock - TimeMs * .001;
 	constexpr double SeekToleranceSeconds = .12;
 	if (TimeMs < LastMs || (TimeMs != LastMs && FMath::Abs(Origin - OriginSeconds) > SeekToleranceSeconds)) { Stop(); }
 	if (Voices.IsEmpty()) { OriginSeconds = Origin; }
@@ -81,7 +100,8 @@ void FDreamSkillAudioFX::Apply(APlayerController* Viewer, const TArray<FDreamSki
 		const bool bMusic = Clip.Kind == EDreamSkillEffectKind::Music;
 		FVoice& Voice = Voices.FindOrAdd(Clip.Id);
 		UAudioComponent* Audio = Voice.Audio.Get();
-		if (Audio && (Audio->GetOwner() != Viewer || Audio->GetSound() != Sound || Audio->bIsMusic != bMusic ||
+		if (Audio && (Audio->GetOwner() != Viewer || Voice.PreviewOwner.IsValid() != (Viewer == nullptr) ||
+			Audio->GetSound() != Sound || Audio->bIsMusic != bMusic ||
 			Voice.StartMs != Clip.StartMs || Audio->PitchMultiplier != Clip.Rate))
 		{
 			Voice.Release();
@@ -89,10 +109,26 @@ void FDreamSkillAudioFX::Apply(APlayerController* Viewer, const TArray<FDreamSki
 		}
 		if (!Audio)
 		{
-			Audio = UGameplayStatics::CreateSound2D(Viewer, Sound, Volume, Clip.Rate, Offset, nullptr, false, false);
-			if (!Audio) { return false; }
-			Audio->bStopWhenOwnerDestroyed = true;
-			Audio->bIsUISound = false;
+			if (Viewer)
+			{
+				Audio = UGameplayStatics::CreateSound2D(Viewer, Sound, Volume, Clip.Rate, Offset, nullptr, false, false);
+				if (!Audio) { return false; }
+				Audio->bStopWhenOwnerDestroyed = true;
+				Audio->bIsUISound = false;
+			}
+			else
+			{
+				// The simulation deliberately disables world audio. A standalone component routes to
+				// the main device and never replaces another editor tool's preview component.
+				Audio = NewObject<UAudioComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+				Voice.PreviewOwner.Reset(Audio);
+				Audio->bIsPreviewSound = true;
+				Audio->bIsUISound = true;
+				Audio->bAllowSpatialization = false;
+				Audio->SetSound(Sound);
+				Audio->SetVolumeMultiplier(Volume);
+				Audio->SetPitchMultiplier(Clip.Rate);
+			}
 			Audio->bIsMusic = bMusic;
 			Voice.Audio = Audio;
 			Voice.StartMs = Clip.StartMs;
