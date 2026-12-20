@@ -9,6 +9,36 @@
 #include "GameFramework/PlayerStart.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "KismetProceduralMeshLibrary.h"
+#include "ProceduralMeshComponent.h"
+
+// EmissiveMeshMaterial does not have cooked instancing permutations.
+// Merge the decorative boxes into one ordinary mesh per tint.
+namespace UE::GlassCourt
+{
+	struct FShards
+	{
+		TArray<FVector> Points;
+		TArray<int32> Indices;
+
+		void Box(FVector Center, FVector Size, FRotator Rotation)
+		{
+			static const TPair<TArray<FVector>,TArray<int32>> Unit = []
+			{
+				TPair<TArray<FVector>,TArray<int32>> Data;
+				TArray<FVector> Normals;
+				TArray<FVector2D> UV;
+				TArray<FProcMeshTangent> Tangents;
+				UKismetProceduralMeshLibrary::GenerateBoxMesh(FVector(.5), Data.Key, Data.Value, Normals, UV, Tangents);
+				return Data;
+			}();
+			const int32 Start = Points.Num();
+			const FTransform Matrix(Rotation,Center,Size);
+			for (const FVector& Point : Unit.Key) { Points.Add(Matrix.TransformPosition(Point)); }
+			for (int32 Index : Unit.Value) { Indices.Add(Start+Index); }
+		}
+	};
+}
 
 ADreamCourtMode::ADreamCourtMode()
 {
@@ -44,23 +74,37 @@ bool ADreamCourtMode::BuildFloor(UWorld& World, bool Stage)
 	auto* Root = NewObject<USceneComponent>(Hall);
 	Hall->SetRootComponent(Root);
 	Root->RegisterComponent();
-	auto Surface = [this, Hall, Root](UStaticMesh* Mesh, FLinearColor Color, bool Lit = true)
+	TMap<UProceduralMeshComponent*, UE::GlassCourt::FShards> Batches;
+	auto Surface = [this, Hall, Root, &Batches](UStaticMesh* Mesh, FLinearColor Color, bool Lit = true) -> UMeshComponent*
 	{
-		auto* Batch = NewObject<UInstancedStaticMeshComponent>(Hall);
+		UMeshComponent* Batch;
+		if (!Lit && Mesh==Block)
+		{
+			auto* Merged = NewObject<UProceduralMeshComponent>(Hall);
+			Batches.Add(Merged);
+			Batch = Merged;
+		}
+		else
+		{
+			auto* ShapeMesh = Lit ? NewObject<UInstancedStaticMeshComponent>(Hall) : NewObject<UStaticMeshComponent>(Hall);
+			ShapeMesh->SetStaticMesh(Mesh);
+			Batch = ShapeMesh;
+		}
 		Batch->SetupAttachment(Root);
 		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Batch->SetCanEverAffectNavigation(false);
 		Batch->SetCastShadow(false);
-		Batch->SetStaticMesh(Mesh);
 		auto* Material = UMaterialInstanceDynamic::Create(Lit ? Matte.Get() : Glow.Get(), Hall);
 		Material->SetVectorParameterValue(TEXT("Color"), Color);
 		Batch->SetMaterial(0, Material);
 		Batch->RegisterComponent();
 		return Batch;
 	};
-	auto Shape = [](UInstancedStaticMeshComponent* Batch, FVector At, FVector Cm, FRotator Rotation = FRotator::ZeroRotator)
+	auto Shape = [&Batches](UMeshComponent* Batch, FVector At, FVector Cm, FRotator Rotation = FRotator::ZeroRotator)
 	{
-		Batch->AddInstance(FTransform(Rotation, At, Cm * .01));
+		if (auto* Merged = Cast<UProceduralMeshComponent>(Batch)) { Batches.FindChecked(Merged).Box(At,Cm,Rotation); }
+		else if (auto* Instances = Cast<UInstancedStaticMeshComponent>(Batch)) { Instances->AddInstance(FTransform(Rotation, At, Cm * .01)); }
+		else { Batch->SetRelativeTransform(FTransform(Rotation, At, Cm * .01)); }
 	};
 	auto Sun = [Root, Hall](FRotator Rotation, FLinearColor Color, float Strength)
 	{
@@ -78,7 +122,7 @@ bool ADreamCourtMode::BuildFloor(UWorld& World, bool Stage)
 	auto* Cyan = Surface(Block, FLinearColor(.035f,1.1f,2.7f), false);
 	auto* Gold = Surface(Block, FLinearColor(3.8f,1.45f,.29f), false);
 	auto* Pearl = Surface(Globe, FLinearColor(2.4f,1.45f,.61f), false);
-	auto* Onyx = Surface(Disc, FLinearColor(.088f,.126f,.19f));
+	auto* Onyx = Surface(Disc, FLinearColor(.032f,.056f,.096f), false);
 	FRandomStream Random(457);
 	const float Radius = Stage ? 920.f : 1510.f;
 	Shape(Onyx, FVector(0,0,-52), FVector(2*Radius,2*Radius,104));
@@ -115,6 +159,10 @@ bool ADreamCourtMode::BuildFloor(UWorld& World, bool Stage)
 	{
 		const FVector P = FRotator(0,Random.FRandRange(0,360),0).Vector()*Random.FRandRange(Stage?310.f:1490.f,2100.f);
 		Shape(I%5 ? Cyan : Gold, P+FVector(0,0,Random.FRandRange(18,950)), FVector(2,2,Random.FRandRange(3,Stage?56:13)), FRotator(22,0,18));
+	}
+	for (auto& Batch : Batches)
+	{
+		Batch.Key->CreateMeshSection(0,Batch.Value.Points,Batch.Value.Indices,{},{},{},{},false);
 	}
 	if (!Stage)
 	{

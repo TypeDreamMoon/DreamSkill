@@ -12,7 +12,8 @@
 		{ "Name": "DreamAnim", "Enabled": true },
 		{ "Name": "DreamRealm", "Enabled": true },
 		{ "Name": "DreamStage", "Enabled": true },
-		{ "Name": "MotionWarping", "Enabled": true }
+		{ "Name": "MotionWarping", "Enabled": true },
+		{ "Name": "ProceduralMeshComponent", "Enabled": true }
 	],
 	"Modules": [
 		{ "Name": "DreamSkillPlayground", "Type": "Runtime", "LoadingPhase": "Default" }
