@@ -26,20 +26,6 @@ namespace UE::DreamSkill::Tests::Starfall
 	using EPolicy = EDreamSkillViewPolicy;
 	const FName Slot(TEXT("Ultimate"));
 
-	UDreamSkillSet* LoadWireSet(FString& Error)
-	{
-		Compiler::FCompiledSet Compiled;
-		TArray<Compiler::FIssue> Issues;
-		UDreamSkillSet* Set = nullptr;
-		const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks");
-		if (!Compiler::CompileSet(Path, Compiled, Issues) || !Compiler::PublishSet(Compiled, TEXT("/Game/DskStarfallProbe"), false, Set, Issues))
-		{
-			Error = Issues.IsEmpty() ? TEXT("Starfall publication failed.") : Issues[0].File + TEXT(" ") + Issues[0].Diagnostic.Message;
-			return nullptr;
-		}
-		return Set;
-	}
-
 	static UDreamSkillSet* LoadExample(FAutomationTestBase& Test)
 	{
 		FString Error;

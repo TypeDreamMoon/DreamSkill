@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DskStarfallEffects.h"
 #include "AttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "DreamSkillExecution.h"
@@ -22,7 +23,6 @@ public:
 namespace UE::DreamSkill::Tests::Starfall
 {
 	struct FRun;
-	UDreamSkillSet* LoadWireSet(FString& Error);
 	TSharedPtr<FRun> BeginWireBattle(UWorld& World, UDreamSkillSet& Set, FDreamSkillActionHandle& Out, FString& Error);
 	bool AdvanceWireBattle(FRun& Run, int32 AtMs, FString& Report);
 }

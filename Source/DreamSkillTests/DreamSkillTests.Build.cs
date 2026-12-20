@@ -9,7 +9,7 @@ public class DreamSkillTests : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.Add("DreamSkillSandbox");
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillLang", "DreamSkillCompiler", "GameplayTags", "AssetRegistry", "DreamSkillRuntime", "DreamSkillGAS", "GameplayAbilities", "GameplayTasks", "StateTreeModule" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillLang", "DreamSkillCompiler", "GameplayTags", "AssetRegistry", "DreamSkillRuntime", "StateTreeModule" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillAnimation", "DreamSkillCombat", "NetCore", "PhysicsCore", "MotionWarping" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillPresentation", "Niagara", "AudioExtensions" });
 		bool bRealm = File.Exists(Path.Combine(PluginDirectory, "..", "DreamRealm", "DreamRealm.uplugin"));
