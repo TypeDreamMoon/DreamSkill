@@ -31,6 +31,8 @@ public:
 	void TryInput(FName Intent);
 	bool StartMove(FName Intent);
 	void CancelMove();
+	void SkipPerformance();
+	void EndScore();
 	void React(FName Pose);
 	bool Impact(const FDreamSkillImpact& Contact);
 	void SyncGuard();
@@ -55,6 +57,8 @@ public:
 	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequence>> Poses;
 	UPROPERTY() TMap<FString, TObjectPtr<UAnimSequence>> PoseCache;
 
+	TWeakObjectPtr<class UAudioComponent> Voice;
+	bool bScoring = false;
 	UE::DreamSkill::FReactionState State;
 	UE::DreamSkill::FCombatBuffer Buffer;
 	TMap<FName, double> ReadyAt;

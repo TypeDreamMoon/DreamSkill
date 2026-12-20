@@ -2,6 +2,8 @@
 
 #include "DreamCourt.h"
 #include "DreamSkillAnimator.h"
+#include "CourtScore.h"
+#include "Components/AudioComponent.h"
 #include "DreamSkillCombatComponent.h"
 #include "DreamSkillComponent.h"
 #include "DreamSkillPresentationComponent.h"
@@ -29,8 +31,25 @@ void ADreamCourtFighter::SyncGuard()
 	State.bGuarding = Move == TEXT("Guard") && !State.bParrying;
 }
 
+void ADreamCourtFighter::EndScore()
+{
+	if (bScoring && Action && Local < Action->DurationMs) { UE::GlassCourt::StopScore(Voice.Get(), *this); }
+	bScoring = false;
+	Voice.Reset();
+}
+
+void ADreamCourtFighter::SkipPerformance()
+{
+	if (bSkip || (Move!="Ultimate" && Move!="Execute")) { return; }
+	if (!Show->Skip(Skills->Current())) { return; }
+	bSkip = true;
+	EndScore();
+	Court->Record(Move=="Ultimate" ? "Skip" : "SkipPair");
+}
+
 void ADreamCourtFighter::CancelMove()
 {
+	EndScore();
 	if (Move == TEXT("Execute")) { ReleaseExecution(); }
 	if (Skills->IsActiveSkill()) { Skills->Stop(Skills->Current(),true); }
 	if (Skills->IsRecovering()) { Skills->Recover(); }
@@ -105,6 +124,11 @@ bool ADreamCourtFighter::StartMove(FName Intent)
 		LaunchCharacter(FVector(0,0,-850),false,true);
 	}
 	if (Move == TEXT("Execute")) { StartExecution(); }
+	if (!bEnemy && (Move=="Execute" || Move=="Ultimate"))
+	{
+		Voice = UE::GlassCourt::PlayScore(*this,Move=="Execute");
+		bScoring = true;
+	}
 	SyncGuard();
 	if (!bEnemy)
 	{

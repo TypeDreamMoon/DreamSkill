@@ -86,7 +86,7 @@ void ADreamCourtMode::Key(FKey Button, bool Down)
 	if (!Down) { return; }
 	if (Button==EKeys::X || Button==EKeys::Gamepad_FaceButton_Top)
 	{
-		if (Hero->Move=="Ultimate" && Hero->Show->Skip(Hero->Skills->Current())) { Hero->bSkip=true; Record("Skip"); }
+		Hero->SkipPerformance();
 		return;
 	}
 	if (Button==EKeys::Tab || Button==EKeys::Gamepad_DPad_Left)
