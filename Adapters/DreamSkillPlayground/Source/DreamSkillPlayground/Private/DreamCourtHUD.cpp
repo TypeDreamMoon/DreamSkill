@@ -36,6 +36,7 @@ void ADreamCourtHUD::DrawHUD()
 	const float X = 46*S, Y = H-127*S;
 	Text(TEXT("GLASS  /  COURT"),X,31*S,Aqua,1.25f);
 	Text(A->bAI ? TEXT("01    THE INNER RING") : TEXT("00    PRACTICE"), X,57*S,Muted,.93f);
+	DrawRect(Ink,W*.5f-274*S,21*S,548*S,67*S);
 	Text(Boss.Phase==1?TEXT("THE  REGENT     /     I"):TEXT("THE  REGENT     /     II"),W*.5f,29*S,Pale,1.48f,true);
 	Bar(W*.5f-265*S,64*S,530*S,8*S,Boss.State.Health/Boss.MaxHP,Red);
 	Bar(W*.5f-265*S,77*S,530*S,4*S,Boss.State.Poise/Boss.State.MaxPoise,Gold);
@@ -58,6 +59,25 @@ void ADreamCourtHUD::DrawHUD()
 			}
 		}
 	}
+	// Project from the live victim, so the impact burst also follows the execution camera.
+	auto Burst = [this,S](ADreamCourtFighter& Victim,FLinearColor Tint)
+	{
+		if (Victim.HitFlash<=0) { return; }
+		const FVector P = Project(Victim.GetActorLocation()+FVector(0,0,23));
+		if (P.Z<=0) { return; }
+		const float Time=1-Victim.HitFlash/.23f;
+		Tint.A=1-Time;
+		for (int32 I=0; I<18; ++I)
+		{
+			const float T = I*2.4f;
+			const float Radius = S*(12+Time*(60+I*4));
+			const float Length = S*(1-Time)*(I%3==0 ? 62 : 24);
+			const float XDir=FMath::Cos(T), YDir=FMath::Sin(T);
+			DrawLine(P.X+Radius*XDir,P.Y+Radius*YDir,P.X+(Radius+Length)*XDir,P.Y+(Radius+Length)*YDir,Tint,S*(I%4==0?3:1.5f));
+		}
+	};
+	Burst(Boss,Hero.bLance?Gold:Aqua);
+	Burst(Hero,Red);
 	if (A->Hits>1) { Text(FString::Printf(TEXT("%02d   CHAIN"),A->Hits),X,H*.45f,Gold,2); }
 	if (A->CaptionTime>0) { Text(A->Caption,W*.5f,H*.74f,Pale,1.32f,true); }
 	if (Boss.ReadyToFinish()) { Text(TEXT("[ C ]   EXECUTE"),W*.5f,H*.65f,Gold,1.5f,true); }

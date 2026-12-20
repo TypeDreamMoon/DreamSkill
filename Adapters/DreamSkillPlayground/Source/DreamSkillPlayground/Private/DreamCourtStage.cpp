@@ -121,7 +121,7 @@ bool ADreamCourtMode::BuildFloor(UWorld& World, bool Stage)
 	auto* Dark = Surface(Block, FLinearColor(.023f,.044f,.083f));
 	auto* Cyan = Surface(Block, FLinearColor(.035f,1.1f,2.7f), false);
 	auto* Gold = Surface(Block, FLinearColor(3.8f,1.45f,.29f), false);
-	auto* Pearl = Surface(Globe, FLinearColor(2.4f,1.45f,.61f), false);
+	auto* Pearl = Surface(Globe, FLinearColor(1.1f,.48f,.14f), false);
 	auto* Onyx = Surface(Disc, FLinearColor(.032f,.056f,.096f), false);
 	FRandomStream Random(457);
 	const float Radius = Stage ? 920.f : 1510.f;
@@ -137,6 +137,7 @@ bool ADreamCourtMode::BuildFloor(UWorld& World, bool Stage)
 		if (I%4 == 0)
 		{
 			Shape(Dark, Out*(Radius*.5) + FVector(0,0,.2), FVector(Radius,2,.3), Rot);
+			if (I==0 || I==4 || I==48) { continue; }
 			const float H = Random.FRandRange(450, 1190);
 			const FVector Base = Out*(Radius+145);
 			Shape(Dark, Base+FVector(0,0,H*.5), FVector(88,114,H), Rot);
@@ -154,7 +155,7 @@ bool ADreamCourtMode::BuildFloor(UWorld& World, bool Stage)
 			Shape(I==1 ? Gold : Cyan, Center+Arc.RotateVector(FVector(0,0,R)), FVector(3,.051*R,J%10?3:25), Arc);
 		}
 	}
-	Shape(Pearl, Stage ? FVector(-520,0,232) : FVector(2450,0,650), FVector(Stage?520:744));
+	Shape(Pearl, Stage ? FVector(-520,0,232) : FVector(2260,420,600), FVector(Stage?332:510));
 	for (int32 I=0; I < (Stage ? 500 : 200); ++I)
 	{
 		const FVector P = FRotator(0,Random.FRandRange(0,360),0).Vector()*Random.FRandRange(Stage?310.f:1490.f,2100.f);
