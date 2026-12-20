@@ -27,7 +27,9 @@ Use **窗口 → 演出轨道** on Ultimate.Cast to inspect particle, material, 
 
 Open **摄影机轨迹示例** to [edit camera keys, orbit, focus and aperture](Examples/CameraRig/README.md). The free viewport and final camera share one scene. Use the **镜头** tab to exchange a manual dolly shot with Sequencer or bake a tracked orbit.
 
-Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores all fourteen panels with the working copy intact. The layout is saved by Unreal for the local editor.
+Open **沙盒** or **窗口 → 战斗沙盒** to [test a working copy in a separate world](Examples/Sandbox/README.md). Click **开始实战**. Use WASD to move, 1–4 to try the included moves, and 5 to execute the selected draft slot. The battle panel is a development tool and does not require an active PIE session.
+
+Drag the native Unreal tabs to rearrange or float them. **窗口** reopens individual tabs and **恢复默认布局** restores the default layout with the working copy intact. The layout is saved by Unreal for the local editor.
 
 - **技能 / 文件** searches the current set by slot, action or display name and lists its source files. The central tabs switch between **角色预览** (pose), **状态图** (routes) and **源码** (source).
 - **属性** shows markers and clips. Select a clip to edit its start and end in milliseconds, then choose **更新时间**. Edits preserve authored units and anchors. Shared clips link to their library definition. Ctrl+Enter validates the set and Ctrl+S saves the current file.
