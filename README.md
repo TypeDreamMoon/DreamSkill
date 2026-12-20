@@ -11,6 +11,7 @@ The base plugin includes the editor, sandbox, runtime and Minimal backend. Proje
 | Without GAS | DreamSkill. GameplayAbilities may be explicitly disabled |
 | GAS | DreamSkill and [DreamSkillAbilities](Adapters/DreamSkillAbilities/README.md). Enable GameplayAbilities |
 | Registered track demo | Add [DreamSkillPulse](Examples/Tracks/README.md) to either configuration |
+| Training game probe | Add [DreamSkillTraining](Adapters/DreamSkillTraining/README.md) to the configuration without GAS |
 
 On PowerShell 7, run the installer from the repository root with your project path and chosen adapters. It copies missing files and refuses mismatched local changes. Enable the copied plugins using the Plugins window or project descriptor, then rebuild. The script never edits the project descriptor.
 
@@ -23,7 +24,7 @@ For a manual install, copy the desired folders from Adapters to the project's Pl
 ## First replay
 
 1. Place this plugin in a C++ project under `Plugins/DreamSkill`, enable DreamSkill and rebuild the editor target.
-2. Open **Tools → DreamSkill Workspace** and select **两段连招** to load [Training.dsks](Examples/Training/Training.dsks) and run the example. For personal edits, copy the Training folder and open the copy with **打开** (Ctrl+O).
+2. Open **Tools → DreamSkill Workspace** and select **示例 → 两段连招示例** to load [Training.dsks](Examples/Training/Training.dsks) and run the example. For personal edits, copy the Training folder and open the copy with **文件 → 打开技能集** (Ctrl+O).
 3. Open **回放** and select **运行** to repeat the following rounds. Each timestamp is in milliseconds.
 
 ~~~text
@@ -37,13 +38,19 @@ The second press waits for the Link window. At 200 ms, Step.Lean changes to Step
 
 ## Workspace
 
-Open **分层打击示例** on the welcome screen or in **窗口** to preview [Layered.dsks](Examples/Layered/Layered.dsks). At 420 ms you can inspect the body and both arm poses, a Niagara burst on the right hand and the selected hit sphere. This example needs DreamStage, the UE mannequin template and the Niagara RadialBurst template.
+**文件 → 从模板创建** opens the [six built-in templates and project template guide](Resources/Templates/README.md). Pick a template, review the source and dependencies, optionally bind preview assets, then create a set in a new folder. **文件 → 迁移副本** copies a validated draft and saved preview references. Move the underlying assets separately.
 
-Open **星海终焉示例** to compare [World, Override and the short version](Examples/Starfall/README.md). Select a marker to inspect the camera and local exposure at the same action time. Switching preview policies leaves the gameplay definition intact. The Space track previews the handoff and requested resolution. To render [an independent scene per local player](Examples/Starfall/README.md#opt-in-to-starocean), install DreamRealm alongside DreamSkill, rebuild and bind the scene in your game. The example falls back to a battlefield camera when the scene is unavailable.
+The editor owns a native title bar menu. **窗口 → 工作区布局** switches between authoring, presentation and script debugging. Each layout remembers its own dock positions. **编辑 → 快捷键与偏好** sets local project shortcuts. Playback and frame shortcuts require timeline focus.
+
+**编辑 → 批量编辑** previews changes before applying them. Select several clips, shift their timing, copy supported clips to other actions in the same set or rename an action and review the updated references. One undo reverses the group. Use **文件 → 全部保存** (Ctrl+Shift+S by default) to save related source files together. **工具 → 诊断中心** groups problems and locates declarations. Review any proposed source correction before applying it.
+
+Open **示例 → 分层打击示例** to preview [Layered.dsks](Examples/Layered/Layered.dsks). At 420 ms you can inspect the body and both arm poses, a Niagara burst on the right hand and the selected hit sphere. This example needs DreamStage, the UE mannequin template and the Niagara RadialBurst template.
+
+Open **示例 → 星海终焉示例** to compare [World, Override and the short version](Examples/Starfall/README.md). Select a marker to inspect the camera and local exposure at the same action time. Switching preview policies leaves the gameplay definition intact. The Space track previews the handoff and requested resolution. To render [an independent scene per local player](Examples/Starfall/README.md#opt-in-to-starocean), install DreamRealm alongside DreamSkill, rebuild and bind the scene in your game. The example falls back to a battlefield camera when the scene is unavailable.
 
 Use **窗口 → 演出轨道** on Ultimate.Cast to inspect particle, material, light, screen, sound and music envelopes. Click an event, then **编辑事件** to adjust its timing, gain, layer and budget. **应用技能属性** validates the entire edit. The monitor simulates visibility and mute. See [Starfall effect bindings](Examples/Starfall/README.md#effect-tracks) for running the scene.
 
-Open **摄影机轨迹示例** to [edit camera keys, orbit, focus and aperture](Examples/CameraRig/README.md). The free viewport and final camera share one scene. Use the **镜头** tab to exchange a manual dolly shot with Sequencer or bake a tracked orbit.
+Open **示例 → 摄影机轨迹示例** to [edit camera keys, orbit, focus and aperture](Examples/CameraRig/README.md). The free viewport and final camera share one scene. Use the **镜头** tab to exchange a manual dolly shot with Sequencer or bake a tracked orbit.
 
 Open **沙盒** or **窗口 → 战斗沙盒** to [test a working copy in a separate world](Examples/Sandbox/README.md). Click **开始实战**. Use WASD to move, 1–4 to try the included moves, and 5 to execute the selected draft slot. The battle panel is a development tool and does not require an active PIE session.
 
@@ -54,7 +61,7 @@ Drag the native Unreal tabs to rearrange or float them. **窗口** reopens indiv
 - Click the timeline to give it focus. Space toggles playback and the arrow keys step one frame. Use the transport bar to change speed, loop, toggle snapping or fit the action.
 - **试用 UE 模板人偶** binds the installed UE mannequin and a sample sequence to the current action for preview. Template content must be available. A project Characters directory takes precedence over engine templates. The grid spacing is 50 cm and the reference circle has a radius of 75 cm.
 
-Open **双人交互示例** for [paired execution, pursuit and rescue](Examples/Paired/README.md). Inspect two skeletons on a shared timeline, adjust the receiver in the viewport and bake both poses to new linked sequences.
+Open **示例 → 双人交互示例** for [paired execution, pursuit and rescue](Examples/Paired/README.md). Inspect two skeletons on a shared timeline, adjust the receiver in the viewport and bake both poses to new linked sequences.
 
 ### Create and edit
 
@@ -95,7 +102,7 @@ Select **属性 → 技能属性** to edit the skill, costs, requirements, param
 
 ### Sparring preview
 
-Open **多人对战示例** on the welcome screen or in **窗口**. For another skill, choose **对战** from the pose viewport. Set up one to three opponents. Select a partner to adjust distance, lateral offset, capsule, skeletal mesh and idle or hit reaction. **重新站位** aligns the group with the first attack. The selected partner also supplies the preview camera's target role.
+Open **示例 → 多人对战示例**. For another skill, choose **对战** from the pose viewport. Set up one to three opponents. Select a partner to adjust distance, lateral offset, capsule, skeletal mesh and idle or hit reaction. **重新站位** aligns the group with the first attack. The selected partner also supplies the preview camera's target role.
 
 The panel samples scripted melee contact against stationary upright capsules and caches the results for scrubbing. It supports spheres, oriented boxes, capsules and socket sweeps. Enable the mirrored action to have the selected partner start the same action after a configurable delay. Attack timing remains independent of hit reactions. The preview uses a 75 ms impact interval and 300 ms reaction window. It does not simulate world occlusion, team filtering, invulnerability, damage, network play or projectile flight.
 
@@ -139,7 +146,7 @@ For multiplayer, use UDreamSkillNetComponent on a replicated player-owned actor.
 
 ### Typed roles and direct requests
 
-Open **窗口 → 机关与护盾示例** for [Minimal.dsks](Examples/Minimal/Minimal.dsks). **角色与时钟** links each declaration to its source. During PIE the panel shows active authoritative components equipped from the same source, including participants, write owners and domain times. An offline view shows declarations only.
+Open **示例 → 机关与护盾示例** for [Minimal.dsks](Examples/Minimal/Minimal.dsks). **角色与时钟** links each declaration to its source. During PIE the panel shows active authoritative components equipped from the same source, including participants, write owners and domain times. An offline view shows declarations only.
 
 Declare roles at set or action scope. A local definition takes precedence. Existing bare symbols and two-argument Socket bindings retain their original behavior.
 
@@ -162,4 +169,4 @@ Cast and Release freeze their first results. The Release and Impact markers reso
 - [VS Code extension](Tools/vscode-dreamskill/README.md) for navigation, syntax, snippets and manual commandlet checks.
 - [DreamMCP manifest](Resources/DreamMCP.json) for read-only status, validation and routing simulation. Start an interactive editor with `-DreamSkillMCP` to opt in. Keep accessible sources under `DreamSource/Skill/`. The service binds to loopback. Do not share the local session record.
 
-Run editor automation with the filter `DreamSkill.` in an isolated project with UE template mannequin content. To verify the revision handoff, use `-DreamSkillPIE` and filter `DreamSkillPIE.ApplyRevision` in an idle test editor. To capture the workspace with a rendering RHI, use `-DreamSkillCapture -DreamSkillSample=<absolute set path>` and filter `DreamSkillCapture.Workspace`. Add `-DreamSkillViews` to also capture the graph, clip inspector and source view. For the built-in example, run the same filter with `-DreamSkillCapture -DreamSkillLayered` to check layer and effect counts and capture both the inspector and the binding panel. Add `-DreamSkillViews` for camera and grouped-edit captures, or use `-DreamSkillWelcome` by itself with `-DreamSkillCapture` to check the welcome mark geometry. With the same capture filter, use -DreamSkillCombo for the conditional branch example, or -DreamSkillDuel -DreamSkillTracks for the sparring and channel drag checks.
+Use `DreamSkillCapture.TitleBar` with `-DreamSkillCapture` in a fresh rendering editor to check both the welcome screen and the loaded workspace. Run editor automation with the filter `DreamSkill.` in an isolated project with UE template mannequin content. To verify the revision handoff, use `-DreamSkillPIE` and filter `DreamSkillPIE.ApplyRevision` in an idle test editor. To capture the workspace with a rendering RHI, use `-DreamSkillCapture -DreamSkillSample=<absolute set path>` and filter `DreamSkillCapture.Workspace`. Add `-DreamSkillViews` to also capture the graph, clip inspector and source view. For the built-in example, run the same filter with `-DreamSkillCapture -DreamSkillLayered` to check layer and effect counts and capture both the inspector and the binding panel. Add `-DreamSkillViews` for camera and grouped-edit captures, or use `-DreamSkillWelcome` by itself with `-DreamSkillCapture` to check the welcome mark geometry. With the same capture filter, use -DreamSkillCombo for the conditional branch example, or -DreamSkillDuel -DreamSkillTracks for the sparring and channel drag checks.

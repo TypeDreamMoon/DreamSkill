@@ -1,6 +1,6 @@
 # Camera rigs
 
-Open **窗口 → 摄影机轨迹示例** or [CameraRig.dsks](CameraRig.dsks). Use **角色预览** and **镜头** together. The sample uses the Minimal backend. It requires no external stage file or world plugin. Install the UE mannequin templates or bind a project mesh and animation for the viewport.
+Open **示例 → 摄影机轨迹示例** or [CameraRig.dsks](CameraRig.dsks). Use **角色预览** and **镜头** together. The sample uses the Minimal backend. It requires no external stage file or world plugin. Install the UE mannequin templates or bind a project mesh and animation for the viewport.
 
 | Action | Exercise |
 |---|---|

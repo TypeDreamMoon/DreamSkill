@@ -1,6 +1,6 @@
 # Starfall
 
-Open **窗口 → 星海终焉示例** or [Starfall.dsks](Starfall.dsks). The [cast](StarfallCast.dsk) uses one authoritative 3600 ms action. Its [DreamStage script](Starfall.dstage) supplies five camera shots. This example needs the DreamStage compiler. The optional DreamRealm adapter shows a separate scene for each participating local viewer. Each viewer has independent settings and a separate lease. Gameplay continues in the original world.
+Open **示例 → 星海终焉示例** or [Starfall.dsks](Starfall.dsks). The [cast](StarfallCast.dsk) uses one authoritative 3600 ms action. Its [DreamStage script](Starfall.dstage) supplies five camera shots. This example needs the DreamStage compiler. The optional DreamRealm adapter shows a separate scene for each participating local viewer. Each viewer has independent settings and a separate lease. Gameplay continues in the original world.
 
 ## Inspect
 

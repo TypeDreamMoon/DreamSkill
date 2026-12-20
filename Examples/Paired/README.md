@@ -1,6 +1,6 @@
 # Paired interactions
 
-Open **窗口 → 双人交互示例** or [Paired.dsks](Paired.dsks). The three actions use the same two participants and four synchronization markers. The owning game supplies the outcome.
+Open **示例 → 双人交互示例** or [Paired.dsks](Paired.dsks). The three actions use the same two participants and four synchronization markers. The owning game supplies the outcome.
 
 | Slot | Alignment | Contact | Commit | Release | End | Example policy |
 |---|---:|---:|---:|---:|---:|---|
