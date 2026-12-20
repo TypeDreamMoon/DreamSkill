@@ -17,6 +17,8 @@ class UAnimSequence;
 
 namespace UE::DreamSkill::Editor
 {
+	struct FDskTemplateAssets;
+	namespace Templates { struct FPreview; }
 	class SDskPreviewViewport;
 	class SDskRigViewport;
 	class FDskRigViewport;
@@ -52,6 +54,9 @@ namespace UE::DreamSkill::Editor
 		int32 RigPointCount() const;
 		const FDskCameraPreview& Shots() const { return StageCamera; }
 		void ClearBindings();
+		void ConfigureTemplate(const Templates::FPreview& Draft);
+		bool CaptureTemplateAssets(FDskTemplateAssets& Out, FString& Error) const;
+		bool ApplyTemplateAssets(const FDskTemplateAssets& Assets, FString& Error);
 		bool LoadMannequin();
 		TSharedRef<SWidget> BindingPanel();
 		TSharedRef<SWidget> SparringPanel();
@@ -65,6 +70,7 @@ namespace UE::DreamSkill::Editor
 		TSharedRef<FShapeEditor> Shapes = MakeShared<FShapeEditor>();
 
 	private:
+		friend class SDskDiagnostics;
 		friend class FWorkspaceCapture;
 		friend class Tests::FStarfallPreview;
 		friend class Tests::FStarfallSpace;

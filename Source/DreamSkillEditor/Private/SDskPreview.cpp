@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskPreview.h"
+#include "SDskTemplateWizard.h"
 #include "DskSlate.h"
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetData.h"
@@ -523,7 +524,8 @@ namespace UE::DreamSkill::Editor
 								[this] { FollowCamera(!bFollowCamera); }, TEXT("在主视口跟随最终机位，退出后恢复自由视角。"), FMargin(8, 5)), 0, true)
 						]
 					]
-					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Blueprint", TEXT("对战"), [this] { if (ShowPartners) { ShowPartners(); } }, TEXT("打开多角色对战预览"))]
+					+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility_Lambda([this] { return ShowPartners ? EVisibility::Visible : EVisibility::Collapsed; })
+						[Studio::Tool("Icons.Blueprint", TEXT("对战"), [this] { if (ShowPartners) { ShowPartners(); } }, TEXT("打开多角色对战预览"))]]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Visible", TEXT("网格"), [this] { View->ToggleFloor(); }, TEXT("切换地面参考线，间距 50 cm"))]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Refresh", TEXT("复位"), [this] { FollowCamera(false); View->ResetView(); }, TEXT("重置预览相机"))]
 				]
@@ -840,6 +842,13 @@ namespace UE::DreamSkill::Editor
 
 	bool SDskPreview::LoadMannequin()
 	{
+		// UE 5.8 template sequences serialize an editor model owned by AnimationData.
+		// LoadObject cannot recover from PostLoad if that plugin is disabled.
+		if (!FModuleManager::Get().IsModuleLoaded(TEXT("AnimationData")))
+		{
+			Message = INVTEXT("试用 UE 模板人偶需要启用 Animation Data 及 Control Rig。仍可直接创建技能源码。");
+			return false;
+		}
 		const FString Root = TEXT("/Game/Characters/");
 		const FString Template = FPaths::ConvertRelativePathToFull(FPaths::RootDir() / TEXT("Templates/TemplateResources/High/Characters/Content/"));
 		const FString BodyPath = Root + TEXT("Mannequins/Meshes/SKM_Manny_Simple");
@@ -905,6 +914,74 @@ namespace UE::DreamSkill::Editor
 		Arena->Invalidate(Arrange);
 		Sample(TimeMs);
 		if (View && Reframe) { View->ResetView(); }
+	}
+
+	void SDskPreview::ConfigureTemplate(const Templates::FPreview& Draft)
+	{
+		Current = Draft.State;
+		Action = Draft.Action;
+		Plan = Draft.Plan;
+		RebuildBindings();
+		Sample(Action.DurationMs / 2);
+	}
+
+	bool SDskPreview::CaptureTemplateAssets(FDskTemplateAssets& Out, FString& Error) const
+	{
+		Error.Reset();
+		USkeletalMesh* Mesh = View ? View->Mesh() : nullptr;
+		if (Mesh && !Mesh->GetSkeleton()) { Error = TEXT("请选择带骨架的网格。"); return false; }
+		for (const auto& Pair : Resources)
+		{
+			if (!Mesh && Cast<UAnimSequenceBase>(Pair.Value.Get()))
+			{
+				Error = TEXT("已选动画，请为它选择同骨架的网格，或清空预览。");
+				return false;
+			}
+			if (!CanBind(Pair.Value.Get(), Error)) { return false; }
+		}
+		if (!PoseError.IsEmpty()) { Error = PoseError; return false; }
+		Out.State = Current;
+		Out.Mesh.Reset(Mesh);
+		Out.Resources = Resources;
+		return true;
+	}
+
+	bool SDskPreview::ApplyTemplateAssets(const FDskTemplateAssets& Assets, FString& Error)
+	{
+		Error.Reset();
+		if (Current.IsNone() || Assets.State != Current)
+		{
+			Error = TEXT("预览绑定的入口动作已变化，请重新选择资源。");
+			return false;
+		}
+		// Validate through the normal clip binder before touching the live scene.
+		const auto Check = SNew(SDskPreview);
+		Check->Current = Current;
+		Check->Action = Action;
+		Check->Plan = Plan;
+		auto* Mesh = Assets.Mesh.Get();
+		if (Mesh && !Mesh->GetSkeleton()) { Error = TEXT("预览网格没有骨架。"); return false; }
+		for (const auto& Pair : Assets.Resources)
+		{
+			UObject* Value = Pair.Value.Get();
+			const auto* Sequence = Cast<UAnimSequenceBase>(Value);
+			if (Sequence && (!Mesh || Sequence->GetSkeleton() != Mesh->GetSkeleton()))
+			{
+				Error = TEXT("动画与预览网格需要使用同一套骨架。");
+				return false;
+			}
+			const auto* Clip = Action.Clips.FindByPredicate([&](const auto& Row) { return ResourceKey(Row) == Pair.Key; });
+			if (!Value || Pair.Key.IsNone() || (!Clip && Pair.Key != PrimaryKey()))
+			{
+				Error = TEXT("资源缺失或符号已变化  ") + Pair.Key.ToString();
+				return false;
+			}
+			if (!Check->BindAsset(Clip ? Clip->StableId : FGuid(), Value, Error)) { return false; }
+		}
+		Resources = MoveTemp(Check->Resources);
+		Message = FText::GetEmpty();
+		SetMesh(Mesh);
+		return true;
 	}
 
 	void SDskPreview::ClearBindings()
