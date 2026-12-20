@@ -39,6 +39,7 @@ struct FDreamSkillSpaceRun
 	FDreamSkillSpaceSpec Spec;
 	FDreamSkillCameraRig Rig;
 	TWeakObjectPtr<UDataAsset> Asset;
+	TWeakObjectPtr<UStaticMeshComponent> AttachedProp;
 	TWeakObjectPtr<APlayerController> Viewer;
 	TWeakPtr<FDreamSkillViewer> Host;
 	FDreamSkillSpaceStatus Info;
@@ -90,6 +91,8 @@ struct FDreamSkillSpaceRun
 		auto* Proxy = Realm.Proxy();
 		if (!World || !Proxy || !Binding.Mesh.IsValid() || Proxy->GetWorld() != World ||
 			World == Binding.Mesh->GetWorld()) { return false; }
+		// Pin the replica before project scenery can add more static meshes.
+		if (Binding.Weapon.IsValid()) { AttachedProp = Proxy->FindComponentByClass<UStaticMeshComponent>(); }
 		if (Binding.BuildScene && !Binding.BuildScene(*World, *Proxy)) { return false; }
 		if (bClosing || !Realm.Follow()) { return false; }
 		if (!Rig.bEnabled)
@@ -135,8 +138,8 @@ struct FDreamSkillSpaceRun
 		if (auto* Weapon = Binding.Weapon.Get())
 		{
 			auto* Proxy = Realm.Proxy();
-			auto* Replica = Proxy ? Proxy->FindComponentByClass<UStaticMeshComponent>() : nullptr;
-			if (!Replica || Replica->GetAttachParent() != Proxy->GetRootComponent() ||
+			auto* Replica = AttachedProp.Get();
+			if (!Proxy || !Replica || Replica->GetAttachParent() != Proxy->GetRootComponent() ||
 				Replica->GetAttachSocketName() != Weapon->GetAttachSocketName()) { return false; }
 			Replica->SetRelativeTransform(Weapon->GetRelativeTransform());
 		}
@@ -240,7 +243,7 @@ struct FDreamSkillSpaceRun
 					}
 					if (auto* Weapon = Binding.Weapon.Get())
 					{
-						auto* Replica = Proxy->FindComponentByClass<UStaticMeshComponent>();
+						auto* Replica = AttachedProp.Get();
 						Info.WeaponErrorCm = Replica ? float(FVector::Distance(Weapon->GetComponentLocation(),
 							Frame.InverseTransformPosition(Replica->GetComponentLocation()))) : MAX_flt;
 					}
