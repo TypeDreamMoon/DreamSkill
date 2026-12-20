@@ -46,6 +46,30 @@ namespace UE::DreamSkill::Tests::RoleCompiler
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoleTimingCompatibility, "DreamSkill.Compiler.Roles.TimingCompatibility",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FRoleTimingCompatibility::RunTest(const FString& Parameters)
+	{
+		using E = EDreamSkillRoleTiming;
+		static_assert(E::Cast == E::OnCast);
+		const UEnum* Timing = StaticEnum<E>();
+		// AngelScript binds raw names, including hidden entries, without consulting display metadata.
+		for (int32 I = 0; I < Timing->NumEnums(); ++I)
+		{
+			TestFalse(TEXT("Cast is not exported"), Timing->GetNameStringByIndex(I).Equals(TEXT("Cast"), ESearchCase::IgnoreCase));
+		}
+		TestEqual(TEXT("Script name"), Timing->GetNameStringByValue(int64(E::OnCast)), FString(TEXT("OnCast")));
+		TestEqual(TEXT("Old reflected name"), Timing->GetValueByNameString(TEXT("EDreamSkillRoleTiming::Cast")), int64(0));
+		TestEqual(TEXT("Old short name"), Timing->GetValueByNameString(TEXT("Cast")), int64(0));
+		FCompiledSet Set;
+		TArray<FIssue> Issues;
+		if (!TestTrue(TEXT("Existing timing syntax"), Compile(TEXT("Hero = Object(Self, Timing = Cast)"),
+			TEXT("Focus = TargetOrSelf"), Set, Issues))) { return false; }
+		TestTrue(TEXT("Original cast timing"), Set.RoleDeclarations.FindChecked(TEXT("Hero")).Timing == E::OnCast);
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoleDeclarations, "DreamSkill.Compiler.Roles.Declarations",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
