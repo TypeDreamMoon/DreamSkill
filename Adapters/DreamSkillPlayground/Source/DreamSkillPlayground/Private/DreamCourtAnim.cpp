@@ -1,8 +1,14 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCourtAnim.h"
+#include "CourtChoreography.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+
+FAnimInstanceProxy* UDreamCourtAnim::CreateAnimInstanceProxy()
+{
+	return UE::GlassCourt::CreatePoseProxy(this);
+}
 
 void UDreamCourtAnim::NativeUpdateAnimation(float DeltaSeconds)
 {

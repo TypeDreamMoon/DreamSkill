@@ -12,6 +12,7 @@ class DREAMSKILLPLAYGROUND_API UDreamCourtAnim : public UAnimInstance
 	GENERATED_BODY()
 public:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float RunAlpha = 0;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float AirAlpha = 0;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float StrideRate = 1;
