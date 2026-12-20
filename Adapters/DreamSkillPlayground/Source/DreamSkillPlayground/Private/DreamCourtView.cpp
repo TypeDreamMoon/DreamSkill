@@ -2,6 +2,8 @@
 
 #include "DreamCourt.h"
 #include "DreamSkillComponent.h"
+#include "CourtOrrery.h"
+#include "CourtRegalia.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Camera/CameraTypes.h"
 #include "Components/PoseableMeshComponent.h"
@@ -24,8 +26,32 @@ void ADreamCourtFighter::BindPrism()
 	const TWeakObjectPtr<ADreamCourtFighter> Weak(this);
 	Binding.BuildScene = [Weak](UWorld& World, AActor& Proxy)
 	{
-		return Weak.IsValid() && Weak->GetWorld()!=&World && Proxy.GetWorld()==&World &&
-			!World.GetAuthGameMode() && Weak->Court->BuildFloor(World,true);
+		if (!Weak.IsValid() || Weak->GetWorld()==&World || Proxy.GetWorld()!=&World || World.GetAuthGameMode()) { return false; }
+		auto* Body = Cast<UPoseableMeshComponent>(Proxy.GetRootComponent());
+		if (!Body || !UE::GlassCourt::BuildOrrery(*Weak->Court,World,Proxy)) { return false; }
+		UE::GlassCourt::Dress(*Weak, *Body);
+		return true;
+	};
+	Binding.bAnchorToOwner = true;
+	Binding.UpdateScene = [](AActor& Proxy,int32 Ms)
+	{
+		if (auto* Body = Cast<UPoseableMeshComponent>(Proxy.GetRootComponent())) { UE::GlassCourt::UpdateDress(*Body,float(Ms),true); }
+		UE::GlassCourt::AnimateOrrery(Proxy,Ms);
+	};
+	Binding.Grade = [](int32 Ms,FMinimalViewInfo& POV)
+	{
+		const float Swell = FMath::SmoothStep(1670.f,2350.f,float(Ms));
+		const float Accent = FMath::Max(0.f,1.f-FMath::Abs(Ms-2420)/135.f);
+		POV.PostProcessBlendWeight = 1;
+		auto& PP = POV.PostProcessSettings;
+		PP.bOverride_VignetteIntensity = PP.bOverride_BloomIntensity = PP.bOverride_MotionBlurAmount = true;
+		PP.VignetteIntensity = .41f;
+		PP.BloomIntensity = .32f+.18f*Swell+.55f*Accent;
+		PP.MotionBlurAmount = .08f;
+		PP.bOverride_AutoExposureBias = true;
+		PP.AutoExposureBias = -.48f+.48f*Accent;
+		POV.Rotation.Roll += .35f*Swell*FMath::Sin(.052f*Ms) + Accent*1.8f;
+		POV.FOV += Accent*3.5f;
 	};
 	Binding.AcceptFrame = [Weak](UTextureRenderTarget2D& Target, AActor& Proxy)
 	{
@@ -49,19 +75,12 @@ void ADreamCourtFighter::CalcCamera(float DeltaTime, FMinimalViewInfo& Out)
 	const FVector From = GetActorLocation(), To = Partner->GetActorLocation();
 	const FVector Target = From + FVector(0,0,25);
 	const FVector Axis = (To-From).GetSafeNormal2D();
-	const FVector Side = FVector::CrossProduct(FVector::UpVector,Axis);
 	const float Kick = Court->Shake;
 	const FRotator View(-Court->Pitch, Court->Yaw, 0);
 	const float Range = Court->bLock ? FMath::Clamp(float(FVector::Dist2D(From,To))*.12f,0.f,105.f) : 25.f;
 	Out.Location = Target - View.Vector()*(385 + Range - Kick*28) + View.RotateVector(FVector(0,74,0));
 	FVector Look = Out.Location + View.Vector()*640;
 	if (Court->bLock) { Look = Target + Axis*175 + FVector(0,0,-47); }
-	if (Move == TEXT("Execute") && Local < Marker("Release"))
-	{
-		const float Zoom = FMath::SmoothStep(0.f, 650.f, Local);
-		Look = (From+To)*.5 + FVector(0,0,26);
-		Out.Location = Look + Side*(370-80*Zoom) + Axis*(125*Zoom-60) + FVector(0,0,38-50*Zoom);
-	}
 	Out.Rotation = (Look-Out.Location).Rotation();
 	Out.Rotation.Pitch += Kick*1.4f*FMath::Sin(Clock*140);
 	Out.Rotation.Roll = Kick*1.7f*FMath::Cos(Clock*125);

@@ -31,7 +31,7 @@ void ADreamCourtHUD::DrawHUD()
 	if (!A->bReady) { Text(TEXT("Missing Glass Court assets. Check the project log."),W*.5f,H*.5f,Red,1.5f,true); return; }
 	auto& Hero = *A->Hero;
 	auto& Boss = *A->Boss;
-	if (Hero.Show->IsViewing(A->PC) && Hero.Move=="Ultimate" && !Hero.bSkip) { return; }
+	if (Hero.Show->IsViewing(A->PC) && (Hero.Move=="Ultimate" || Hero.Move=="Execute") && !Hero.bSkip) { return; }
 	if (Hero.HitFlash>0) { DrawRect(FLinearColor(1,.045f,.01f,Hero.HitFlash*.37f),0,0,W,H); }
 	const float X = 46*S, Y = H-127*S;
 	Text(TEXT("GLASS  /  COURT"),X,31*S,Aqua,1.25f);
