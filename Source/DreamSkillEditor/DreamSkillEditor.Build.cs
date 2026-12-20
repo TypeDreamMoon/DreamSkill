@@ -8,6 +8,7 @@ public class DreamSkillEditor : ModuleRules
 	public DreamSkillEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PrivateDependencyModuleNames.Add("DreamSkillSandbox");
 		PrivateDependencyModuleNames.AddRange(new[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "Json", "Sockets", "Projects", "GameplayTags", "StateTreeModule", "Slate", "SlateCore",
 			"MovieScene", "MovieSceneTracks", "LevelSequence", "CinematicCamera",

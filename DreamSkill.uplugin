@@ -31,6 +31,7 @@
 		{ "Name": "DreamSkillRealm", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillPresentation", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillCompiler", "Type": "UncookedOnly", "LoadingPhase": "Default" },
+		{ "Name": "DreamSkillSandbox", "Type": "UncookedOnly", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillEditor", "Type": "Editor", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillTests", "Type": "UncookedOnly", "LoadingPhase": "Default" }
 	]
