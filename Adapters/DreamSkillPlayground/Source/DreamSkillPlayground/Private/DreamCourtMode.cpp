@@ -159,7 +159,18 @@ void ADreamCourtMode::Controls(float Seconds)
 	if (bLock) { Yaw = (Boss->GetActorLocation()-Hero->GetActorLocation()).Rotation().Yaw; }
 	if (Hero->State.Stun>0) { Charge=-1; }
 	if (Charge>=0) { Charge=FMath::Min(1.f,Charge+Seconds); }
-	if (Hero->State.Freeze>0 || Hero->State.Stun>0 || !Hero->Move.IsNone()) { return; }
+	if (Hero->State.Freeze>0 || Hero->State.Stun>0) { return; }
+	if (!Hero->Move.IsNone())
+	{
+		// Short lock-on assist uses swept character movement. No teleport through scenery.
+		if (bLock && Hero->Move=="Light" && Hero->Local<Hero->Marker("Impact") &&
+			Hero->GetCharacterMovement()->IsMovingOnGround())
+		{
+			const float Gap=Hero->GetDistanceTo(Boss);
+			if (Gap>163 && Gap<290) { Hero->AddMovementInput(Hero->GetActorForwardVector(),.68f); }
+		}
+		return;
+	}
 	const FVector Dir = FRotator(0,Yaw,0).RotateVector(FVector(Axis.Y,Axis.X,0));
 	if (bLock) { Hero->Face(Boss); }
 	else if (!Dir.IsNearlyZero()) { Hero->SetActorRotation(Dir.Rotation()); }
@@ -195,7 +206,16 @@ void ADreamCourtMode::Tick(float Delta)
 	CaptionTime = FMath::Max(0.f,CaptionTime-Delta);
 	Chain = FMath::Max(0.f,Chain-Delta);
 	if (Chain<=0) { Hits=0; }
-	if (bProbe) { Probe(Delta); }
+	if (bProbe)
+	{
+		Probe(Delta);
+#if !UE_BUILD_SHIPPING
+		if (Frame%3==0 && FParse::Param(FCommandLine::Get(),TEXT("DreamCourtReel")))
+		{
+			Screenshot(FString::Printf(TEXT("Frame%04d"),Frame/3));
+		}
+#endif
+	}
 	const bool Over = Hero->State.Health<=0 || Boss->State.Health<=0;
 	if (!Over) { Controls(Delta); Spar(Delta); }
 	else if (Hero->State.Health<=0 && !bProbe && (Respawn+=Delta)>3) { ResetDuel(); }

@@ -5,6 +5,7 @@
 #include "DreamSkillComponent.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputCoreTypes.h"
@@ -17,6 +18,7 @@ void ADreamCourtMode::Screenshot(const FString& Label)
 	FString Root;
 	if (FParse::Value(FCommandLine::Get(),TEXT("DreamCourtShots="),Root) && !Root.IsEmpty())
 	{
+		if (FParse::Param(FCommandLine::Get(),TEXT("DreamCourtReel")) && !Label.StartsWith(TEXT("Frame"))) { return; }
 		const FString File = Root / (Label+TEXT(".png"));
 		if (!FPaths::FileExists(File)) { FScreenshotRequest::RequestScreenshot(File,false,false); }
 	}
@@ -130,6 +132,10 @@ void ADreamCourtMode::Probe(float Seconds)
 		{
 			const auto* Graph = Cast<UDreamCourtAnim>(Hero->GetMesh()->GetAnimInstance());
 			if (!Hero->bLance || !Graph || Graph->GripAlpha<=0) { Fail(TEXT("grip")); return; }
+			const FVector Grip = Hero->GetMesh()->GetComponentTransform().TransformPosition(Graph->GripLocation);
+			const float Gap = FVector::Dist(Hero->GetMesh()->GetSocketLocation(TEXT("hand_l")),Grip);
+			UE_LOG(LogTemp,Display,TEXT("DSKCOURT grip errorCm=%.2f alpha=%.2f"),Gap,Graph->GripAlpha);
+			if (!FMath::IsFinite(Gap) || Gap>19) { Fail(TEXT("grip distance")); return; }
 			Screenshot(TEXT("03-Lance")); Press(EKeys::Q); Next();
 		}
 		break;
@@ -199,6 +205,47 @@ void ADreamCourtMode::Probe(float Seconds)
 		{
 			if (Hero->State.Health!=145 || Boss->State.Health!=640 || Hero->Skills->IsActiveSkill() || Hero->bCaught ||
 				!Events.Contains("Released") || !Events.Contains("Montage")) { Fail(TEXT("reset")); return; }
+			bAI=false;
+			Axis.X=1;
+			Next();
+		}
+		break;
+	case 25:
+		if (At(.43f))
+		{
+			const auto* Graph = Cast<UDreamCourtAnim>(Hero->GetMesh()->GetAnimInstance());
+			if (!Graph || Graph->SideMix<.7f || Graph->RightMix<.7f) { Fail(TEXT("strafe")); return; }
+			Screenshot(TEXT("08-Strafe"));
+			Close(); Press(EKeys::RightMouseButton); Next();
+		}
+		break;
+	case 26:
+		if (At(.86f)) { Key(EKeys::RightMouseButton,false); Next(); }
+		break;
+	case 27:
+		if (At(1.18f))
+		{
+			if (!Hero->bLance || Boss->State.Health>=580) { Fail(TEXT("sweep")); return; }
+			ResetDuel();
+			Hero->SetActorLocation(FVector(-216,0,96));
+			CheckPosition=Hero->GetActorLocation();
+			Press(EKeys::E); Next();
+		}
+		break;
+	case 28:
+		if (At(.93f))
+		{
+			const float Travel = FVector::Dist2D(CheckPosition,Hero->GetActorLocation());
+			UE_LOG(LogTemp,Display,TEXT("DSKCOURT pierce travelCm=%.2f cooldown=%.2f"),Travel,Hero->Cooldown("Rush"));
+			if (Travel<300 || Travel>440 || Boss->State.Health>=640 || Hero->Cooldown("Rush")<=0) { Fail(TEXT("pierce")); return; }
+			Press(EKeys::Tab);
+			if (Hero->bLance || Hero->Cooldown("Rush")<=0) { Fail(TEXT("swap bypass")); return; }
+			Next();
+		}
+		break;
+	case 29:
+		if (At(.26f))
+		{
 			UE_LOG(LogTemp,Display,TEXT("DSKCOURT PASS cooked=%d frames=%d contacts=%d executions=%d nova=%d prismFrames=%d"),
 				int32(FPlatformProperties::RequiresCookedData()),Frame,Events.FindRef("Hit"),Events.FindRef("ExecutionHit"),Events.FindRef("NovaHit"),Events.FindRef("Prism"));
 			bProbe=false;
