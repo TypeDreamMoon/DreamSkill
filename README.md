@@ -2,6 +2,24 @@
 
 Text-authored combat skills for Unreal Engine 5.8. The plugin compiles skill sets, manages per-character execution and provides a Slate workspace for editing and replay.
 
+## Select integrations
+
+The base plugin includes the editor, sandbox, runtime and Minimal backend. Projects that used GAS before the split must install and enable **DreamSkillAbilities** before rebuilding. The adapter keeps the DreamSkillGAS module name and its runtime class paths. Add the adapter to your own plugin descriptor if you depend on that module.
+
+| Configuration | Sibling plugin folders enabled under the project's Plugins directory |
+|---|---|
+| Without GAS | DreamSkill. GameplayAbilities may be explicitly disabled |
+| GAS | DreamSkill and [DreamSkillAbilities](Adapters/DreamSkillAbilities/README.md). Enable GameplayAbilities |
+| Registered track demo | Add [DreamSkillPulse](Examples/Tracks/README.md) to either configuration |
+
+On PowerShell 7, run the installer from the repository root with your project path and chosen adapters. It copies missing files and refuses mismatched local changes. Enable the copied plugins using the Plugins window or project descriptor, then rebuild. The script never edits the project descriptor.
+
+~~~powershell
+./Tools/Install-DreamSkillAdapter.ps1 -Project 'D:/Game/Game.uproject' -Adapter DreamSkillAbilities,DreamSkillPulse
+~~~
+
+For a manual install, copy the desired folders from Adapters to the project's Plugins directory beside DreamSkill. A nested adapter source directory alone does not enable it.
+
 ## First replay
 
 1. Place this plugin in a C++ project under `Plugins/DreamSkill`, enable DreamSkill and rebuild the editor target.
@@ -85,6 +103,8 @@ The panel samples scripted melee contact against stationary upright capsules and
 
 In **资源**, bind a compatible sequence or Montage to a layer. Montage sampling follows the named section, slot, group and segment timing. The preview uses bone masks and additive settings. Runtime blend transitions, facial curves, game-world collision results and notify dispatch require separate in-game verification. Sounds are authored silently. Preview playback can seek backward. Niagara is limited to eight systems and ten seconds of history. Very expensive warm-ups and tiny fixed time steps are skipped. Seeking reconstructs effects at the current pose and cannot restore the historical path of a world-space trail.
 
+Open **窗口 → 注册轨道** for the versioned provider catalog, generated parameters, timeline, independent preview and source editing. The [Tracks example](Examples/Tracks/Tracks.dsks) requires the optional DreamSkillPulse plugin.
+
 ## Building content
 
 A `.dsks` file owns the slot map and input bindings. Each equipped skill is a sibling `.dsk` file. A `.dskl` library can supply constants and templates. The optional `.dtr` contains SkillRoutes. Standalone performances use `.dstage`.
@@ -135,7 +155,7 @@ The host supplies Self. After Equip, use BindRoles to install a server-side prov
 
 Cast and Release freeze their first results. The Release and Impact markers resolve Release and Hit roles. Projects can also call ResolveRoles with an authoritative occurrence ID. Continuous queries run at entry and each action sample. ReadRole checks the execution handle. SessionSnapshot reports the six clocks. An existing animation or routing driver owns action time. SampleClocks reads history without dispatching events.
 
-[OpenDoor](Examples/Minimal/OpenDoor.dsk) and [PassiveShield](Examples/Minimal/PassiveShield.dsk) use UDreamSkillMinimalBackend. Set Resources, NowMs, CanCommit and the exact Effects callbacks on the authoritative host, then assign the result of MakeExecutor to the component's Execute. See the [runnable fixture](Source/DreamSkillTests/Private/DskMinimalBackendTests.cpp) for direct Request and Trigger calls. The backend supports registered effects and timed or instant actions. It rejects unsupported gameplay tracks. The complete plugin still declares GameplayAbilities as a build dependency.
+[OpenDoor](Examples/Minimal/OpenDoor.dsk) and [PassiveShield](Examples/Minimal/PassiveShield.dsk) use UDreamSkillMinimalBackend. Set Resources, NowMs, CanCommit and the exact Effects callbacks on the authoritative host, then assign the result of MakeExecutor to the component's Execute. See the [runnable fixture](Source/DreamSkillTests/Private/DskMinimalBackendTests.cpp) for direct Request and Trigger calls. The backend supports registered effects and timed or instant actions. It rejects unsupported gameplay tracks. For a registry-managed backend, set Backend in the skill set and call FDreamSkillBackendRegistry::Equip. A missing name fails explicitly. See the [native and Blueprint extension walkthrough](Examples/Tracks/README.md).
 
 ## Local tools
 
