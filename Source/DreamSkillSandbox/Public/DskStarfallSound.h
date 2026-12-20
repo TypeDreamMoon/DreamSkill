@@ -20,7 +20,12 @@ public:
 	virtual ISoundGeneratorPtr CreateSoundGenerator(const FSoundGeneratorInitParams& Params) override;
 };
 
-namespace UE::DreamSkill::Tests::Starfall
+namespace UE::DreamSkill::Sandbox::Starfall
 {
 	DREAMSKILLSANDBOX_API void BindSound(UDreamSkillPresentationComponent& Show);
+}
+
+namespace UE::DreamSkill::Tests::Starfall
+{
+	using UE::DreamSkill::Sandbox::Starfall::BindSound;
 }

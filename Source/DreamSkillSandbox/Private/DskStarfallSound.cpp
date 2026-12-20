@@ -4,7 +4,7 @@
 #include "DreamSkillPresentationComponent.h"
 #include "Sound/SoundGenerator.h"
 
-namespace UE::DreamSkill::Tests::Starfall
+namespace UE::DreamSkill::Sandbox::Starfall
 {
 	using EPart = UDskStarfallSound::EPart;
 	static constexpr int32 SampleRateHz = 48000;
@@ -92,5 +92,5 @@ namespace UE::DreamSkill::Tests::Starfall
 
 ISoundGeneratorPtr UDskStarfallSound::CreateSoundGenerator(const FSoundGeneratorInitParams& Params)
 {
-	return MakeShared<UE::DreamSkill::Tests::Starfall::FStarfallGenerator, ESPMode::ThreadSafe>(Part, Duration, Params.StartTime);
+	return MakeShared<UE::DreamSkill::Sandbox::Starfall::FStarfallGenerator, ESPMode::ThreadSafe>(Part, Duration, Params.StartTime);
 }
