@@ -12,7 +12,18 @@ UENUM(BlueprintType)
 enum class EDreamSkillRoleKind : uint8 { Object, Component, Asset, Socket, WorldPoint, Collection, Temporary };
 
 UENUM(BlueprintType)
-enum class EDreamSkillRoleTiming : uint8 { Cast, Release, Hit, Continuous };
+enum class EDreamSkillRoleTiming : uint8
+{
+	// UE_Moon binds the raw UEnum names to AngelScript, where Cast is reserved.
+	OnCast = 0 UMETA(DisplayName = "Cast"),
+	Release = 1,
+	Hit = 2,
+	Continuous = 3,
+#if CPP
+	// Keep existing C++ callers and the authored "Timing = Cast" spelling.
+	Cast = OnCast,
+#endif
+};
 
 UENUM(BlueprintType)
 enum class EDreamSkillRoleLoss : uint8 { Abort, Release, Continue };
