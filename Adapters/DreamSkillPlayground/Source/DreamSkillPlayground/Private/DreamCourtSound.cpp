@@ -1,6 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCourtSound.h"
+#include "DreamCourt.h"
+#include "Engine/World.h"
+#include "Misc/FileHelper.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundGenerator.h"
 
@@ -48,4 +51,24 @@ void UDreamCourtSound::Strike(UObject* World, float Force, bool Deflect)
 	Sound->PitchHz = Deflect ? 1174.66f : FMath::Lerp(160.f,64.f,Force);
 	Sound->bBell = Deflect;
 	UGameplayStatics::PlaySound2D(World,Sound,.88f);
+#if !UE_BUILD_SHIPPING
+	// Optional 60 Hz review reel. Render the same dry voice independently of
+	// the output device, whose clock can drift during offscreen frame reads.
+	FString Root;
+	auto* Arena = World->GetWorld()->GetAuthGameMode<ADreamCourtMode>();
+	if (Arena && Arena->bProbe && FParse::Param(FCommandLine::Get(),TEXT("DreamCourtReel")) &&
+		FParse::Value(FCommandLine::Get(),TEXT("DreamCourtShots="),Root) && !Root.IsEmpty())
+	{
+		const FString File = Root / FString::Printf(TEXT("Impact%04d.f32"),Arena->Frame);
+		TArray<float> Voice;
+		Voice.SetNumZeroed(19200);
+		UE::GlassCourt::FStrikeTone Render(Sound->PitchHz,Sound->bBell);
+		Render.OnGenerateAudio(Voice.GetData(),Voice.Num());
+		if (!FPaths::FileExists(File))
+		{
+			FFileHelper::SaveArrayToFile(TArrayView<const uint8>(reinterpret_cast<const uint8*>(Voice.GetData()),
+				Voice.Num()*sizeof(float)), *File);
+		}
+	}
+#endif
 }
