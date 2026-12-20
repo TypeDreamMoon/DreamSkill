@@ -10,7 +10,6 @@
 	"IsExperimentalVersion": true,
 	"CanContainContent": true,
 	"Plugins": [
-		{ "Name": "GameplayAbilities", "Enabled": true },
 		{ "Name": "MotionWarping", "Enabled": true },
 		{ "Name": "Niagara", "Enabled": true },
 		{ "Name": "StateTree", "Enabled": true },
@@ -24,7 +23,6 @@
 		{ "Name": "DreamSkillShaders", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
 		{ "Name": "DreamSkillCore", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillRuntime", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "DreamSkillGAS", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillLang", "Type": "UncookedOnly", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillAnimation", "Type": "Runtime", "LoadingPhase": "Default" },
 		{ "Name": "DreamSkillCombat", "Type": "Runtime", "LoadingPhase": "Default" },

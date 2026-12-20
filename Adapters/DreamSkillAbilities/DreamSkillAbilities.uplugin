@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0-dev",
+	"FriendlyName": "DreamSkill Gameplay Abilities",
+	"Description": "Optional Gameplay Ability System backend and ability-owned montage playback for DreamSkill.",
+	"Category": "DreamPlugin",
+	"CreatedBy": "DreamMoon",
+	"EnabledByDefault": false,
+	"IsExperimentalVersion": true,
+	"CanContainContent": false,
+	"Plugins": [
+		{ "Name": "DreamSkill", "Enabled": true },
+		{ "Name": "GameplayAbilities", "Enabled": true },
+		{ "Name": "StateTree", "Enabled": true },
+		{ "Name": "Niagara", "Enabled": true },
+		{ "Name": "DreamRealm", "Enabled": true, "Optional": true },
+		{ "Name": "DreamStage", "Enabled": true, "Optional": true }
+	],
+	"Modules": [
+		{ "Name": "DreamSkillGAS", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "DreamSkillGASTests", "Type": "UncookedOnly", "LoadingPhase": "Default" }
+	]
+}
