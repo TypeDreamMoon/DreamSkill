@@ -6,10 +6,20 @@ AnimBlueprint(Name="GlassCourt/AB_GlassCourt", Root="Game")
     }
 
     Graph = {
+        ForwardBack = TwoWayBlend(
+            Alpha = Self.BackMix,
+            A = SequencePlayer(Sequence = MF_Unarmed_Jog_Fwd, PlayRate = Self.StrideRate),
+            B = SequencePlayer(Sequence = MF_Unarmed_Jog_Bwd, PlayRate = Self.StrideRate)
+        );
+        Strafe = TwoWayBlend(
+            Alpha = Self.RightMix,
+            A = SequencePlayer(Sequence = MF_Unarmed_Jog_Left, PlayRate = Self.StrideRate),
+            B = SequencePlayer(Sequence = MF_Unarmed_Jog_Right, PlayRate = Self.StrideRate)
+        );
         Grounded = TwoWayBlend(
             Alpha = Self.RunAlpha,
             A = SequencePlayer(Sequence = MM_Idle),
-            B = SequencePlayer(Sequence = MF_Unarmed_Jog_Fwd, PlayRate = Self.StrideRate)
+            B = TwoWayBlend(Alpha = Self.SideMix, A = ForwardBack, B = Strafe)
         );
         Output = {
             TwoWayBlend(

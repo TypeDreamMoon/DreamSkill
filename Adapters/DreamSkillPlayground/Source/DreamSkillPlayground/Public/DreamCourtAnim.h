@@ -15,6 +15,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float RunAlpha = 0;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float AirAlpha = 0;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float StrideRate = 1;
+	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float BackMix = 0;
+	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float SideMix = 0;
+	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float RightMix = 0;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float JumpTime = 0;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") FVector GripLocation = FVector::ZeroVector;
 	UPROPERTY(BlueprintReadOnly, Transient, Category="Court") float GripAlpha = 0;
