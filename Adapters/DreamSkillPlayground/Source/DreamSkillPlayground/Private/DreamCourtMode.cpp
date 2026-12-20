@@ -2,6 +2,7 @@
 
 #include "DreamCourt.h"
 #include "DreamSkillComponent.h"
+#include "CourtAfterlight.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -12,6 +13,7 @@ void ADreamCourtMode::StartPlay()
 	Super::StartPlay();
 #if !UE_BUILD_SHIPPING
 	bProbe = FParse::Param(FCommandLine::Get(),TEXT("DreamCourtProbe"));
+	bCinema = bProbe && FParse::Param(FCommandLine::Get(),TEXT("DreamCourtCinema"));
 #endif
 	PC = GetWorld()->GetFirstPlayerController();
 	Hero = PC ? Cast<ADreamCourtFighter>(PC->GetPawn()) : nullptr;
@@ -208,11 +210,12 @@ void ADreamCourtMode::Tick(float Delta)
 	if (Chain<=0) { Hits=0; }
 	if (bProbe)
 	{
-		Probe(Delta);
+		if (bCinema) { ReviewCinema(Delta); } else { Probe(Delta); }
 #if !UE_BUILD_SHIPPING
-		if (Frame%3==0 && FParse::Param(FCommandLine::Get(),TEXT("DreamCourtReel")))
+		const int32 Stride = bCinema ? 2 : 3;
+		if (Frame%Stride==0 && FParse::Param(FCommandLine::Get(),TEXT("DreamCourtReel")))
 		{
-			Screenshot(FString::Printf(TEXT("Frame%04d"),Frame/3));
+			Screenshot(FString::Printf(TEXT("Frame%04d"),Frame/Stride));
 		}
 #endif
 	}
@@ -221,4 +224,5 @@ void ADreamCourtMode::Tick(float Delta)
 	else if (Hero->State.Health<=0 && !bProbe && (Respawn+=Delta)>3) { ResetDuel(); }
 	Hero->Step(Delta);
 	Boss->Step(Delta);
+	UE::GlassCourt::SampleAfterlight(*Hero,*Hero,int32(Hero->Local),false);
 }

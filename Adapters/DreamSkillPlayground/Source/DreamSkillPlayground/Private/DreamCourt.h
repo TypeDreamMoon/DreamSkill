@@ -105,6 +105,7 @@ public:
 	void Controls(float Seconds);
 	bool BuildFloor(UWorld& World, bool Stage);
 	void Probe(float Seconds);
+	void ReviewCinema(float Seconds);
 	void Record(FName Event);
 	void Screenshot(const FString& Label);
 
@@ -123,7 +124,7 @@ public:
 	float Chain = 0;
 	bool bAI = true, bLock = true, bHints = true, bReady = false;
 	FString Caption;
-	bool bProbe = false;
+	bool bProbe = false, bCinema = false;
 	int32 Beat = 0, Frame = 0;
 	float BeatTime = 0;
 	TMap<FName, int32> Events;

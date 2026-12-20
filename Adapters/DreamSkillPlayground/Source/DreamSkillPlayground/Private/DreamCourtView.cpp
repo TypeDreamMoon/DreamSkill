@@ -4,6 +4,8 @@
 #include "DreamSkillComponent.h"
 #include "CourtOrrery.h"
 #include "CourtRegalia.h"
+#include "CourtArms.h"
+#include "CourtAfterlight.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Camera/CameraTypes.h"
 #include "Components/PoseableMeshComponent.h"
@@ -30,13 +32,17 @@ void ADreamCourtFighter::BindPrism()
 		auto* Body = Cast<UPoseableMeshComponent>(Proxy.GetRootComponent());
 		if (!Body || !UE::GlassCourt::BuildOrrery(*Weak->Court,World,Proxy)) { return false; }
 		UE::GlassCourt::Dress(*Weak, *Body);
+		auto* Grip = Proxy.FindComponentByClass<UStaticMeshComponent>();
+		if (!Grip) { return false; }
+		UE::GlassCourt::Forge(*Weak,*Grip);
 		return true;
 	};
 	Binding.bAnchorToOwner = true;
-	Binding.UpdateScene = [](AActor& Proxy,int32 Ms)
+	Binding.UpdateScene = [Weak](AActor& Proxy,int32 Ms)
 	{
 		if (auto* Body = Cast<UPoseableMeshComponent>(Proxy.GetRootComponent())) { UE::GlassCourt::UpdateDress(*Body,float(Ms),true); }
 		UE::GlassCourt::AnimateOrrery(Proxy,Ms);
+		if (Weak.IsValid()) { UE::GlassCourt::SampleAfterlight(*Weak, Proxy,Ms,true); }
 	};
 	Binding.Grade = [](int32 Ms,FMinimalViewInfo& POV)
 	{
@@ -86,6 +92,10 @@ void ADreamCourtFighter::CalcCamera(float DeltaTime, FMinimalViewInfo& Out)
 	Out.Rotation.Roll = Kick*1.7f*FMath::Cos(Clock*125);
 	Out.FOV = 66.f - 4.f*Kick;
 	Out.PostProcessBlendWeight = 1.f;
+	Out.PostProcessSettings.bOverride_MotionBlurAmount = true;
+	Out.PostProcessSettings.MotionBlurAmount = .075f;
+	Out.PostProcessSettings.bOverride_VignetteIntensity = true;
+	Out.PostProcessSettings.VignetteIntensity = Move=="Execute" ? .57f : .32f;
 	Out.PostProcessSettings.bOverride_AutoExposureMinBrightness = true;
 	Out.PostProcessSettings.bOverride_AutoExposureMaxBrightness = true;
 	Out.PostProcessSettings.AutoExposureMinBrightness = 1;
