@@ -202,6 +202,17 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 			if (!Effect.Validate(Action, Error)) { Error = Path + TEXT(".") + Error; return false; }
 			EffectIds.Add(Effect.Id);
 		}
+		if (Action.bInstant && !Action.Tracks.IsEmpty())
+		{
+			return Fail(Error, Path + TEXT(".Tracks"), TEXT("Instant actions cannot contain tracks."));
+		}
+		TSet<FName> TrackIds;
+		for (const FDreamSkillTrack& Track : Action.Tracks)
+		{
+			if (TrackIds.Contains(Track.Id)) { return Fail(Error, Path + TEXT(".Tracks.") + Track.Id.ToString(), TEXT("Duplicate track ID.")); }
+			if (!Track.Validate(Action.DurationMs, Error)) { Error = Path + TEXT(".") + Error; return false; }
+			TrackIds.Add(Track.Id);
+		}
 		if (Action.Pair.bEnabled && bPassive) { return Fail(Error, Path, TEXT("Interaction cannot be passive.")); }
 		if (Action.Pair.bEnabled && !Action.Pair.Validate(Action, Error))
 		{
