@@ -1,0 +1,12 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "DreamSkill Training Example",
+	"Description": "An optional project backend and development smoke test for the melee and door templates.",
+	"Category": "DreamPlugin",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"Plugins": [{ "Name": "DreamSkill", "Enabled": true }],
+	"Modules": [{ "Name": "DreamSkillTraining", "Type": "Runtime", "LoadingPhase": "Default" }]
+}
