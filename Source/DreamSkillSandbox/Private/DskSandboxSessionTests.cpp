@@ -5,6 +5,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "DskSandboxTape.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -45,6 +46,7 @@ namespace UE::DreamSkill::Sandbox::Tests
 		FSession Session;
 		FString Case;
 		int32 Stage = 0;
+		double PeakGap = 0.;
 		int32 Wait = 0;
 		double Deadline = 0.;
 		uint64 Last = MAX_uint64;
@@ -106,6 +108,7 @@ namespace UE::DreamSkill::Sandbox::Tests
 			if (!Stage)
 			{
 				FConfig Config;
+				if (Case == TEXT("Reel")) { Config.EnemyHP = 100; }
 				if (Case == TEXT("Barrier")) { Config.Map = EMap::Barricade; Config.Distance = 900; }
 				if (Case == TEXT("Level"))
 				{
@@ -158,6 +161,12 @@ namespace UE::DreamSkill::Sandbox::Tests
 				{
 					Test->TestTrue(TEXT("Level duplicated for training"), Session.World()->GetOutermost()->GetName().StartsWith(TEXT("/Temp/Realm_")));
 				}
+				if (Case == TEXT("Reel"))
+				{
+					if (Folder.IsEmpty() || !Session.Output()) { return End(TEXT("Use -DreamSkillSandboxShots and rendering")); }
+					Session.Pause(false);
+					return false;
+				}
 				Send(Case == TEXT("Barrier") ? ECommand::Bolt :
 					Case == TEXT("Pair") ? ECommand::Execute :
 					Case == TEXT("Ultimate") || Case == TEXT("Interrupted") ? ECommand::Ultimate : ECommand::Strike);
@@ -191,6 +200,43 @@ namespace UE::DreamSkill::Sandbox::Tests
 					!Has(TEXT("Launch")) ? FString() : TEXT("Branch retained future input or damage"));
 			}
 
+			if (Case == TEXT("Reel"))
+			{
+				// Record a complete player-driven sequence at a fixed ratio to action time.
+				// One screenshot per two commands to the external clock, not per host render.
+				const int32 Ms = Frame.Ms;
+				if (Ms % 32 == 0 && !Still(*FString::Printf(TEXT("F%04d"), Ms / 32))) { return End(TEXT("Lost picture")); }
+				if (Ms == 160) { Send(ECommand::Strike); }
+				if (Ms == 800) { Send(ECommand::Bolt); }
+				if (Ms == 1504)
+				{
+					if (Target.HP != 65) { return End(TEXT("Opening hits")); }
+					Send(ECommand::Ultimate);
+				}
+				if (Ms == 2704 && FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")))
+				{
+					if (!State.Status.Contains(TEXT("Audio=2"))) { return End(TEXT("Missing opening music or charge")); }
+					Session.Pause(true);
+					Session.Pause(false);
+				}
+				if (Ms == 5344)
+				{
+					if (Target.HP != 25) { return End(TEXT("Returning hit")); }
+					Send(ECommand::Execute);
+				}
+				if (Ms >= 7552)
+				{
+					FString Filename;
+					if (Target.HP || !Has(TEXT("Death")) || !Frame.Slot.IsNone() || !Session.SaveTrace(Filename))
+					{
+						return End(TEXT("Missing final execution, release or trace"));
+					}
+					Test->AddInfo(TEXT("Reel trace ") + Filename);
+					return End();
+				}
+				Session.Tick(.016);
+				return false;
+			}
 			const int32 Before = Frame.Ms;
 			if (Case == TEXT("Barrier"))
 			{
@@ -228,6 +274,17 @@ namespace UE::DreamSkill::Sandbox::Tests
 			}
 			if (Case == TEXT("Pair"))
 			{
+				if (Session.Output() && Frame.Ms >= 450 && Frame.Ms <= 800)
+				{
+					const FVector Hand = Frame.Units[0].Body->GetMesh()->GetSocketLocation(TEXT("hand_r"));
+					const FVector Chest = Frame.Units[1].Body->GetMesh()->GetSocketLocation(TEXT("spine_03"));
+					PeakGap = FMath::Max(PeakGap, FVector::Distance(Hand, Chest));
+					if (Frame.Ms == 800)
+					{
+						Test->AddInfo(FString::Printf(TEXT("Live hand-to-chest gap %.4f cm max"), PeakGap));
+						Test->TestTrue(TEXT("Authored palm contact follows the moving actors"), PeakGap < 5.);
+					}
+				}
 				if (Frame.Ms == 448 && !Still(TEXT("Approach"))) { return End(TEXT("Missing pair pose")); }
 				if (Frame.Ms == 784 && (Target.HP != 100 || !Still(TEXT("Contact")))) { return End(TEXT("Early execution")); }
 				if (Frame.Ms == 800 && (Target.HP != 0 || !Has(TEXT("Death")))) { return End(TEXT("Commit")); }
@@ -256,6 +313,11 @@ namespace UE::DreamSkill::Sandbox::Tests
 
 	void FTrainingTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillSandboxReel")))
+		{
+			Names.Add(TEXT("Reel"));
+			Commands.Add(TEXT("Reel"));
+		}
 		for (const TCHAR* Name : { TEXT("Replay"), TEXT("Reset"), TEXT("Barrier"), TEXT("Pair")
 #if DSK_WITH_REALM
 			, TEXT("Level")
