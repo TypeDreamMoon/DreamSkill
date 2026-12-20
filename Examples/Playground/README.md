@@ -33,9 +33,22 @@ Start with **I** to practice with a stationary opponent. Move close, tap LMB aga
 | F | Left shoulder | Brief parry followed by a short block |
 | E / Q | Right shoulder / right trigger | Rush or pierce / launcher |
 | C | D-pad down | Execute a nearby grounded opponent with broken guard or low health |
-| R / X | D-pad up / north | Zenith / skip its local presentation |
+| R / X | D-pad up / north | Zenith / skip either cinematic locally |
 | Tab | D-pad left | Switch character and weapon while idle, sharing health, focus and slot cooldowns |
 | I / H / Enter | | Toggle enemy AI / controls / restart |
+
+## Cinematics
+
+Build both character sets again after editing the shot files. Each generated set embeds its own stage assets. Keep the timing of the authored animation beats, the rig and the score aligned when moving a marker.
+
+| Skill | Camera source | Choreography and gameplay |
+|---|---|---|
+| [Zenith](Zenith.dsk) | [Prism](Prism.dstage) | At 560 ms the camera enters the orrery. The visor close-up starts at 1450 ms, the blade descends at 2420 ms and the player returns to the arena at 2610 ms. The battlefield resolves damage at 2680 ms. |
+| [Last Word](LastWord.dsk) | [Severance](Severance.dstage) | A swept approach closes to 122 cm by 210 ms. Both weapons meet at 630 ms. Damage resolves at 890 ms, control releases at 1260 ms and the shot blends back by 1430 ms. |
+
+[The animation proxy](../../Adapters/DreamSkillPlayground/Source/DreamSkillPlayground/Private/CourtChoreography.cpp) evaluates both performers on the attacker's clock. The sample builds the helmets, armor, weapons and stage at runtime. It retains the template skeleton and underlying movement animations. [The score](../../Adapters/DreamSkillPlayground/Source/DreamSkillPlayground/Private/CourtScore.cpp) uses generated stereo sound. X relinquishes the local camera and fades the score while gameplay continues.
+
+For a dedicated review, add `-DreamCourtCinema` to the Development probe below. It alternates blade and lance with scripted starting positions and guard levels. Add `-DreamCourtStress` to reset during both shots and skip during the execution. The log records the weapon segment separation, distance to the chest joint, camera handoff and remaining render-target bytes. With `-DreamCourtReel`, the cinematic review saves every second frame. The 48 kHz float files use stereo interleaved samples for Score, mono for Impact and simulation frame numbers for start times. ScoreStop markers specify the fade duration in milliseconds.
 
 ## Source and integration
 
