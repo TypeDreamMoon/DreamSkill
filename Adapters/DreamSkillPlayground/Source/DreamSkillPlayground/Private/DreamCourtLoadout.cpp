@@ -4,6 +4,7 @@
 #include "DreamCourtAnim.h"
 #include "CourtChoreography.h"
 #include "CourtRegalia.h"
+#include "CourtArms.h"
 #include "DreamAnimSet.h"
 #include "DreamSkillAnimator.h"
 #include "DreamSkillCombatComponent.h"
@@ -134,9 +135,10 @@ bool ADreamCourtFighter::EquipCourt(ADreamCourtMode& Arena, bool Enemy, bool Pol
 	auto* Neon = UMaterialInstanceDynamic::Create(Arena.Glow, Weapon);
 	Neon->SetVectorParameterValue(TEXT("Color"), Tint*3.3f);
 	Weapon->SetMaterial(0, Neon);
-	Weapon->SetRelativeScale3D(bLance ? FVector(.038,.038,2.05) : FVector(.046,.019,1.12));
+	Weapon->SetRelativeScale3D(bLance ? FVector(.009,.009,2.05) : FVector(.009,.009,1.12));
 	Weapon->SetRelativeRotation(FRotator(0,0,-90));
 	Weapon->SetRelativeLocation(FVector(0,bLance?21:44,0));
+	UE::GlassCourt::Forge(*this,*Weapon);
 
 	FDreamSkillProjectHooks Policy;
 	Policy.Validate = [this](const FDreamSkillRequest& R) -> FName
