@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskWorkspace.h"
+#include "Framework/Commands/UIAction.h"
 #include "DskSlate.h"
 #include "SDskGraph.h"
 #include "SDskRegisteredTracks.h"
@@ -65,24 +66,14 @@ namespace UE::DreamSkill::Editor
 			{
 				return OnTimeline ? FReply::Handled() : FReply::Unhandled();
 			}
-			if (Document->Undo(Key == EKeys::Y || Input.bShift)) { Refresh(); }
+			HistoryAction(Key == EKeys::Y || Input.bShift).Execute();
 			return FReply::Handled();
 		}
 
 		if (Command >= EStudioCommand::Play && !OnTimeline) { return FReply::Unhandled(); }
 		if (Command >= EStudioCommand::Play && !Document->Valid()) { return FReply::Handled(); }
 		if (Event.IsRepeat() && Command != EStudioCommand::Back && Command != EStudioCommand::Forward) { return FReply::Handled(); }
-		switch (Command)
-		{
-		case EStudioCommand::Open: Browse(); break;
-		case EStudioCommand::Save: Save(); break;
-		case EStudioCommand::SaveAll: SaveAll(); break;
-		case EStudioCommand::Validate: CheckSet(); break;
-		case EStudioCommand::Play: TogglePlay(); break;
-		case EStudioCommand::Back: StepFrame(-1); break;
-		case EStudioCommand::Forward: StepFrame(1); break;
-		default: return FReply::Unhandled();
-		}
+		StudioAction(Command).Execute();
 		return FReply::Handled();
 	}
 

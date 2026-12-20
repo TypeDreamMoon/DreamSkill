@@ -16,7 +16,6 @@
 #include "Interfaces/IPluginManager.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SScrollBox.h"
-#include "Widgets/Input/SComboButton.h"
 
 namespace UE::DreamSkill::Editor
 {
@@ -156,11 +155,6 @@ namespace UE::DreamSkill::Editor
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Text_Lambda([this] { return Document->Valid() ? FText::FromString(Document->Set().SetId.ToString() + TEXT("     /     ") + Selected.ToString()) : FText::GetEmpty(); })
 			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
-			[
-				SNew(SComboButton).ButtonStyle(&Studio::Flat()).OnGetMenuContent(this, &SDskWorkspace::WindowMenu)
-					.IsEnabled_Lambda([this] { return bPanesReady; }).ButtonContent()[Studio::Label(TEXT("窗口"))]
-			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[SNew(SBox).IsEnabled_Lambda([this] { return bPanesReady; })
 				[Studio::Tool("Icons.Play", TEXT("沙盒"), [this] { FocusPane(EPane::Sandbox); }, TEXT("在独立世界中实战测试当前草稿"), FStyleColors::AccentBlue)]]
@@ -210,22 +204,8 @@ namespace UE::DreamSkill::Editor
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Plus", TEXT("从模板创建"), [this] { OpenTemplates(); }, TEXT("选择战斗或交互模板"), FStyleColors::ForegroundHover), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); })]
-				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("默认 Ctrl+O"), FStyleColors::AccentBlue), 4, true)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("两段连招"), [this] { OpenExample(); }), 4, true)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("分层打击示例"), [this] { OpenLayered(); }, TEXT("使用 Manny 模板、Niagara 和 DreamStage 轨道")), 4, true)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("多人对战示例"), [this] { OpenDuel(); }), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("打开 .dsks 文件"), FStyleColors::AccentBlue), 4, true)]
 			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 10, 0, 0)
-			[SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Play", TEXT("机关与护盾示例    ·    角色与时钟"), [this] { OpenMinimal(); },
-					TEXT("查看无骨架开门和被动护盾的显式角色"), FStyleColors::AccentBlue)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Tool("Icons.Play", TEXT("双人交互示例    ·    月影 / 追击 / 救援"),
-					[this] { OpenPaired(); }, TEXT("在同一视口检查两套骨架、接触与同步"), FStyleColors::AccentBlue)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Tool("Icons.Play", TEXT("星海终焉示例"),
-					[this] { OpenStarfall(); }, TEXT("比较局部曝光、原场景、短版和关闭演出"), FStyleColors::AccentBlue)]]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 10, 0, 0)
-			[Studio::Tool("Icons.Play", TEXT("摄影机轨迹示例    ·    环绕 / 推轨 / Sequencer"), [this] { OpenCameraRig(); },
-				TEXT("在自由视口编辑镜头，画中画同步预览"), FStyleColors::AccentBlue)]
 		];
 	}
 

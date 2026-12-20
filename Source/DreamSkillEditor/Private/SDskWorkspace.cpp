@@ -55,6 +55,7 @@ namespace UE::DreamSkill::Editor
 		ChildSlot
 		[
 			Studio::Surface(FStyleColors::Background, SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[MenuBar()]
 			+ SVerticalBox::Slot().AutoHeight()[HeaderBar()]
 			+ SVerticalBox::Slot().FillHeight(1).Padding(0, 4)
 			[

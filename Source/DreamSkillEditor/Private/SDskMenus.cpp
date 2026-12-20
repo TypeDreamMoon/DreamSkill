@@ -1,0 +1,147 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "SDskWorkspace.h"
+#include "DskLivePreview.h"
+#include "DskSlate.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Styling/AppStyle.h"
+#include "Widgets/Docking/SDockTab.h"
+
+namespace UE::DreamSkill::Editor
+{
+	FUIAction SDskWorkspace::StudioAction(EStudioCommand Command)
+	{
+		return FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, Command]
+		{
+			switch (Command)
+			{
+			case EStudioCommand::Open: Browse(); break;
+			case EStudioCommand::Save: Save(); break;
+			case EStudioCommand::SaveAll: SaveAll(); break;
+			case EStudioCommand::Validate: CheckSet(); break;
+			case EStudioCommand::Play: TogglePlay(); break;
+			case EStudioCommand::Back: StepFrame(-1); break;
+			case EStudioCommand::Forward: StepFrame(1); break;
+			default: break;
+			}
+		}), FCanExecuteAction::CreateSPLambda(SharedThis(this), [this, Command]
+		{
+			switch (Command)
+			{
+			case EStudioCommand::Open: return true;
+			case EStudioCommand::Save: return Document->Dirty(Document->Current());
+			case EStudioCommand::SaveAll: return Document->Dirty();
+			case EStudioCommand::Validate: return !Document->Root().IsEmpty();
+			default: return Document->Valid();
+			}
+		}));
+	}
+
+	FUIAction SDskWorkspace::HistoryAction(bool Redo)
+	{
+		return FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, Redo]
+		{
+			if (Document->Undo(Redo)) { Refresh(); }
+		}), FCanExecuteAction::CreateSPLambda(SharedThis(this), [this, Redo] { return Document->CanUndo(Redo); }));
+	}
+
+	FUIAction SDskWorkspace::PaneAction(EPane Pane)
+	{
+		return FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::FocusPane, Pane),
+			FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return bPanesReady && !bRestoring; }));
+	}
+
+	FUIAction SDskWorkspace::PreviewAction()
+	{
+		return FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { ApplyToPIE(Document->Set(), Status); }),
+			FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return Document->Valid(); }));
+	}
+
+	TSharedRef<SWidget> SDskWorkspace::MenuBar()
+	{
+		FMenuBarBuilder Bar(nullptr, nullptr, &FAppStyle::Get());
+		auto Group = [this, &Bar](const FText& Name, void (SDskWorkspace::*Fill)(FMenuBuilder&))
+		{
+			Bar.AddPullDownMenu(Name, {}, FNewMenuDelegate::CreateSP(SharedThis(this), Fill));
+		};
+		Group(INVTEXT("文件"), &SDskWorkspace::FileMenu);
+		Group(INVTEXT("编辑"), &SDskWorkspace::EditMenu);
+		Group(INVTEXT("调试"), &SDskWorkspace::DebugMenu);
+		Group(INVTEXT("窗口"), &SDskWorkspace::WindowMenu);
+		Group(INVTEXT("工具"), &SDskWorkspace::ToolsMenu);
+		Group(INVTEXT("示例"), &SDskWorkspace::ExamplesMenu);
+		const auto Widget = Bar.MakeWidget();
+		// Detached test harnesses have no window chrome. A real editor tab owns its
+		// menu through its local manager, so switching tabs restores the host menu.
+		if (TestOwner) { return Widget; }
+		PaneManager->SetAllowWindowMenuBar(true);
+		PaneManager->SetMenuMultiBox(Bar.GetMultiBox(), Widget);
+		return SNullWidget::NullWidget;
+	}
+
+	void SDskWorkspace::AddStudioEntry(FMenuBuilder& Menu, EStudioCommand Command, FName Icon, const FText& Tip)
+	{
+		Menu.AddMenuEntry(FText::FromString(FStudioPreferences::Title(Command)), Tip,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), Icon), StudioAction(Command), NAME_None,
+			EUserInterfaceActionType::Button, NAME_None, Preferences.Chord(Command).GetInputText());
+	}
+
+	void SDskWorkspace::FileMenu(FMenuBuilder& Menu)
+	{
+		Menu.BeginSection("Create", INVTEXT("技能集"));
+		Menu.AddMenuEntry(INVTEXT("从模板创建…"), INVTEXT("浏览模板库并检查所需资源"), Icons::Get("Skills"),
+			FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::OpenTemplates)));
+		Menu.AddMenuEntry(INVTEXT("新建技能集…"), INVTEXT("新建技能集与首个技能"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+			FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::NewSkill, false)));
+		Menu.AddMenuEntry(INVTEXT("添加技能…"), INVTEXT("向当前技能集添加技能与输入路由"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.AddCircle"),
+			FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::NewSkill, true),
+				FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return Document->Valid(); })));
+		AddStudioEntry(Menu, EStudioCommand::Open, "Icons.FolderOpen", INVTEXT("打开 .dsks 文件"));
+		Menu.EndSection();
+		Menu.BeginSection("Files", INVTEXT("源码"));
+		AddStudioEntry(Menu, EStudioCommand::Save, "Icons.Save", INVTEXT("仅保存当前源文件"));
+		AddStudioEntry(Menu, EStudioCommand::SaveAll, "Icons.SaveModified", INVTEXT("校验并保存所有改动的技能文件"));
+		Menu.AddMenuEntry(INVTEXT("迁移副本…"), INVTEXT("将完整草稿及模板预览清单导出到新目录"), Icons::Get("Files"),
+			FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::ExportBundle),
+				FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return Document->Valid(); })));
+		Menu.EndSection();
+	}
+
+	void SDskWorkspace::EditMenu(FMenuBuilder& Menu)
+	{
+		Menu.AddMenuEntry(INVTEXT("撤销源码修改"), {}, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Rotate90CounterClockwise"),
+			HistoryAction(false), NAME_None, EUserInterfaceActionType::Button, NAME_None, FInputChord(EModifierKey::Control, EKeys::Z).GetInputText());
+		Menu.AddMenuEntry(INVTEXT("重做源码修改"), {}, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Rotate90Clockwise"),
+			HistoryAction(true), NAME_None, EUserInterfaceActionType::Button, NAME_None, FInputChord(EModifierKey::Control, EKeys::Y).GetInputText());
+		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("批量编辑"), INVTEXT("跨动作复制、平移片段或重命名动作"), Icons::Get("Details"), PaneAction(EPane::Batch));
+		Menu.AddSubMenu(INVTEXT("快捷键与偏好"), INVTEXT("修改当前项目的工作区快捷键"),
+			FNewMenuDelegate::CreateSPLambda(SharedThis(this), [this](FMenuBuilder& Submenu)
+			{
+				Submenu.AddWidget(PreferencesPane(), FText::GetEmpty(), true, false);
+			}), true, {}, false);
+	}
+
+	void SDskWorkspace::DebugMenu(FMenuBuilder& Menu)
+	{
+		Menu.BeginSection("Timeline", INVTEXT("时间轴"));
+		AddStudioEntry(Menu, EStudioCommand::Play, "Icons.Play", INVTEXT("播放或暂停当前动作"));
+		AddStudioEntry(Menu, EStudioCommand::Back, "Icons.ArrowLeft", INVTEXT("向前逐帧查看"));
+		AddStudioEntry(Menu, EStudioCommand::Forward, "Icons.ArrowRight", INVTEXT("向后逐帧查看"));
+		Menu.EndSection();
+		Menu.BeginSection("Run", INVTEXT("运行"));
+		Menu.AddMenuEntry(INVTEXT("输入回放"), {}, Icons::Get("Replay"), PaneAction(EPane::Replay));
+		Menu.AddMenuEntry(INVTEXT("战斗沙盒"), INVTEXT("在独立世界中测试当前草稿"), Icons::Get("Duel"), PaneAction(EPane::Sandbox));
+		Menu.AddMenuEntry(INVTEXT("应用到 PIE"), INVTEXT("将草稿应用到独立 PIE 的选定角色，不保存文件。"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"), PreviewAction());
+		Menu.EndSection();
+	}
+
+	void SDskWorkspace::ToolsMenu(FMenuBuilder& Menu)
+	{
+		AddStudioEntry(Menu, EStudioCommand::Validate, "Icons.Check", INVTEXT("校验整个技能集并定位问题"));
+		Menu.AddMenuEntry(INVTEXT("诊断中心"), INVTEXT("检查资源、源码与执行后端"), Icons::Get("Source"), PaneAction(EPane::Diagnostics));
+		Menu.AddMenuEntry(INVTEXT("资源绑定"), INVTEXT("查看预览资源"), Icons::Get("Bindings"), PaneAction(EPane::Bindings));
+		Menu.AddMenuEntry(INVTEXT("注册轨道"), {}, Icons::Get("Timeline"), PaneAction(EPane::Registered));
+	}
+}

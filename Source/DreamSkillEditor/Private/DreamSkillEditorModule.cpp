@@ -37,7 +37,7 @@ public:
 		UE::DreamSkill::Editor::MCP::Startup();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
 		{
-			const auto Tab = SNew(SDockTab).TabRole(ETabRole::NomadTab);
+			const auto Tab = SNew(SDockTab).TabRole(ETabRole::MajorTab);
 			const auto Panel = SNew(UE::DreamSkill::Editor::SDskWorkspace).OwnerTab(Tab);
 			Tab->SetCanCloseTab(SDockTab::FCanCloseTab::CreateSP(Panel, &UE::DreamSkill::Editor::SDskWorkspace::ConfirmDiscard));
 			Tab->SetContent(Panel);

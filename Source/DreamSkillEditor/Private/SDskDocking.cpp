@@ -181,7 +181,7 @@ namespace UE::DreamSkill::Editor
 		if (bRestoring || Preferences.Layout == Layout) { return; }
 		if (bPanesReady) { PaneManager->SavePersistentLayout(); }
 		Preferences.Layout = Layout;
-		RestorePanes(false);
+		if (bPanesReady) { RestorePanes(false); }
 		SavePreferences();
 	}
 
@@ -291,9 +291,8 @@ namespace UE::DreamSkill::Editor
 		Activated(Pane);
 	}
 
-	TSharedRef<SWidget> SDskWorkspace::WindowMenu()
+	void SDskWorkspace::WindowMenu(FMenuBuilder& Menu)
 	{
-		FMenuBuilder Menu(true, nullptr);
 		Menu.AddSubMenu(INVTEXT("工作区布局"), INVTEXT("各布局单独记住停靠位置，切换时保留草稿。"),
 			FNewMenuDelegate::CreateSPLambda(SharedThis(this), [this](FMenuBuilder& Submenu)
 			{
@@ -308,26 +307,20 @@ namespace UE::DreamSkill::Editor
 				Add(EStudioLayout::Presentation, INVTEXT("演出"), INVTEXT("放大预览，查看镜头与演出轨道"));
 				Add(EStudioLayout::Script, INVTEXT("脚本调试"), INVTEXT("文件、源码、回放和诊断中心"));
 			}));
-		Menu.AddSubMenu(INVTEXT("快捷键与偏好"), INVTEXT("设置本机当前项目的工作区快捷键"),
-			FNewMenuDelegate::CreateSPLambda(SharedThis(this), [this](FMenuBuilder& Submenu)
-			{
-				Submenu.AddWidget(PreferencesPane(), FText::GetEmpty(), true, false);
-			}), true, {}, false);
 		Menu.AddMenuEntry(INVTEXT("恢复默认布局"), INVTEXT("只重置当前布局的停靠位置，保留当前草稿和其他布局。"), {},
-			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { RestorePanes(true); })));
-		Menu.AddMenuSeparator();
-		Menu.AddMenuEntry(INVTEXT("模板库"), INVTEXT("从模板创建技能集"), {},
-			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenTemplates(); })));
-		Menu.AddMenuEntry(INVTEXT("迁移副本"), INVTEXT("导出当前技能集的迁移副本"), {},
-			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { ExportBundle(); })));
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { RestorePanes(true); }),
+				FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return bPanesReady; })));
 		Menu.AddMenuSeparator();
 		for (int32 I = 0; I < PaneContent.Num(); ++I)
 		{
 			const auto& Spec = Docking::Panes[I];
 			Menu.AddMenuEntry(FText::FromString(Spec.Title), {}, Icons::Get(Spec.Icon),
-				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, I] { FocusPane(EPane(I)); })));
+				PaneAction(EPane(I)));
 		}
-		Menu.AddMenuSeparator();
+	}
+
+	void SDskWorkspace::ExamplesMenu(FMenuBuilder& Menu)
+	{
 		Menu.AddMenuEntry(INVTEXT("摄影机轨迹示例"), INVTEXT("编辑环绕与推轨镜头，在画中画查看最终机位"), Icons::Get("Preview"),
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenCameraRig(); })));
 		Menu.AddMenuEntry(INVTEXT("星海终焉示例"), INVTEXT("对照观看者策略与本地镜头回场"), Icons::Get("Preview"),
@@ -342,6 +335,5 @@ namespace UE::DreamSkill::Editor
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenLayered(); })));
 		Menu.AddMenuEntry(INVTEXT("两段连招示例"), INVTEXT("查看输入缓冲和连招窗口"), {},
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenExample(); })));
-		return Menu.MakeWidget();
 	}
 }

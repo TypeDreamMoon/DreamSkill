@@ -10,6 +10,8 @@
 #include "UObject/StrongObjectPtr.h"
 
 struct FAssetData;
+struct FUIAction;
+class FMenuBuilder;
 class SBox;
 class SDockTab;
 class SMultiLineEditableTextBox;
@@ -92,7 +94,18 @@ namespace UE::DreamSkill::Editor
 		void ClosePanes();
 		void FocusPane(EPane Pane);
 		void Activated(EPane Pane);
-		TSharedRef<SWidget> WindowMenu();
+		TSharedRef<SWidget> MenuBar();
+		void AddStudioEntry(FMenuBuilder& Menu, EStudioCommand Command, FName Icon, const FText& Tip);
+		void FileMenu(FMenuBuilder& Menu);
+		void EditMenu(FMenuBuilder& Menu);
+		void DebugMenu(FMenuBuilder& Menu);
+		void WindowMenu(FMenuBuilder& Menu);
+		void ToolsMenu(FMenuBuilder& Menu);
+		void ExamplesMenu(FMenuBuilder& Menu);
+		FUIAction StudioAction(EStudioCommand Command);
+		FUIAction HistoryAction(bool Redo);
+		FUIAction PaneAction(EPane Pane);
+		FUIAction PreviewAction();
 		TSharedRef<SWidget> Browser(bool bSources);
 		TSharedRef<SWidget> SourcePane();
 		TSharedRef<SWidget> GraphPane();
