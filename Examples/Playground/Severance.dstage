@@ -1,0 +1,17 @@
+stage Severance
+  duration 1.46s
+  shots
+    Pursuit local (-118, 223, 58) rot (-3.74, -50.02, 5) of Hero fov 47
+    Cross local (13, 247, 5) rot (7.71, -78.51, -2) of Hero fov 47
+    Bind local (97, 177, 34) rot (5.52, -100.16, -7) of Hero fov 40
+    Trace local (47, 146, 47) rot (0.40, -77.60, -5) of Hero fov 43
+    Verdict local (142, 265, 27) rot (2.33, -105.48, 4) of Hero fov 47
+    Wake local (218, 352, 65) rot (-6.10, -113.36, 1) of Hero fov 52
+  camera
+    0s cut -> Pursuit hard
+    0.05s blend -> Cross 0.32s
+    0.40s cut -> Bind hard
+    0.48s blend -> Trace 0.29s
+    0.82s cut -> Verdict hard
+    0.90s blend -> Wake 0.29s
+    1.21s blend back 0.22s

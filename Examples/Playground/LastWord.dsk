@@ -13,11 +13,25 @@ Skill LastWord
     }
     Action Cast {
         Duration = 1460ms
+        Stage = "Severance.dstage"
+        StageClock = Action
+        Roles { Hero = Self }
         Markers {
             Align = 210ms
             Contact = 630ms
             Impact = 890ms
             Release = 1260ms
+            Recover = 1430ms
+        }
+        View {
+            Mode = Override
+            Enter = @Align
+            Return = @Release
+            Recover = @Recover
+            Fade = 80ms
+            HideHUD = true
+            BlockMove = true
+            BlockLook = true
         }
         Timeline {
             anim

@@ -1,17 +1,26 @@
 stage Prism
   duration 3.3s
   shots
-    Draw local (-270, 365, 105) rot (-3, -54, 0) of Hero fov 56
-    Reveal local (240, 280, 110) rot (-2, -131, 3) of Hero fov 45
-    Zenith local (195, -105, 140) rot (-5, 151, -4) of Hero fov 37
-    Shatter local (260, -520, 48) rot (6, 116, 4) of Hero fov 54
-    ReturnShot local (-340, 280, 150) rot (-9, -39, 0) of Hero fov 57
+    Draw local (-180, 242, 24) rot (-1.30, -51.57, 5) of Hero fov 51
+    Ascend local (295, 145, -27) rot (9.99, -152.87, -6) of Hero fov 51
+    Aureole local (462, 10, -26) rot (6.23, -178.75, -2) of Hero fov 53
+    Crown local (445, -90, -15) rot (7.23, 168.44, 1) of Hero fov 51
+    Visor local (132, -74, 85) rot (-7.90, 150.72, 4) of Hero fov 34
+    Gather local (152, 6, 65) rot (-1.88, -177.74, -3) of Hero fov 33
+    Edge local (202, 155, 19) rot (7.66, -140.79, 7) of Hero fov 48
+    Unseal local (387, 192, -16) rot (5.22, -152.51, 3) of Hero fov 56
+    Fall local (-246, 358, 88) rot (-9.51, -49.39, -5) of Hero fov 57
+    Judgment local (-483, 330, 179) rot (-14.12, -31.24, 0) of Hero fov 67
   camera
     0s cut -> Draw hard
-    0.26s blend -> Reveal 0.3s
-    0.6s push 40cm over 0.7s
-    1.45s cut -> Zenith hard
-    1.52s push 25cm over 0.77s
-    2.42s cut -> Shatter hard
-    2.45s blend -> ReturnShot 0.16s
-    2.91s blend back 0.18s
+    0.12s push 38cm over 0.29s
+    0.43s cut -> Ascend hard
+    0.59s blend -> Aureole 0.42s
+    1.04s blend -> Crown 0.37s
+    1.45s cut -> Visor hard
+    1.54s blend -> Gather 0.41s
+    1.98s cut -> Edge hard
+    2.04s blend -> Unseal 0.32s
+    2.42s cut -> Fall hard
+    2.50s blend -> Judgment 0.22s
+    2.86s blend back 0.24s
