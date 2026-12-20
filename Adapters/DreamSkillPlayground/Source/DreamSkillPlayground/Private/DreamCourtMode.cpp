@@ -73,6 +73,7 @@ void ADreamCourtMode::Key(FKey Button, bool Down)
 	if (Button == EKeys::Enter && Down) { ResetDuel(); return; }
 	if (Button == EKeys::H && Down) { bHints=!bHints; return; }
 	if (Button == EKeys::I && Down) { bAI=!bAI; Signal(bAI?TEXT("Regent awake"):TEXT("Practice   /   AI paused")); return; }
+	if (Down && (Button==EKeys::X || Button==EKeys::Gamepad_FaceButton_Top)) { Hero->SkipPerformance(); return; }
 	if (Hero->State.Health<=0 || Boss->State.Health<=0) { return; }
 	if (Button == EKeys::RightMouseButton || Button==EKeys::Gamepad_LeftTrigger)
 	{
@@ -86,11 +87,6 @@ void ADreamCourtMode::Key(FKey Button, bool Down)
 		return;
 	}
 	if (!Down) { return; }
-	if (Button==EKeys::X || Button==EKeys::Gamepad_FaceButton_Top)
-	{
-		Hero->SkipPerformance();
-		return;
-	}
 	if (Button==EKeys::Tab || Button==EKeys::Gamepad_DPad_Left)
 	{
 		if (!Hero->Move.IsNone() || Hero->State.Stun>0 || Hero->State.Freeze>0 || Hero->GetCharacterMovement()->IsFalling()) { return; }

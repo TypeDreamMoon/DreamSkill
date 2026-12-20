@@ -58,8 +58,9 @@ void ADreamCourtFighter::StartExecution()
 	GetCharacterMovement()->StopMovementImmediately();
 	Face(Partner);
 	Partner->Face(this);
-	const FVector Target = Partner->GetActorLocation() - GetActorForwardVector()*122.;
-	SetActorLocation(Target,true);
+	BindStart = GetActorLocation();
+	BindGoal = Partner->GetActorLocation() - GetActorForwardVector()*122.;
+	BindGoal.Z = BindStart.Z;
 	Partner->React("Hurt");
 	Court->Signal(TEXT("FINAL WORD"));
 }

@@ -70,6 +70,8 @@ public:
 	bool bEnemy = false, bLance = false, bCaught = false, bConfirmed = false, bStaggerPending = false;
 	bool bDeathPose = false, bSkip = false, bAirSpent = false;
 	FVector Direction = FVector::ForwardVector;
+	FVector BindStart = FVector::ZeroVector;
+	FVector BindGoal = FVector::ZeroVector;
 	int32 Phase = 1;
 };
 

@@ -92,7 +92,7 @@ bool ADreamCourtFighter::StartMove(FName Intent)
 		CancelMove();
 		Court->Record("Cancel");
 	}
-	if (Intent != TEXT("Dodge") && (bEnemy || Court->bLock)) { Face(Partner); }
+	if (Intent != TEXT("Dodge") && (bEnemy || Court->bLock || Intent=="Execute")) { Face(Partner); }
 	Direction = GetActorForwardVector();
 	if (Intent == TEXT("Dodge"))
 	{
@@ -192,7 +192,20 @@ void ADreamCourtFighter::Step(float Seconds)
 	}
 	if (Action)
 	{
+		const float Previous = Local;
 		Local = FMath::Min(float(Action->DurationMs), Local+Dt*1000);
+		if (Move=="Execute" && Previous<Marker("Align"))
+		{
+			const float Alpha = FMath::SmoothStep(0.f, float(Marker("Align")), Local);
+			SetActorLocation(FMath::Lerp(BindStart, BindGoal, Alpha), true);
+			// An obstruction cannot let a missed pair apply its contact.
+			if (Local>=Marker("Align") && FVector::Dist2D(GetActorLocation(), BindGoal)>3.)
+			{
+				CancelMove();
+				Court->Signal(TEXT("No room for the finish"));
+				return;
+			}
+		}
 		SyncGuard();
 		const auto Handle = Skills->Current();
 		const int32 Sample = FMath::FloorToInt(Local);
