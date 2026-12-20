@@ -82,7 +82,7 @@ bool ADreamCourtFighter::EquipCourt(ADreamCourtMode& Arena, bool Enemy, bool Pol
 	Load("Cut3", Polearm ? First : Third);
 	Load("Cut4", Polearm ? Second : First);
 	Load("Cut5", Charged);
-	Load("Heavy", Polearm ? Third : Charged);
+	Load("Heavy", Charged);
 	Load("Rise", Second);
 	Load("Air", Third);
 	Load("Rush", Polearm ? First : Third);
@@ -193,7 +193,13 @@ void ADreamCourtFighter::UpdateWeapon()
 {
 	if (auto* Graph = Cast<UDreamCourtAnim>(GetMesh()->GetAnimInstance()))
 	{
-		const FVector Grip = Weapon->GetComponentLocation() - Weapon->GetUpVector()*43.;
+		const FVector Hand = GetMesh()->GetSocketLocation(TEXT("hand_r"));
+		const float Arc = Marker("Impact")>0 ?
+			FMath::SmoothStep(-165.f, 170.f, Local-Marker("Impact")) : 0.f;
+		const float Angle = bLance ? -47.f : -70.f+Arc*147.f;
+		const FVector Axis = GetActorQuat().RotateVector(FRotator(bLance?23.f:18.f+26.f*Arc,Angle,0).Vector());
+		Weapon->SetWorldLocationAndRotation(Hand+Axis*(bLance?49:46), FRotationMatrix::MakeFromZ(Axis).Rotator());
+		const FVector Grip = Hand + Axis*42.;
 		Graph->GripLocation = GetMesh()->GetComponentTransform().InverseTransformPosition(Grip);
 		Graph->GripAlpha = bLance && State.Health > 0 && !bCaught && State.Stun <= 0 ? .91f : 0.f;
 	}

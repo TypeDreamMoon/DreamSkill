@@ -19,7 +19,8 @@ void ADreamCourtFighter::BindPrism()
 	FDreamSkillSpaceBinding Binding;
 	Binding.Mesh = GetMesh();
 	Binding.Weapon = Weapon;
-	Binding.SourceToRealm = GetActorTransform().Inverse();
+	// Mesh origin is at the feet. Preserve capsule half-height above the stage floor.
+	Binding.SourceToRealm = GetActorTransform().Inverse() * FTransform(FVector(0,0,92));
 	const TWeakObjectPtr<ADreamCourtFighter> Weak(this);
 	Binding.BuildScene = [Weak](UWorld& World, AActor& Proxy)
 	{
