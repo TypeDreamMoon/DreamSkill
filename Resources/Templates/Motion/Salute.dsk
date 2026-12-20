@@ -1,0 +1,13 @@
+Skill Salute
+{
+    Name = "角色敬礼"
+    Entry = Perform
+    Action Perform {
+        Duration = 900ms
+        Timeline {
+            anim
+                0ms play AS_Salute on Body master
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

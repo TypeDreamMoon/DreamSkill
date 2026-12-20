@@ -1,0 +1,5 @@
+SkillSet WardSet
+{
+    Backend = Minimal
+    Skills { Ward = PassiveShield }
+}

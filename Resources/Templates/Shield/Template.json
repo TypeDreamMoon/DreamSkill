@@ -1,0 +1,16 @@
+{
+    "Version": 1,
+    "Id": "Shield",
+    "Title": "受击护盾",
+    "Category": "战斗",
+    "Description": "自身受伤时触发 30 点护盾，冷却 1 秒。通过 Combat.Damaged 事件启动，Minimal 后端需注册 ApplyEffect(Shield, Hero, 30)。",
+    "Tags": [
+        "被动",
+        "防御",
+        "即时",
+        "Minimal"
+    ],
+    "Requires": [],
+    "SetId": "WardSet",
+    "SkillId": "PassiveShield"
+}

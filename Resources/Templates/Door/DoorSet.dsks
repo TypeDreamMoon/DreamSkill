@@ -1,0 +1,5 @@
+SkillSet DoorSet
+{
+    Backend = Minimal
+    Skills { Unlock = OpenDoor }
+}

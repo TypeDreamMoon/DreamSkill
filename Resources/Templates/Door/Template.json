@@ -1,0 +1,16 @@
+{
+    "Version": 1,
+    "Id": "Door",
+    "Title": "机关开门",
+    "Category": "交互",
+    "Description": "请求 Unlock 后触发一次开门事件，250 ms 后结束。用 Minimal 注册 Emit(Door.Unlocked) 回调来驱动机关。",
+    "Tags": [
+        "非战斗",
+        "开关",
+        "事件",
+        "Minimal"
+    ],
+    "Requires": [],
+    "SetId": "DoorSet",
+    "SkillId": "OpenDoor"
+}

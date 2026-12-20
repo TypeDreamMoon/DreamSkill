@@ -1,0 +1,10 @@
+SkillSet MotionSet
+{
+    Backend = Minimal
+    Skills { Greet = Salute }
+    Animation {
+        Channels {
+            Body = Slot(FullBody, Group = Main, Mask = All)
+        }
+    }
+}

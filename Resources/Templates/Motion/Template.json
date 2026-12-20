@@ -1,0 +1,16 @@
+{
+    "Version": 1,
+    "Id": "Motion",
+    "Title": "角色敬礼",
+    "Category": "表演",
+    "Description": "将动画序列绑定到 AS_Salute，在 Body 通道预览 900 ms 全身动作。项目运行时需接入动画驱动。",
+    "Tags": [
+        "非战斗",
+        "动画",
+        "全身",
+        "Minimal"
+    ],
+    "Requires": [],
+    "SetId": "MotionSet",
+    "SkillId": "Salute"
+}

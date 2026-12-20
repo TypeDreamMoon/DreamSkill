@@ -1,0 +1,10 @@
+Skill OpenDoor
+{
+    Name = "机关开门"
+    Entry = Open
+    Action Open {
+        Duration = 250ms
+        Execute { Emit(Door.Unlocked) }
+        Transitions { Finish -> End on Completed }
+    }
+}
