@@ -1,0 +1,23 @@
+Skill ArcBolt
+{
+    Entry = Shoot
+    Ability = GA_DreamSkill
+    Projectile Spark {
+        Actor = ArcSpark
+        Speed = 1200cm/s
+        Lifetime = 2s
+        Filter = Enemy
+        Policy = FirstTarget
+        Effect = GE_Damage
+        Power = 15
+    }
+    Action Shoot {
+        Duration = 560ms
+        Markers { Release = 160ms }
+        Timeline {
+            projectile
+                @Release spawn Spark at Self toward Aim
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

@@ -1,0 +1,8 @@
+SkillSet Sandbox
+{
+    Backend = GAS
+    Skills {
+        Strike = GuardStrike
+        Bolt = ArcBolt
+    }
+}
