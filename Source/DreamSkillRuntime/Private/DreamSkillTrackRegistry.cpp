@@ -173,10 +173,14 @@ void FDreamSkillTrackRun::Revoked(FGuid Token)
 	}
 	if (bInvalid)
 	{
-		if (auto* Component = Host.Get(); Component && Component->Current() == Handle)
+		auto* Component = Host.Get();
+		if (!Component || Component->bBusy) { return; }
+		if (Component->Pending && Component->Pending->Tracks.Get() == this)
 		{
-			Component->Stop(Handle, true);
+			UDreamSkillComponent::FScope Guard(*Component);
+			Component->AbortPending();
 		}
+		else if (Component->Current() == Handle) { Component->Stop(Handle, true); }
 	}
 }
 

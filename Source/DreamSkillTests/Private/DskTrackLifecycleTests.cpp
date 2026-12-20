@@ -141,6 +141,7 @@ namespace UE::DreamSkill::Tests::TrackLife
 		if (!TestTrue(TEXT("Deferred payment"), F.Host->Request(TEXT("Use")).Result == EDreamSkillResult::Pending)) { return false; }
 		const auto Ticket = Async->Last;
 		Catalog::Unregister(F.Handle);
+		TestTrue(TEXT("Unload immediately aborts an outstanding ticket"), !F.Host->HasPending() && Async->Aborts.Contains(Ticket.RequestId));
 		F.Handle = F.Register();
 		Async->Resolve(Ticket, EDreamSkillResult::CommittedRunning);
 		TestTrue(TEXT("Do not redirect a delayed payment to a newer registration"), F.Trace.IsEmpty() && !F.Host->IsActiveSkill()

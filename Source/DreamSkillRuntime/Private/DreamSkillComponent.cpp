@@ -18,12 +18,15 @@ UDreamSkillComponent::FScope::~FScope()
 {
 	// An ASC delegate can fire inside a commit or a project callback. Drain it only after
 	// that transaction has published (or discarded) its candidate.
+	// Provider withdrawal can race a pending submission or happen inside OnDecision.
+	if (Host.Pending && Host.Pending->Tracks && Host.Pending->Tracks->Revoked()) { Host.AbortPending(); }
 	if (Host.DeferredEnd.IsSet())
 	{
 		const bool bCancelled = Host.DeferredEnd.GetValue();
 		Host.DeferredEnd.Reset();
 		Host.Close(bCancelled, false);
 	}
+	if (Host.TrackRun && Host.TrackRun->Revoked()) { Host.Close(true, true); }
 	if (Host.bPairAbort)
 	{
 		Host.bPairAbort = false;

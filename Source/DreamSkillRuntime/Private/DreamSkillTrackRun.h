@@ -14,6 +14,7 @@ class FDreamSkillTrackRun : public TSharedFromThis<FDreamSkillTrackRun>
 public:
 	FName Prepare(UDreamSkillComponent& Host, const FDreamSkillRequest& Request);
 	bool Valid() const;
+	bool Revoked() const { return bInvalid; }
 	bool Advance(int32 Ms);
 	void Finish(bool bCancelled);
 	void Revoked(FGuid Token);
