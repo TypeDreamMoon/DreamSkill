@@ -1,0 +1,17 @@
+SkillSet CourtRegent
+{
+    Backend = GlassCourt
+    FrameRate = 60
+    InputBuffer = 180ms
+    Skills {
+        Light = RegentClaw
+        Heavy = RegentQuake
+    }
+    Animation {
+        Blueprint = AB_GlassCourt
+        AnimSet = CourtRegentMoves
+        Channels {
+            Body = Slot(DefaultSlot, Group = DefaultGroup)
+        }
+    }
+}

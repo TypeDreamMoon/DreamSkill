@@ -1,0 +1,25 @@
+Skill RegentQuake
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Hit Slam {
+        Shape = Sphere
+        Origin = Self
+        Radius = 365cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Crush
+        Power = 27
+    }
+    Action Cast {
+        Duration = 1430ms
+        Markers { Impact = 972ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Heavy on Body sync Normalized
+            hit
+                @Impact detect Slam
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

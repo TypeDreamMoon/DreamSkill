@@ -1,0 +1,25 @@
+Skill RegentClaw
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 220cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 16
+    }
+    Action Cast {
+        Duration = 1060ms
+        Markers { Impact = 660ms  }
+        Timeline {
+            anim
+                0ms play AnimSet.Cut3 on Body sync Normalized
+            hit
+                @Impact detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

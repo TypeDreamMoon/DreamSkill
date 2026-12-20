@@ -1,0 +1,30 @@
+Skill LastWord
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Hit Final {
+        Shape = Sphere
+        Origin = Self
+        Radius = 225cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Execute
+        Power = 190
+    }
+    Action Cast {
+        Duration = 1460ms
+        Markers {
+            Align = 210ms
+            Contact = 630ms
+            Impact = 890ms
+            Release = 1260ms
+        }
+        Timeline {
+            anim
+                0ms play AnimSet.Heavy on Body sync Normalized
+            hit
+                @Impact detect Final
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}
