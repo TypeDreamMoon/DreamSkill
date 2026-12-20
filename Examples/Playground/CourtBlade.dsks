@@ -1,0 +1,25 @@
+SkillSet CourtBlade
+{
+    Backend = GlassCourt
+    FrameRate = 60
+    InputBuffer = 180ms
+    Skills {
+        Light = GlassSteps
+        Heavy = BreakSeal
+        Air = Downpour
+        Dodge = Slipstream
+        Guard = MirrorGuard
+        Counter = Reversal
+        Rise = HighTide
+        Execute = LastWord
+        Ultimate = Zenith
+        Rush = Crosswind
+    }
+    Animation {
+        Blueprint = AB_GlassCourt
+        AnimSet = CourtBladeMoves
+        Channels {
+            Body = Slot(DefaultSlot, Group = DefaultGroup)
+        }
+    }
+}

@@ -1,0 +1,25 @@
+SkillSet CourtLance
+{
+    Backend = GlassCourt
+    FrameRate = 60
+    InputBuffer = 180ms
+    Skills {
+        Light = GlassSteps
+        Heavy = SolarWheel
+        Air = Downpour
+        Dodge = Slipstream
+        Guard = MirrorGuard
+        Counter = Reversal
+        Rise = HighTide
+        Execute = LastWord
+        Ultimate = Zenith
+        Rush = SunPierce
+    }
+    Animation {
+        Blueprint = AB_GlassCourt
+        AnimSet = CourtLanceMoves
+        Channels {
+            Body = Slot(DefaultSlot, Group = DefaultGroup)
+        }
+    }
+}

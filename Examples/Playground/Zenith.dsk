@@ -1,0 +1,87 @@
+Skill Zenith
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Cost { Energy = 100 }
+    Cooldown = 8s
+    Hit Horizon {
+        Shape = Sphere
+        Origin = Self
+        Radius = 1300cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Nova
+        Power = 145
+    }
+    Action Cast {
+        Duration = 3300ms
+        Stage = "Prism.dstage"
+        StageClock = Action
+        Roles { Hero = Self }
+        Markers {
+            EnterStage = 560ms
+            Charge = 1450ms
+            Release = 2420ms
+            Return = 2610ms
+            Impact = 2680ms
+            Recover = 3100ms
+        }
+        View {
+            Mode = Override
+            Enter = @EnterStage
+            Return = @Return
+            Recover = @Recover
+            Fade = 100ms
+            HideHUD = true
+            BlockMove = true
+            BlockLook = true
+        }
+        Space {
+            Mode = Hybrid
+            Scene = Prism
+            Role = Hero
+            Enter = @EnterStage
+            Return = @Return
+            Fallback = World
+            Width = 1280
+            Height = 720
+            BudgetWidth = 640
+            BudgetHeight = 360
+        }
+        Effects {
+            Dawn {
+                Kind = Light
+                Start = 570ms
+                End = 2600ms
+                Layer = Realm
+                Role = Hero
+                Parameter = Rim
+                Radius = 600cm
+                Color = (0.05, 0.72, 1)
+                Strength = 130
+                FadeIn = 500ms
+                FadeOut = 180ms
+            }
+            Flash {
+                Kind = Light
+                Start = 2260ms
+                End = 2600ms
+                Layer = Realm
+                Role = Hero
+                Parameter = Rim
+                Radius = 580cm
+                Color = (1, 0.47, 0.09)
+                Strength = 300
+                FadeIn = 160ms
+                FadeOut = 80ms
+            }
+        }
+        Timeline {
+            anim
+                0ms play AnimSet.Heavy on Body sync Normalized
+            hit
+                @Impact detect Horizon
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

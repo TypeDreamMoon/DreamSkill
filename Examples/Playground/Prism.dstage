@@ -1,0 +1,17 @@
+stage Prism
+  duration 3.3s
+  shots
+    Draw local (-270, 365, 105) rot (-3, -54, 0) of Hero fov 56
+    Reveal local (240, 280, 110) rot (-2, -131, 3) of Hero fov 45
+    Zenith local (195, -105, 140) rot (-5, 151, -4) of Hero fov 37
+    Shatter local (260, -520, 48) rot (6, 116, 4) of Hero fov 54
+    ReturnShot local (-340, 280, 150) rot (-9, -39, 0) of Hero fov 57
+  camera
+    0s cut -> Draw hard
+    0.26s blend -> Reveal 0.3s
+    0.6s push 40cm over 0.7s
+    1.45s cut -> Zenith hard
+    1.52s push 25cm over 0.77s
+    2.42s cut -> Shatter hard
+    2.45s blend -> ReturnShot 0.16s
+    2.91s blend back 0.18s
