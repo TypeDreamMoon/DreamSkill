@@ -18,7 +18,7 @@ namespace UE::DreamSkill::Tests::RealmProbe
 {
 	inline const FVector Ground(0, 0, 1000);
 
-	struct FScenery
+	struct DREAMSKILLTESTS_API FScenery
 	{
 		TRefCountPtr<UE::PackageName::IMountPoint> Mount;
 		TStrongObjectPtr<UStaticMesh> Cube, Tower, Sphere, Cone;

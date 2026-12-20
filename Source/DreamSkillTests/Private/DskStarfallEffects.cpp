@@ -9,6 +9,28 @@
 #include "AssetCompilingManager.h"
 #endif
 
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && DSK_WITH_STAGE
+#include "DskPublish.h"
+#include "Misc/Paths.h"
+
+namespace UE::DreamSkill::Tests::Starfall
+{
+	UDreamSkillSet* LoadWireSet(FString& Error)
+	{
+		Compiler::FCompiledSet Compiled;
+		TArray<Compiler::FIssue> Issues;
+		UDreamSkillSet* Set = nullptr;
+		const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks");
+		if (!Compiler::CompileSet(Path, Compiled, Issues) || !Compiler::PublishSet(Compiled, TEXT("/Game/DskStarfallProbe"), false, Set, Issues))
+		{
+			Error = Issues.IsEmpty() ? TEXT("Starfall publication failed.") : Issues[0].File + TEXT(" ") + Issues[0].Diagnostic.Message;
+			return nullptr;
+		}
+		return Set;
+	}
+}
+#endif
+
 bool UE::DreamSkill::Tests::Starfall::BindEffects(UDreamSkillPresentationComponent& Show, FString& Error)
 {
 	// Only the opt-in integration test requires the generated DreamSource packages.
