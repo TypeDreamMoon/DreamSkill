@@ -14,6 +14,7 @@
 #include "SDskTimeline.h"
 #include "SDskEffects.h"
 #include "SDskRegisteredTracks.h"
+#include "SDskDiagnostics.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IDesktopPlatform.h"
@@ -154,6 +155,7 @@ namespace UE::DreamSkill::Editor
 	{
 		if (!Document->Open(Path, Status)) { return false; }
 		Battle->ChangeDocument();
+		TemplateReferences.Reset();
 		Properties.Reset();
 		PropertyScroll->ClearChildren();
 		bSkillSheet = false;
@@ -176,6 +178,7 @@ namespace UE::DreamSkill::Editor
 		Horizontal->ScrollToStart();
 		Refresh();
 		Replay->LoadExample();
+		if (Document->Valid()) { LoadPreviewBindings(Path); }
 		return true;
 	}
 
@@ -203,28 +206,7 @@ namespace UE::DreamSkill::Editor
 
 	FReply SDskWorkspace::OnPreviewKeyDown(const FGeometry&, const FKeyEvent& Event)
 	{
-		if (Battle->HasKeyboardFocus() || Battle->HasFocusedDescendants()) { return FReply::Unhandled(); }
-		if (Timeline->HasKeyboardFocus() && Timeline->HasMouseCapture()) { return FReply::Unhandled(); }
-		if (!Event.IsControlDown())
-		{
-			if (!Document->Valid() || !Timeline->HasKeyboardFocus()) { return FReply::Unhandled(); }
-			if (Event.GetKey() == EKeys::SpaceBar) { if (!Event.IsRepeat()) { TogglePlay(); } }
-			else if (Event.GetKey() == EKeys::Left) { StepFrame(-1); }
-			else if (Event.GetKey() == EKeys::Right) { StepFrame(1); }
-			else { return FReply::Unhandled(); }
-			return FReply::Handled();
-		}
-		if (Event.GetKey() == EKeys::Enter) { CheckSet(); return FReply::Handled(); }
-		const auto Key = Event.GetKey();
-		if (Key == EKeys::S && Event.IsShiftDown()) { SaveAll(); }
-		else if (Key == EKeys::S) { Save(); }
-		else if (Key == EKeys::O) { Browse(); }
-		else if ((Key == EKeys::Z || Key == EKeys::Y) && !Replay->HasFocusedDescendants() && !Filter->HasFocusedDescendants() && !SourceFilter->HasFocusedDescendants() && !Details->HasFocusedDescendants() && !PropertyScroll->HasFocusedDescendants() && !Graph->HasFocusedDescendants() && !RigPending() && !Registered->Pending())
-		{
-			if (Document->Undo(Key == EKeys::Y || Event.IsShiftDown())) { Refresh(); }
-		}
-		else { return FReply::Unhandled(); }
-		return FReply::Handled();
+		return StudioKey(Event);
 	}
 
 	void SDskWorkspace::Refresh(bool bTyping)
@@ -256,6 +238,7 @@ namespace UE::DreamSkill::Editor
 		}
 		else { Status = TEXT("校验未通过，预览已暂停。点击诊断信息可定位源码。"); }
 		Select(Selected, PositionMs);
+		if (Diagnostics) { Diagnostics->Refresh(); }
 	}
 
 	void SDskWorkspace::Show(FString File, int32 Line, int32 Column)

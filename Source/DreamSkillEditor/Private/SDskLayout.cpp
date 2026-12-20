@@ -3,6 +3,7 @@
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
 #include "DskSkillWizard.h"
+#include "SDskDiagnostics.h"
 #include "NiagaraSystem.h"
 #include "Misc/PackageName.h"
 #include "DskSourceText.h"
@@ -24,10 +25,12 @@ namespace UE::DreamSkill::Editor
 		if (Document->Root().IsEmpty()) { return; }
 		Document->Validate();
 		Refresh();
+		if (Diagnostics) { Diagnostics->Refresh(); }
 		if (Document->Diagnostics().Num())
 		{
 			const auto& Issue = Document->Diagnostics()[0];
 			Reveal(Issue.File, Issue.Diagnostic.Span.Line, Issue.Diagnostic.Span.Column);
+			FocusPane(EPane::Diagnostics);
 		}
 	}
 
@@ -161,25 +164,26 @@ namespace UE::DreamSkill::Editor
 			+ SHorizontalBox::Slot().AutoWidth()
 			[SNew(SBox).IsEnabled_Lambda([this] { return bPanesReady; })
 				[Studio::Tool("Icons.Play", TEXT("沙盒"), [this] { FocusPane(EPane::Sandbox); }, TEXT("在独立世界中实战测试当前草稿"), FStyleColors::AccentBlue)]]
+			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", TEXT("模板库"), [this] { OpenTemplates(); }, TEXT("浏览模板，绑定预览资源并创建技能集"), FStyleColors::AccentBlue)]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); })]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[SNew(SBox).IsEnabled_Lambda([this] { return Document->Valid(); })
 				[Studio::Tool("Icons.AddCircle", TEXT("添加技能"), [this] { NewSkill(true); }, TEXT("添加到当前技能集并配置路由与输入"))]]
-			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.FolderOpen", TEXT("打开"), [this] { Browse(); }, TEXT("打开技能集  Ctrl+O"))]
+			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.FolderOpen", TEXT("打开"), [this] { Browse(); }, TEXT("打开技能集  默认 Ctrl+O"))]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SBox).IsEnabled_Lambda([this] { return Document->Dirty(Document->Current()); })
-				[Studio::Tool("Icons.Save", TEXT("保存"), [this] { Save(); }, TEXT("保存当前源文件  Ctrl+S"))]
+				[Studio::Tool("Icons.Save", TEXT("保存"), [this] { Save(); }, TEXT("保存当前源文件  默认 Ctrl+S"))]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SBox).IsEnabled_Lambda([this] { return Document->Dirty(); })
-				[Studio::Tool("Icons.SaveModified", TEXT("全部保存"), [this] { SaveAll(); }, TEXT("校验并一并保存所有改动的技能文件    Ctrl+Shift+S"))]
+				[Studio::Tool("Icons.SaveModified", TEXT("全部保存"), [this] { SaveAll(); }, TEXT("校验并一并保存所有改动的技能文件    默认 Ctrl+Shift+S"))]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90CounterClockwise", {}, [this] { if (Document->Undo()) { Refresh(); } }, TEXT("撤销源码修改  Ctrl+Z"))]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90Clockwise", {}, [this] { if (Document->Undo(true)) { Refresh(); } }, TEXT("重做  Ctrl+Y"))]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0)
-			[Studio::Tool("Icons.Check", TEXT("校验"), [this] { CheckSet(); }, TEXT("校验整个技能集  Ctrl+Enter"), FStyleColors::AccentBlue)]
+			[Studio::Tool("Icons.Check", TEXT("校验"), [this] { CheckSet(); }, TEXT("校验整个技能集  默认 Ctrl+Enter"), FStyleColors::AccentBlue)]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SBox).IsEnabled_Lambda([this] { return Document->Valid(); })
@@ -200,12 +204,13 @@ namespace UE::DreamSkill::Editor
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[Mark]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 6)[Studio::Label(TEXT("技能工作区"), FStyleColors::ForegroundHeader, 21, true)]
-			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("创建或打开 .dsks 技能集，编排动作、调整窗口并回放输入。"), FStyleColors::Foreground, 11)]
+			+ SVerticalBox::Slot().AutoHeight()[Studio::Label(TEXT("选择模板或打开 .dsks，编排动作并在战斗沙盒里试用。"), FStyleColors::Foreground, 11)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 24, 0, 0)
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); }, {}, FStyleColors::ForegroundHover), 4, true)]
-				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("Ctrl+O"), FStyleColors::AccentBlue), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Plus", TEXT("从模板创建"), [this] { OpenTemplates(); }, TEXT("选择战斗或交互模板"), FStyleColors::ForegroundHover), 4, true)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); })]
+				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("默认 Ctrl+O"), FStyleColors::AccentBlue), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("两段连招"), [this] { OpenExample(); }), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("分层打击示例"), [this] { OpenLayered(); }, TEXT("使用 Manny 模板、Niagara 和 DreamStage 轨道")), 4, true)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Studio::Surface(FStyleColors::Header, Studio::Tool("Icons.Play", TEXT("多人对战示例"), [this] { OpenDuel(); }), 4, true)]

@@ -2,6 +2,8 @@
 
 #include "SDskWorkspace.h"
 #include "DskSlate.h"
+#include "SDskBatch.h"
+#include "SDskDiagnostics.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
 #include "SDskRoles.h"
@@ -12,6 +14,9 @@
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/SlateDelegates.h"
+#include "Layout/WidgetPath.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -19,6 +24,27 @@ namespace UE::DreamSkill::Editor
 {
 	namespace Docking
 	{
+		// Floating tabs live in a different SWindow and bypass the workspace's preview key handler.
+		class SPaneKeys final : public SCompoundWidget
+		{
+		public:
+			SLATE_BEGIN_ARGS(SPaneKeys) {}
+				SLATE_DEFAULT_SLOT(FArguments, Content)
+				SLATE_EVENT(FOnKeyDown, OnPreview)
+			SLATE_END_ARGS()
+			void Construct(const FArguments& Args)
+			{
+				Preview = Args._OnPreview;
+				ChildSlot[Args._Content.Widget];
+			}
+			virtual FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override
+			{
+				return Preview.IsBound() ? Preview.Execute(Geometry, Event) : FReply::Unhandled();
+			}
+		private:
+			FOnKeyDown Preview;
+		};
+
 		struct FPanel
 		{
 			FName Id;
@@ -41,7 +67,9 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Rig", TEXT("镜头"), "Preview" },
 			{ "DreamSkill.Effects", TEXT("演出轨道"), "Timeline" },
 			{ "DreamSkill.Sandbox", TEXT("战斗沙盒"), "Duel" },
-			{ "DreamSkill.RegisteredTracks", TEXT("注册轨道"), "Timeline" }
+			{ "DreamSkill.RegisteredTracks", TEXT("注册轨道"), "Timeline" },
+			{ "DreamSkill.Batch", TEXT("批量编辑"), "Details" },
+			{ "DreamSkill.Diagnostics", TEXT("诊断中心"), "Source" }
 		};
 	}
 
@@ -56,12 +84,15 @@ namespace UE::DreamSkill::Editor
 			[this](TSharedRef<SDockTab>) { ClosePanes(); }));
 		if (bPersistPanes)
 		{
-			PaneManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateSPLambda(SharedThis(this),
-				[this](const TSharedRef<FTabManager::FLayout>& Layout)
-				{
-					if (!bRestoring && Layout->GetPrimaryArea().IsValid()) { FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, Layout); }
-				}));
+			if (const auto* Config = GConfig->FindConfigFile(GEditorPerProjectIni)) { Preferences.Load(*Config); }
 		}
+		PaneManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateSPLambda(SharedThis(this),
+			[this](const TSharedRef<FTabManager::FLayout>& Layout)
+			{
+				if (bRestoring || !bPanesReady || !Layout->GetPrimaryArea().IsValid()) { return; }
+				if (bPersistPanes) { FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, Layout); }
+				else { Preferences.SessionLayouts.Add(Layout->GetLayoutName(), Layout->ToString()); }
+			}));
 		PaneContent.SetNum(int32(EPane::Count));
 		PaneContent[int32(EPane::Skills)] = Browser(false);
 		PaneContent[int32(EPane::Files)] = Browser(true);
@@ -79,8 +110,14 @@ namespace UE::DreamSkill::Editor
 			if (!Preview->Arena->bEnabled) { Preview->UpdatePartners(1, true); }
 		};
 		PaneContent[int32(EPane::Timeline)] = TimelinePane();
+		Timeline->bMagnet = Preferences.bMagnet;
+		Timeline->bSnap = Preferences.bSnap;
+		bLoop = Preferences.bLoop;
+		Speed = Preferences.Speed;
 		PaneContent[int32(EPane::Effects)] = EffectsPane();
 		PaneContent[int32(EPane::Registered)] = SAssignNew(Registered, SDskRegisteredTracks, SharedThis(this));
+		PaneContent[int32(EPane::Batch)] = BatchPane();
+		PaneContent[int32(EPane::Diagnostics)] = DiagnosticsPane();
 		PaneContent[int32(EPane::Rig)] = RigPane();
 		PaneContent[int32(EPane::Sandbox)] = SAssignNew(Battle, SDskSandbox, Document);
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
@@ -97,6 +134,12 @@ namespace UE::DreamSkill::Editor
 		for (int32 I = 0; I < PaneContent.Num(); ++I)
 		{
 			const auto& Spec = Docking::Panes[I];
+			PaneContent[I] = SNew(Docking::SPaneKeys)
+				.OnPreview(FOnKeyDown::CreateSPLambda(SharedThis(this), [this](const FGeometry&, const FKeyEvent& Event)
+				{
+					const auto* Path = Event.GetEventPath();
+					return Path && Path->ContainsWidget(this) ? FReply::Unhandled() : StudioKey(Event);
+				}))[PaneContent[I].ToSharedRef()];
 			PaneManager->RegisterTabSpawner(Spec.Id, FOnSpawnTab::CreateSPLambda(SharedThis(this),
 				[this, I](const FSpawnTabArgs&)
 				{
@@ -111,7 +154,10 @@ namespace UE::DreamSkill::Editor
 							[Panel = Battle.ToWeakPtr()](TSharedRef<SDockTab>) { Panel.Pin()->Stop(); }));
 					}
 					return Tab;
-				})).SetDisplayName(FText::FromString(Spec.Title)).SetIcon(Icons::Get(Spec.Icon));
+				})).SetDisplayName(FText::FromString(Spec.Title)).SetIcon(Icons::Get(Spec.Icon))
+				// A floating window or the current input path may still retain the retired tab until end of frame.
+				.SetReuseTabMethod(FOnFindTabToReuse::CreateSPLambda(SharedThis(this),
+					[this](const FTabId& Id) { return PaneManager->FindExistingLiveTab(Id); }));
 		}
 	}
 
@@ -120,7 +166,7 @@ namespace UE::DreamSkill::Editor
 		if (!bPanesReady) { return; }
 		bPlaying = false;
 		Battle->Stop();
-		if (bPersistPanes && !bRestoring) { PaneManager->SavePersistentLayout(); }
+		if (!bRestoring) { PaneManager->SavePersistentLayout(); }
 		for (const auto& Spec : Docking::Panes)
 		{
 			if (const auto Tab = PaneManager->FindExistingLiveTab(FTabId(Spec.Id))) { Tab->SetContent(SNullWidget::NullWidget); }
@@ -128,6 +174,15 @@ namespace UE::DreamSkill::Editor
 		PaneManager->CloseAllAreas();
 		DockHost->SetContent(SNullWidget::NullWidget);
 		bPanesReady = false;
+	}
+
+	void SDskWorkspace::SwitchLayout(EStudioLayout Layout)
+	{
+		if (bRestoring || Preferences.Layout == Layout) { return; }
+		if (bPanesReady) { PaneManager->SavePersistentLayout(); }
+		Preferences.Layout = Layout;
+		RestorePanes(false);
+		SavePreferences();
 	}
 
 	void SDskWorkspace::RestorePanes(bool Reset)
@@ -140,19 +195,51 @@ namespace UE::DreamSkill::Editor
 			for (auto Id : Members) { Group->AddTab(Docking::Panes[int32(Id)].Id, ETabState::OpenedTab); }
 			return Group->SetForegroundTab(Docking::Panes[int32(*Members.begin())].Id);
 		};
-		const auto Default = FTabManager::NewLayout("DreamSkillWorkspace_Layout_v2")->AddArea(
-			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
-				->Split(Stack(0.185f, { EPane::Skills, EPane::Files }))
-				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(0.815f)
-					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(0.56f)
-						->Split(Stack(0.60f, { EPane::Preview, EPane::Pair, EPane::Graph, EPane::Source, EPane::Roles }))
-						->Split(Stack(0.40f, { EPane::Details, EPane::Rig, EPane::Replay, EPane::Bindings, EPane::Duel })))
-					->Split(Stack(0.44f, { EPane::Timeline, EPane::Effects, EPane::Registered }))));
+		const bool Script = Preferences.Layout == EStudioLayout::Script;
+		const bool Presentation = Preferences.Layout == EStudioLayout::Presentation;
+		// Reuse v2 for authoring, including any local floating or closed tabs.
+		const FName LayoutName = Script ? TEXT("DreamSkillScript_Layout_v1") :
+			Presentation ? TEXT("DreamSkillPresentation_Layout_v1") : TEXT("DreamSkillWorkspace_Layout_v2");
+		const auto Area = FTabManager::NewPrimaryArea();
+		const auto Default = FTabManager::NewLayout(LayoutName)->AddArea(Area);
+		if (Presentation)
+		{
+			Area->SetOrientation(Orient_Vertical)
+				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(.64f)
+					->Split(Stack(.66f, { EPane::Preview, EPane::Pair, EPane::Graph, EPane::Source, EPane::Roles }))
+					->Split(Stack(.34f, { EPane::Rig, EPane::Bindings, EPane::Details, EPane::Duel, EPane::Skills, EPane::Files })))
+				->Split(Stack(.36f, { EPane::Effects, EPane::Timeline, EPane::Registered, EPane::Replay, EPane::Batch, EPane::Diagnostics }));
+		}
+		else
+		{
+			Area->SetOrientation(Orient_Horizontal)
+				->Split(Script ? Stack(.185f, { EPane::Files, EPane::Skills }) : Stack(.185f, { EPane::Skills, EPane::Files }))
+				->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)->SetSizeCoefficient(.815f)
+					->Split(FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)->SetSizeCoefficient(Script ? .65f : .56f)
+						->Split(Script ? Stack(.64f, { EPane::Source, EPane::Graph, EPane::Preview, EPane::Pair, EPane::Roles })
+							: Stack(.60f, { EPane::Preview, EPane::Pair, EPane::Graph, EPane::Source, EPane::Roles }))
+						->Split(Script ? Stack(.36f, { EPane::Replay, EPane::Details, EPane::Rig, EPane::Bindings, EPane::Duel })
+							: Stack(.40f, { EPane::Details, EPane::Rig, EPane::Replay, EPane::Bindings, EPane::Duel })))
+					->Split(Script ? Stack(.35f, { EPane::Diagnostics, EPane::Batch, EPane::Timeline, EPane::Effects, EPane::Registered })
+						: Stack(.44f, { EPane::Timeline, EPane::Effects, EPane::Registered, EPane::Batch, EPane::Diagnostics })));
+		}
 		auto Layout = bPersistPanes && !Reset ? FLayoutSaveRestore::LoadFromConfig(GEditorLayoutIni, Default) : Default;
-		if (Layout != Default)
+		if (!bPersistPanes && !Reset)
+		{
+			if (const auto* Snapshot = Preferences.SessionLayouts.Find(LayoutName))
+			{
+				const auto Saved = FTabManager::FLayout::NewFromString(*Snapshot);
+				if (Saved && Saved->GetPrimaryArea().IsValid() && Saved->GetLayoutName() == LayoutName) { Layout = Saved.ToSharedRef(); }
+			}
+		}
+		if (Layout != Default && !Script && !Presentation)
 		{
 			// Extend earlier layouts without replacing the user's dock arrangement.
 			FLayoutExtender Extender;
+			Extender.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId("DreamSkill.Diagnostics"), ETabState::OpenedTab));
+			Extender.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId("DreamSkill.Batch"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
 				FTabManager::FTab(FTabId("DreamSkill.RegisteredTracks"), ETabState::OpenedTab));
 			Extender.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
@@ -182,6 +269,8 @@ namespace UE::DreamSkill::Editor
 		{
 		case EPane::Sandbox: bPlaying = false; break;
 		case EPane::Registered: Registered->Poll(); break;
+		case EPane::Batch: BatchPanel->Refresh(Document, Selected); break;
+		case EPane::Diagnostics: Diagnostics->Refresh(); break;
 		case EPane::Graph: ViewMode = EView::Graph; break;
 		case EPane::Source: ViewMode = EView::Source; break;
 		case EPane::Preview: ViewMode = EView::Preview; break;
@@ -205,6 +294,33 @@ namespace UE::DreamSkill::Editor
 	TSharedRef<SWidget> SDskWorkspace::WindowMenu()
 	{
 		FMenuBuilder Menu(true, nullptr);
+		Menu.AddSubMenu(INVTEXT("工作区布局"), INVTEXT("各布局单独记住停靠位置，切换时保留草稿。"),
+			FNewMenuDelegate::CreateSPLambda(SharedThis(this), [this](FMenuBuilder& Submenu)
+			{
+				auto Add = [this, &Submenu](EStudioLayout Layout, const FText& Title, const FText& Tip)
+				{
+					Submenu.AddMenuEntry(Title, Tip, {}, FUIAction(
+						FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::SwitchLayout, Layout),
+						FCanExecuteAction(), FIsActionChecked::CreateSPLambda(SharedThis(this),
+							[this, Layout] { return Preferences.Layout == Layout; })), NAME_None, EUserInterfaceActionType::RadioButton);
+				};
+				Add(EStudioLayout::Authoring, INVTEXT("制作"), INVTEXT("技能、预览、属性和时间轴"));
+				Add(EStudioLayout::Presentation, INVTEXT("演出"), INVTEXT("放大预览，查看镜头与演出轨道"));
+				Add(EStudioLayout::Script, INVTEXT("脚本调试"), INVTEXT("文件、源码、回放和诊断中心"));
+			}));
+		Menu.AddSubMenu(INVTEXT("快捷键与偏好"), INVTEXT("设置本机当前项目的工作区快捷键"),
+			FNewMenuDelegate::CreateSPLambda(SharedThis(this), [this](FMenuBuilder& Submenu)
+			{
+				Submenu.AddWidget(PreferencesPane(), FText::GetEmpty(), true, false);
+			}), true, {}, false);
+		Menu.AddMenuEntry(INVTEXT("恢复默认布局"), INVTEXT("只重置当前布局的停靠位置，保留当前草稿和其他布局。"), {},
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { RestorePanes(true); })));
+		Menu.AddMenuSeparator();
+		Menu.AddMenuEntry(INVTEXT("模板库"), INVTEXT("从模板创建技能集"), {},
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenTemplates(); })));
+		Menu.AddMenuEntry(INVTEXT("迁移副本"), INVTEXT("导出当前技能集的迁移副本"), {},
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { ExportBundle(); })));
+		Menu.AddMenuSeparator();
 		for (int32 I = 0; I < PaneContent.Num(); ++I)
 		{
 			const auto& Spec = Docking::Panes[I];
@@ -226,9 +342,6 @@ namespace UE::DreamSkill::Editor
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenLayered(); })));
 		Menu.AddMenuEntry(INVTEXT("两段连招示例"), INVTEXT("查看输入缓冲和连招窗口"), {},
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenExample(); })));
-		Menu.AddMenuSeparator();
-		Menu.AddMenuEntry(INVTEXT("恢复默认布局"), INVTEXT("保留当前草稿和回放，重新停靠所有工作区面板。"), {},
-			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { RestorePanes(true); })));
 		return Menu.MakeWidget();
 	}
 }

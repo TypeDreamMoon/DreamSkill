@@ -9,6 +9,7 @@
 #include "SDskTimeline.h"
 #include "SDskEffects.h"
 #include "SDskRegisteredTracks.h"
+#include "SDskBatch.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -80,7 +81,7 @@ namespace UE::DreamSkill::Editor
 			[
 				Studio::Surface(FStyleColors::SelectParent, Studio::Click(SNew(SBox).WidthOverride(17).HeightOverride(17)
 				[SNew(SImage).ColorAndOpacity(FStyleColors::AccentBlue).Image_Lambda([this] { return FAppStyle::GetBrush(bPlaying ? "Animation.Pause" : "Animation.Forward"); })],
-					[this] { TogglePlay(); }, TEXT("播放 / 暂停    空格"), FMargin(11, 5)), 0, true)
+					[this] { TogglePlay(); }, TEXT("播放 / 暂停    默认空格"), FMargin(11, 5)), 0, true)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Animation.Forward_Step", {}, [this] { StepFrame(1); }, TEXT("下一帧"))]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Animation.Forward_End", {}, [this] { bPlaying = false; Seek(MAX_int32); }, TEXT("跳到末尾"))]
@@ -89,14 +90,14 @@ namespace UE::DreamSkill::Editor
 				Studio::Click(SNew(SBox).WidthOverride(17).HeightOverride(17)
 					[SNew(SImage).Image(FAppStyle::GetBrush("Animation.Loop.Enabled"))
 						.ColorAndOpacity_Lambda([this] { return FSlateColor(bLoop ? FStyleColors::AccentBlue : FStyleColors::Foreground); })],
-					[this] { bLoop = !bLoop; }, TEXT("循环播放"), FMargin(8, 4))
+					[this] { bLoop = !bLoop; SavePreferences(); }, TEXT("循环播放"), FMargin(8, 4))
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				Studio::Click(SNew(SBox).WidthOverride(43).HAlign(HAlign_Center)
 					[SNew(STextBlock).Font(Studio::Font(10, true)).ColorAndOpacity(FStyleColors::ForegroundHeader)
 						.Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%g×"), Speed)); })],
-					[this] { Speed = Speed >= 2.f ? 0.25f : Speed * 2.f; }, TEXT("播放速度   0.25× / 0.5× / 1× / 2×"), FMargin(0, 4))
+					[this] { Speed = Speed >= 2.f ? 0.25f : Speed * 2.f; SavePreferences(); }, TEXT("播放速度   0.25× / 0.5× / 1× / 2×"), FMargin(0, 4))
 			]
 			+ SHorizontalBox::Slot().FillWidth(0.32f)[SNew(SBox)]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.ChevronDown", TEXT("折叠"), [this] { Timeline->FoldAll(); }, TEXT("折叠或展开所有同类轨道，单独切换可点轨道左侧箭头"))]
@@ -104,13 +105,13 @@ namespace UE::DreamSkill::Editor
 			[
 				Studio::Click(SNew(STextBlock).Text(INVTEXT("磁吸")).Font(Studio::Font(9))
 					.ColorAndOpacity_Lambda([this] { return Timeline && Timeline->bMagnet ? FStyleColors::AccentBlue : FStyleColors::Foreground; }),
-					[this] { Timeline->bMagnet = !Timeline->bMagnet; }, TEXT("吸附到时间标记、相邻片段、播放头和镜头。Shift 暂停全部吸附。"), FMargin(5, 5))
+					[this] { Timeline->bMagnet = !Timeline->bMagnet; SavePreferences(); }, TEXT("吸附到时间标记、相邻片段、播放头和镜头。Shift 暂停全部吸附。"), FMargin(5, 5))
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				Studio::Click(SNew(STextBlock).Text(INVTEXT("帧吸附")).Font(Studio::Font(9))
 					.ColorAndOpacity_Lambda([this] { return FSlateColor(Timeline && Timeline->bSnap ? FStyleColors::AccentBlue : FStyleColors::Foreground); }),
-					[this] { Timeline->bSnap = !Timeline->bSnap; }, TEXT("按帧吸附，按住 Shift 临时精确到毫秒"), FMargin(6, 5))
+					[this] { Timeline->bSnap = !Timeline->bSnap; SavePreferences(); }, TEXT("按帧吸附，按住 Shift 临时精确到毫秒"), FMargin(6, 5))
 			]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Minus", {}, [this] { Timeline->Zoom(0.67f); }, TEXT("缩小"))]
 			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", {}, [this] { Timeline->Zoom(1.5f); }, TEXT("放大"))]
@@ -203,6 +204,7 @@ namespace UE::DreamSkill::Editor
 		BuildDetails();
 		Seek(AtMs);
 		DrawRoutes(Via);
+		if (BatchPanel) { BatchPanel->Refresh(Document, Selected); }
 	}
 
 }

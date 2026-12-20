@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DskWorkspace.h"
+#include "DskStudioPreferences.h"
 #include "DskClipBatch.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
@@ -14,6 +15,7 @@ class SDockTab;
 class SMultiLineEditableTextBox;
 class SScrollBox;
 class SSearchBox;
+class SWindow;
 
 namespace UE::DreamSkill::Editor
 {
@@ -23,6 +25,9 @@ namespace UE::DreamSkill::Editor
 	class SDskTimeline;
 	class SDskEffects;
 	class SDskRegisteredTracks;
+	class SDskBatch;
+	class SDskDiagnostics;
+	struct FDskTemplateAssets;
 	class SDskGraph;
 	class SDskSkillProperties;
 	class SDskPreview;
@@ -44,8 +49,13 @@ namespace UE::DreamSkill::Editor
 		bool ConfirmDiscard() const;
 		bool Open(const FString& Path);
 		friend class SDskRegisteredTracks;
+		friend class SDskDiagnostics;
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FWorkspaceCapture;
+		friend class FLayoutUICapture;
+		friend class FDiagnosticsUICapture;
+		friend class FOnboardingCapture;
+		friend class FTrainingMigration;
 		friend class FSandboxUICapture;
 		friend class FTracksUICapture;
 		TWeakPtr<SWidget> WelcomeMark;
@@ -65,7 +75,18 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, Count };
+		FStudioPreferences Preferences;
+		void SavePreferences();
+		void SwitchLayout(EStudioLayout Layout);
+		TSharedRef<SWidget> PreferencesPane();
+		FReply StudioKey(const FKeyEvent& Event);
+		TSharedRef<SWidget> BatchPane();
+		TSharedRef<SWidget> DiagnosticsPane();
+		void OpenTemplates();
+		void CreatedFromTemplate(const FString& SetPath, FName State, const FDskTemplateAssets& Assets);
+		void LoadPreviewBindings(const FString& SetPath);
+		void ExportBundle();
 		void InitPanes(TSharedPtr<SDockTab> Owner);
 		void RestorePanes(bool Reset);
 		void ClosePanes();
@@ -150,6 +171,10 @@ namespace UE::DreamSkill::Editor
 		TSharedPtr<SDskTimeline> Timeline;
 		TSharedPtr<SDskEffects> Effects;
 		TSharedPtr<SDskRegisteredTracks> Registered;
+		TSharedPtr<SDskBatch> BatchPanel;
+		TSharedPtr<SDskDiagnostics> Diagnostics;
+		TWeakPtr<SWindow> TemplateWindow;
+		TMap<FName, FSoftObjectPath> TemplateReferences;
 		TSharedPtr<SDskPreview> Preview;
 		TSharedPtr<SDskReplay> Replay;
 		TSharedPtr<SDskRoles> Roles;
