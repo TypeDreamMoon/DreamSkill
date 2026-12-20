@@ -50,7 +50,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::Construct(const FArguments& Args)
 	{
-		Status = TEXT("打开 .dsks 技能集，或从两段连招示例开始");
+		Status = TEXT("打开 .dsks 技能集，或从「示例」菜单选择一个项目");
 		InitPanes(Args._OwnerTab);
 		ChildSlot
 		[

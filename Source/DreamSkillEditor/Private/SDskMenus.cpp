@@ -162,6 +162,7 @@ namespace UE::DreamSkill::Editor
 		};
 		Add(EStudioCommand::Save, "Icons.Save", INVTEXT("保存"));
 		Add(EStudioCommand::SaveAll, "Icons.SaveModified", INVTEXT("全部保存"));
+		Tools.SetLabelVisibility(EVisibility::Visible);
 		Tools.AddSeparator();
 		Tools.AddToolBarButton(FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::OpenTemplates)),
 			NAME_None, INVTEXT("模板库"), INVTEXT("从模板创建新的技能集"), Icons::Get("Skills"));
@@ -175,6 +176,7 @@ namespace UE::DreamSkill::Editor
 		Tools.AddToolBarButton(PreviewAction(), NAME_None, INVTEXT("应用到 PIE"), INVTEXT("将草稿应用到独立 PIE 的选定角色，不保存文件。"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"));
 		return SNew(SHorizontalBox)
+			.Visibility_Lambda([this] { return Document->Root().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 			+ SHorizontalBox::Slot().FillWidth(1)[Tools.MakeWidget()]
 			+ SHorizontalBox::Slot().AutoWidth().MaxWidth(245).VAlign(VAlign_Center).Padding(8, 0, 14, 0)
 			[
