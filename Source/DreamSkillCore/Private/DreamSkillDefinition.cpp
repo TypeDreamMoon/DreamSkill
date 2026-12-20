@@ -241,6 +241,11 @@ bool FDreamSkillDefinition::Validate(FString& Error) const
 	return true;
 }
 
+bool UDreamSkillSet::IsBackendName(FName Name)
+{
+	return UE::DreamSkill::Definition::IsIdentifier(Name.ToString());
+}
+
 const FDreamSkillDefinition* UDreamSkillSet::FindSkill(FName Slot) const
 {
 	const auto* Asset = Skills.Find(Slot);
@@ -252,6 +257,10 @@ bool UDreamSkillSet::Validate(FString& Error) const
 	using namespace UE::DreamSkill::Definition;
 	Error.Reset();
 	const FString Path = SetId.ToString();
+	if (!Backend.IsNone() && !IsBackendName(Backend))
+	{
+		return Fail(Error, Path + TEXT(".Backend"), TEXT("Expected a backend identifier."));
+	}
 	if (!ValidRoles(RoleDeclarations, Error)) { return false; }
 	if (!IsIdentifier(Path) || Version <= 0 || FrameRate <= 0 || InputBufferMs < 0 || Skills.IsEmpty())
 	{

@@ -112,7 +112,11 @@ namespace UE::DreamSkill::Compiler::Assembly
 					TreeFile = Value.Mid(1, Value.Len() - 2);
 				}
 				else if (Key == TEXT("Character") && Symbol(Value)) { Out.Character = FName(*Value); }
-				else if (Key == TEXT("Backend") && Symbol(Value)) { Out.Backend = FName(*Value); }
+				else if (Key == TEXT("Backend") && Symbol(Value))
+				{
+					Out.Backend = FName(*Value);
+					if (!UDreamSkillSet::IsBackendName(Out.Backend)) { return Bad(Node); }
+				}
 				else if (Key == TEXT("FrameRate") || Key == TEXT("InputBuffer"))
 				{
 					TArray<FToken> Tokens;

@@ -537,6 +537,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "DreamSkill")
 	TMap<FName, TObjectPtr<UDataAsset>> Stages;
 
+	/** A named backend uses a single DSL identifier. An unset backend remains optional. */
+	static bool IsBackendName(FName Name);
 	const FDreamSkillDefinition* FindSkill(FName Slot) const;
 	bool Validate(FString& Error) const;
 };
