@@ -2,6 +2,8 @@
 
 #include "DreamCourt.h"
 #include "DreamCourtAnim.h"
+#include "CourtChoreography.h"
+#include "CourtRegalia.h"
 #include "DreamAnimSet.h"
 #include "DreamSkillAnimator.h"
 #include "DreamSkillCombatComponent.h"
@@ -122,9 +124,11 @@ bool ADreamCourtFighter::EquipCourt(ADreamCourtMode& Arena, bool Enemy, bool Pol
 	{
 		if (auto* M = GetMesh()->CreateDynamicMaterialInstance(I, Body->GetMaterials()[I].MaterialInterface))
 		{
-			M->SetVectorParameterValue(TEXT("Paint Tint"),Tint);
+			M->SetVectorParameterValue(TEXT("Paint Tint"),bEnemy ? FLinearColor(.18f,.016f,.022f) :
+				bLance ? FLinearColor(.13f,.115f,.115f) : FLinearColor(.02f,.065f,.17f));
 		}
 	}
+	UE::GlassCourt::Dress(*this, *GetMesh());
 	Weapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
 	Weapon->SetStaticMesh(bLance ? Arena.Disc : Arena.Block);
 	auto* Neon = UMaterialInstanceDynamic::Create(Arena.Glow, Weapon);
@@ -190,8 +194,16 @@ float ADreamCourtFighter::Cooldown(FName Name) const
 
 void ADreamCourtFighter::UpdateWeapon()
 {
+	const bool HeroBeat = Move=="Ultimate" || Move=="Execute";
+	UE::GlassCourt::UpdateDress(*GetMesh(), bCaught ? Partner->Local : HeroBeat ? Local : float(Clock*1000.), HeroBeat || bCaught);
 	if (auto* Graph = Cast<UDreamCourtAnim>(GetMesh()->GetAnimInstance()))
 	{
+		// The duet controls both wrists and the prop through its evaluated pose.
+		if (!UE::GlassCourt::WeaponAxis(*this).IsNearlyZero())
+		{
+			Graph->GripAlpha = 0;
+			return;
+		}
 		const FVector Hand = GetMesh()->GetSocketLocation(TEXT("hand_r"));
 		const float Arc = Marker("Impact")>0 ?
 			FMath::SmoothStep(-165.f, 170.f, Local-Marker("Impact")) : 0.f;
