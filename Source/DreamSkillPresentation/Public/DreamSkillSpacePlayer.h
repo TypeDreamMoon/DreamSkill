@@ -27,6 +27,10 @@ struct DREAMSKILLPRESENTATION_API FDreamSkillSpaceBinding
 	TFunction<bool(int32, TArray<FTransform>&)> Pose;
 	/** Shading and exposure for this viewer's presentation only. Never mutate shared materials or the host. */
 	TFunction<void(int32, FMinimalViewInfo&)> Grade;
+	/** Sample scenery on the action clock after proxy posing, including the prewarm frame. */
+	TFunction<void(AActor&, int32)> UpdateScene;
+	/** Interpret single-actor stage shots in the character frame instead of the mesh's imported axes. */
+	bool bAnchorToOwner = false;
 };
 
 struct DREAMSKILLPRESENTATION_API FDreamSkillSpaceStatus

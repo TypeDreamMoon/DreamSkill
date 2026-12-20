@@ -128,8 +128,19 @@ struct FDreamSkillSpaceRun
 				Bones[I].Blend(HostPose, StagePose[I], Weight);
 			}
 		}
-		return !bClosing && Binding.Mesh.IsValid() &&
-			Realm.SetStagePose(Source->GetComponentTransform() * Binding.SourceToRealm, Bones);
+		if (bClosing || !Binding.Mesh.IsValid() ||
+			!Realm.SetStagePose(Source->GetComponentTransform() * Binding.SourceToRealm, Bones)) { return false; }
+		// Follow() is no longer allowed after director takeover. Socket offsets can
+		// still change independently of the hand bones, including on the return frame.
+		if (auto* Weapon = Binding.Weapon.Get())
+		{
+			auto* Proxy = Realm.Proxy();
+			auto* Replica = Proxy ? Proxy->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+			if (!Replica || Replica->GetAttachParent() != Proxy->GetRootComponent() ||
+				Replica->GetAttachSocketName() != Weapon->GetAttachSocketName()) { return false; }
+			Replica->SetRelativeTransform(Weapon->GetRelativeTransform());
+		}
+		return !bClosing;
 	}
 
 	bool Camera(int32 Ms, FMinimalViewInfo& Out)
@@ -143,12 +154,27 @@ struct FDreamSkillSpaceRun
 			if (!Local->CurrentPOV(Base) || !Realm.MatchCamera(Base, Out)) { return false; }
 		}
 		const auto Matched = Out;
+		if (Binding.UpdateScene)
+		{
+			Binding.UpdateScene(*Proxy, Ms);
+			if (bClosing || Realm.Proxy() != Proxy || !Binding.Mesh.IsValid()) { return false; }
+		}
 		if (Rig.bEnabled)
 		{
 			const auto Frame = Proxy->GetActorTransform();
 			if (!FDreamSkillCameraSampler::Sample(Rig, Ms, Frame, Rig.LookAt.IsNone() ? nullptr : &Frame, Out)) { return false; }
 		}
 		else if (!Shot.Advance(Ms) || !Shot.Sample(Asset.Get(), Out)) { return false; }
+		if (Binding.bAnchorToOwner && !Rig.bEnabled)
+		{
+			const auto* Mesh = Binding.Mesh.Get();
+			const auto* Owner = Mesh ? Mesh->GetOwner() : nullptr;
+			if (!IsValid(Owner)) { return false; }
+			const FTransform Frame = Owner->GetActorTransform() * Binding.SourceToRealm;
+			const FTransform& Imported = Proxy->GetActorTransform();
+			Out.Location = Frame.TransformPosition(Imported.InverseTransformPosition(Out.Location));
+			Out.Rotation = Frame.TransformRotation(Imported.InverseTransformRotation(Out.Rotation.Quaternion())).Rotator();
+		}
 		if (Local && Spec.Mode == EDreamSkillSpaceMode::Hybrid)
 		{
 			const float Weight = StageWeight(Ms);
