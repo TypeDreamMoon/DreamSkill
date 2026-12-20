@@ -2,8 +2,7 @@
 
 #include "DreamSkillMontagePlayer.h"
 
-#include "Abilities/GameplayAbility.h"
-#include "AbilitySystemComponent.h"
+#include "DreamSkillAbilityMontage.h"
 #include "Animation/AnimInstance.h"
 
 struct FDreamSkillMontagePlayer::FSession
@@ -17,8 +16,7 @@ struct FDreamSkillMontagePlayer::FSession
 	FDreamSkillActionHandle Handle;
 	FDreamSkillPlayback Plan;
 	TWeakObjectPtr<UAnimInstance> Anim;
-	TWeakObjectPtr<UAbilitySystemComponent> ASC;
-	TWeakObjectPtr<UGameplayAbility> Ability;
+	TOptional<FDreamSkillAbilityOwner> Owner;
 	TArray<FLive> Live;
 	int32 Master = INDEX_NONE;
 	int32 LocalMs = 0;
@@ -31,13 +29,6 @@ struct FDreamSkillMontagePlayer::FSession
 		if (!Anim.IsValid() || !Handle.ExecutionId.IsValid() || Plan.DurationMs <= 0)
 		{
 			Error = TEXT("Playback requires an animation instance, an execution ID and positive action duration.");
-			return false;
-		}
-		if (ASC.IsValid() != Ability.IsValid() || (Ability.IsValid() && (!Ability->IsInstantiated() || !Ability->IsActive()
-			|| Ability->GetAbilitySystemComponentFromActorInfo() != ASC.Get() || !ASC->AbilityActorInfo.IsValid()
-			|| ASC->AbilityActorInfo->GetAnimInstance() != Anim.Get())))
-		{
-			Error = TEXT("The active ability, ASC and animation instance must belong to the same playback owner.");
 			return false;
 		}
 		Live.SetNum(Plan.Layers.Num());
@@ -94,13 +85,8 @@ struct FDreamSkillMontagePlayer::FSession
 		if (!Current(I)) { return; }
 		Live[I].Id = INDEX_NONE;
 		auto* Asset = Plan.Layers[I].Montage.Get();
-		if (I == Master && ASC.IsValid() && ASC->AbilityActorInfo.IsValid() && ASC->AbilityActorInfo->GetAnimInstance() == Anim.Get()
-			&& ASC->GetCurrentMontage() == Asset && ASC->GetAnimatingAbility() == Ability.Get())
-		{
-			ASC->CurrentMontageStop(0.f);
-			if (ASC.IsValid() && Ability.IsValid() && !ASC->GetCurrentMontage()) { ASC->ClearAnimatingAbility(Ability.Get()); }
-		}
-		else
+		const auto* Bridge = I == Master && Owner ? IDreamSkillAbilityMontage::Find() : nullptr;
+		if (!Bridge || !Bridge->Stop(Owner.GetValue(), Anim.Get(), Asset))
 		{
 			Anim->Montage_Stop(0.f, Asset);
 		}
@@ -125,8 +111,10 @@ struct FDreamSkillMontagePlayer::FSession
 			if (!FMath::IsFinite(Asset->RateScale) || Asset->RateScale <= 0.f) { Error = TEXT("Invalid master rate."); return false; }
 			Rate = (Bound.EndSeconds - Bound.StartSeconds) / (Plan.DurationMs * 0.001f * Asset->RateScale);
 		}
-		const float Length = I == Master && ASC.IsValid()
-			? ASC->PlayMontage(Ability.Get(), Ability->GetCurrentActivationInfo(), Asset, Rate, NAME_None, Position)
+		const auto* Bridge = I == Master && Owner ? IDreamSkillAbilityMontage::Find() : nullptr;
+		if (I == Master && Owner && !Bridge) { Error = TEXT("Ability playback adapter unavailable."); return false; }
+		const float Length = Bridge
+			? Bridge->Play(Owner.GetValue(), Asset, Rate, Position)
 			: Anim->Montage_Play(Asset, Rate, EMontagePlayReturnType::MontageLength, Position);
 		auto* Instance = Length > 0.f && Anim.IsValid() ? Anim->GetActiveInstanceForMontage(Asset) : nullptr;
 		if (!Instance)
@@ -271,8 +259,15 @@ bool FDreamSkillMontagePlayer::Start(UAnimInstance* Anim, UAbilitySystemComponen
 	Next->Handle = Handle;
 	Next->Plan = Data;
 	Next->Anim = Anim;
-	Next->ASC = ASC;
-	Next->Ability = Ability;
+	if (ASC || Ability)
+	{
+		const auto* Bridge = IDreamSkillAbilityMontage::Find();
+		if (!Bridge || !Bridge->Bind(Anim, ASC, Ability, Next->Owner.Emplace()))
+		{
+			Error = TEXT("The active ability, ASC and animation instance must belong to the same playback owner.");
+			return false;
+		}
+	}
 	if (!Next->Prepare(Error)) { return false; }
 	const int32 Master = Next->Master;
 	if ((Master != INDEX_NONE && !Next->Play(Master, Next->Plan.Layers[Master].StartSeconds, Error)) || !Next->Schedule(Error))

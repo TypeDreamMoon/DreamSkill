@@ -2,14 +2,12 @@
 
 #include "DreamSkillAnimator.h"
 
-#include "AbilitySystemComponent.h"
-#include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DreamSkillAnimPlan.h"
 #include "DreamSkillAnimResolver.h"
 #include "DreamSkillComponent.h"
-#include "DreamSkillGASBackend.h"
+#include "DreamSkillAbilityMontage.h"
 #include "DreamSkillMontageBuilder.h"
 
 namespace UE::DreamSkill::Animation
@@ -99,11 +97,10 @@ bool UDreamSkillAnimator::Play(const FDreamSkillRequest& Request, const FDreamSk
 	}
 	UAbilitySystemComponent* ASC = nullptr;
 	UGameplayAbility* Ability = nullptr;
-	if (auto* GAS = Cast<UDreamSkillGASBackend>(&Backend))
+	if (Backend.Kind() == TEXT("GAS"))
 	{
-		ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target->GetOwner());
-		const auto* Spec = ASC ? ASC->FindAbilitySpecFromHandle(GAS->FindSpec(Request.Slot)) : nullptr;
-		if (!Spec || !Spec->IsActive() || !(Ability = Spec->GetPrimaryInstance()))
+		const auto* Bridge = IDreamSkillAbilityMontage::Find();
+		if (!Bridge || !Bridge->Resolve(Backend, Target->GetOwner(), Request.Slot, ASC, Ability))
 		{
 			Failure = TEXT("The committed gameplay ability is no longer active.");
 			return false;
