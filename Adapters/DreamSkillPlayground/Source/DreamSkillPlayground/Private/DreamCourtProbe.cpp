@@ -9,6 +9,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputCoreTypes.h"
 #include "UnrealClient.h"
+#include "InputKeyEventArgs.h"
 
 void ADreamCourtMode::Screenshot(const FString& Label)
 {
@@ -54,13 +55,14 @@ void ADreamCourtMode::Probe(float Seconds)
 		{
 			if (Hero->GetActorLocation().X<CheckPosition.X+90) { Fail(TEXT("walk")); return; }
 			Axis.Y=0;
-			Press(EKeys::E); Next();
+			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Pressed,1.f)); Next();
 		}
 		break;
 	case 2:
 		if (At(.84f))
 		{
-			if (!Events.Contains("Rush") || Hero->GetDistanceTo(Boss)>195) { Fail(TEXT("root motion")); return; }
+			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::E,IE_Released,0.f));
+			if (!Events.Contains("Input") || !Events.Contains("Rush") || Hero->GetDistanceTo(Boss)>195) { Fail(TEXT("root motion")); return; }
 			Close(); Next();
 		}
 		break;
@@ -165,13 +167,13 @@ void ADreamCourtMode::Probe(float Seconds)
 		if (At(2.7f))
 		{
 			if (Hero->Energy!=0 || Events.FindRef("NovaHit")!=2 || !Events.Contains("Skip") || Hero->Show->IsViewing(PC)) { Fail(TEXT("skip")); return; }
-			Close(); Boss->State.Health=145; bAI=true; Think=0; Turn=1; Next();
+			Close(); Boss->State.Health=145; bAI=true; Think=.1f; Turn=1; Next();
 		}
 		break;
 	case 20:
 		if (At(1.66f))
 		{
-			if (Boss->Phase!=2 || Hero->State.Health>=Hero->MaxHP) { Fail(TEXT("phase change")); return; }
+			if (Boss->Phase!=2 || !Events.Contains("Quake") || Hero->State.Health>=Hero->MaxHP) { Fail(TEXT("phase change")); return; }
 			bAI=false; Press(EKeys::C); Next();
 		}
 		break;

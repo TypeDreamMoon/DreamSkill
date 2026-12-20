@@ -89,7 +89,7 @@ void ADreamCourtMode::Key(FKey Button, bool Down)
 		if (Hero->Move=="Ultimate" && Hero->Show->Skip(Hero->Skills->Current())) { Hero->bSkip=true; Record("Skip"); }
 		return;
 	}
-	if (Button==EKeys::Tab)
+	if (Button==EKeys::Tab || Button==EKeys::Gamepad_DPad_Left)
 	{
 		if (!Hero->Move.IsNone() || Hero->State.Stun>0 || Hero->State.Freeze>0 || Hero->GetCharacterMovement()->IsFalling()) { return; }
 		if (!Hero->EquipCourt(*this,false,!Hero->bLance))
@@ -125,7 +125,15 @@ void ADreamCourtController::PostProcessInput(const float DeltaTime, const bool b
 {
 	Super::PostProcessInput(DeltaTime,bGamePaused);
 	auto* Arena = GetWorld()->GetAuthGameMode<ADreamCourtMode>();
-	if (!Arena || !Arena->bReady || Arena->bProbe || bGamePaused) { return; }
+	if (!Arena || !Arena->bReady || bGamePaused) { return; }
+#if !UE_BUILD_SHIPPING
+	if (Arena->bProbe)
+	{
+		// Feed the opening rush through the player controller, ignoring outside input during a probe.
+		if (WasInputKeyJustPressed(EKeys::E)) { Arena->Record("Input"); Arena->Key(EKeys::E,true); }
+		return;
+	}
+#endif
 	Arena->Axis = FVector2D(int32(IsInputKeyDown(EKeys::D))-int32(IsInputKeyDown(EKeys::A))+GetInputAnalogKeyState(EKeys::Gamepad_LeftX),
 		int32(IsInputKeyDown(EKeys::W))-int32(IsInputKeyDown(EKeys::S))+GetInputAnalogKeyState(EKeys::Gamepad_LeftY)).GetClampedToMaxSize(1);
 	if (!Arena->bLock)
@@ -139,7 +147,7 @@ void ADreamCourtController::PostProcessInput(const float DeltaTime, const bool b
 		EKeys::F,EKeys::E,EKeys::Q,EKeys::C,EKeys::R,EKeys::X,EKeys::LeftMouseButton,EKeys::RightMouseButton,
 		EKeys::Gamepad_LeftTrigger,EKeys::Gamepad_FaceButton_Top,EKeys::Gamepad_RightThumbstick,EKeys::Gamepad_FaceButton_Bottom,
 		EKeys::Gamepad_FaceButton_Left,EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_LeftShoulder,EKeys::Gamepad_RightShoulder,
-		EKeys::Gamepad_RightTrigger,EKeys::Gamepad_DPad_Down,EKeys::Gamepad_DPad_Up})
+		EKeys::Gamepad_RightTrigger,EKeys::Gamepad_DPad_Down,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Left})
 	{
 		if (WasInputKeyJustPressed(Button)) { Arena->Key(Button,true); }
 		if (WasInputKeyJustReleased(Button)) { Arena->Key(Button,false); }
