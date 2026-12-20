@@ -1,0 +1,20 @@
+Skill PulseStrike
+{
+    Name = "脉冲示例"
+    Entry = Swing
+    Action Swing {
+        Duration = 1000ms
+        Markers { Beat = 100ms }
+        Tracks {
+            Flash {
+                Type = Pulse
+                Version = 1
+                Start = 100ms
+                End = 800ms
+                Radius = 80cm
+                Count = 3
+            }
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

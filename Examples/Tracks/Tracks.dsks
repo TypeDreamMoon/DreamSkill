@@ -1,0 +1,7 @@
+SkillSet Tracks
+{
+    Backend = PulseProject
+    Skills {
+        Strike = PulseStrike
+    }
+}
