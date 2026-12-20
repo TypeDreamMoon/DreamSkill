@@ -6,6 +6,10 @@
 #include "SDskWorkspace.h"
 #include "SDskTimeline.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBox.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/CommandLine.h"
+#include "Widgets/Text/STextBlock.h"
 #include "ImageUtils.h"
 #include "InputCoreTypes.h"
 #include "Interfaces/IPluginManager.h"
@@ -52,7 +56,16 @@ namespace UE::DreamSkill::Editor
 			{
 				if (!Foreground("DreamSkill.Timeline")) { return Finish(TEXT("Missing authoring timeline.")); }
 				Capture(Workspace.ToSharedRef(), TEXT("Authoring"));
-				Workspace->FocusPane(Pane::Batch);
+				FMenuBuilder Edit(true, nullptr);
+				Workspace->EditMenu(Edit);
+				TArray<FUIAction> Entries;
+				for (const auto& Block : Edit.GetMultiBox()->GetBlocks())
+				{
+					if (Block->GetType() == EMultiBlockType::MenuEntry) { Entries.Add(Block->GetDirectActions()); }
+				}
+				if (Entries.Num() < 3) { return Finish(TEXT("Missing edit menu entries.")); }
+				Test->TestFalse(TEXT("Undo disabled for clean history"), Entries[0].CanExecute());
+				Test->TestTrue(TEXT("Invoke batch from Edit"), Entries[2].Execute());
 				Test->TestTrue(TEXT("Batch panel comes to front"), Foreground("DreamSkill.Batch"));
 				const auto Tab = Live("DreamSkill.Batch");
 				if (!Tab) { return Finish(TEXT("Batch panel not registered.")); }
@@ -81,6 +94,10 @@ namespace UE::DreamSkill::Editor
 				Workspace->Source->SetText(FText::FromString(Workspace->Document->Text() + TEXT("\n// retained layout draft")));
 				Test->TestTrue(TEXT("Leave text navigation, whitespace and undo to the editor"),
 					!Press(EKeys::SpaceBar) && !Press(EKeys::Right) && !Press(EKeys::Z, false, true));
+				const auto Undo = Workspace->HistoryAction(false);
+				const auto Redo = Workspace->HistoryAction(true);
+				Test->TestTrue(TEXT("Edit commands follow undo history"), Undo.Execute() && !Workspace->Document->Dirty()
+					&& !Undo.CanExecute() && Redo.Execute() && !Redo.CanExecute() && Workspace->Document->Dirty());
 				Workspace->Seek(150);
 				Workspace->SwitchLayout(EStudioLayout::Authoring);
 				break;
@@ -211,6 +228,101 @@ namespace UE::DreamSkill::Editor
 		uint64 LastFrame = 0;
 		int32 Wait = 0, Step = 0;
 	};
+
+	// Exercise the actual Tools spawner and its title bar, not an embedded panel.
+	class FTitleBarCapture final : public IAutomationLatentCommand
+	{
+	public:
+		explicit FTitleBarCapture(FAutomationTestBase* InTest) : Test(InTest) {}
+
+		virtual bool Update() override
+		{
+			if (!Tab)
+			{
+				const FTabId Id("DreamSkillWorkspace");
+				if (FGlobalTabmanager::Get()->FindExistingLiveTab(Id))
+				{
+					Test->AddError(TEXT("The workspace menu capture requires an isolated host with no active DreamSkill tab."));
+					return true;
+				}
+				Tab = FGlobalTabmanager::Get()->TryInvokeTab(Id);
+				if (!Tab) { Test->AddError(TEXT("Workspace did not spawn")); return true; }
+				Test->TestTrue(TEXT("Major editor tab"), Tab->GetTabRole() == ETabRole::MajorTab);
+				const auto Manager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(Tab);
+				Test->TestTrue(TEXT("Workspace owns its menu"), Manager && Manager->AllowsWindowMenuBar());
+				return false;
+			}
+			if (++Frames < 10) { return false; }
+			const auto Window = Tab->GetParentWindow();
+			if (Window)
+			{
+				TSet<FString> Labels;
+				Gather(Window.ToSharedRef(), Labels);
+				for (const auto* Label : { TEXT("文件"), TEXT("编辑"), TEXT("调试"), TEXT("窗口"), TEXT("工具"), TEXT("示例") })
+				{
+					Test->TestTrue(FString(TEXT("Rendered menu: ")) + Label, Labels.Contains(Label));
+				}
+				TArray<FColor> Pixels;
+				FIntVector Size;
+				if (FSlateApplication::Get().TakeScreenshot(Window.ToSharedRef(), Pixels, Size) && !Pixels.IsEmpty())
+				{
+					for (auto& Pixel : Pixels) { Pixel.A = 255; }
+					TArray64<uint8> Data;
+					FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Pixels, Data);
+					const auto Path = FPaths::ProjectSavedDir() / FString::Printf(TEXT("DreamSkillLayoutUI-%s-%s.png"), *FGuid::NewGuid().ToString(),
+						bOpened ? TEXT("Editor") : TEXT("TitleBar"));
+					Test->TestTrue(TEXT("Save native menu screenshot"), !Data.IsEmpty() && FFileHelper::SaveArrayToFile(Data, *Path));
+					Test->AddInfo(Path);
+				}
+				else { Test->AddError(TEXT("Unable to read back the editor window.")); }
+			}
+			else { Test->AddError(TEXT("The spawned tab has no window.")); }
+			if (!bOpened && Window)
+			{
+				const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+				const auto Workspace = StaticCastSharedRef<SDskWorkspace>(Tab->GetContent());
+				if (Plugin && Workspace->Open(Plugin->GetBaseDir() / TEXT("Examples/Training/Training.dsks")))
+				{
+					bOpened = true;
+					Frames = 0;
+					return false;
+				}
+				Test->AddError(TEXT("Could not load Training in native workspace."));
+			}
+			Tab->RequestCloseTab();
+			return true;
+		}
+
+	private:
+		static void Gather(TSharedRef<SWidget> Node, TSet<FString>& Labels)
+		{
+			if (!Node->GetVisibility().IsVisible()) { return; }
+			if (Node->GetType() == FName("STextBlock") && Node->GetCachedGeometry().GetLocalSize().X > 0)
+			{
+				Labels.Add(StaticCastSharedRef<STextBlock>(Node)->GetText().ToString());
+			}
+			FChildren* Children = Node->GetChildren();
+			for (int32 I = 0; Children && I < Children->Num(); ++I) { Gather(Children->GetChildAt(I), Labels); }
+		}
+
+		FAutomationTestBase* Test;
+		TSharedPtr<SDockTab> Tab;
+		int32 Frames = 0;
+		bool bOpened = false;
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNativeWorkspaceMenu, "DreamSkillCapture.TitleBar",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+	bool FNativeWorkspaceMenu::RunTest(const FString&)
+	{
+		if (!FParse::Param(FCommandLine::Get(), TEXT("DreamSkillCapture")))
+		{
+			AddWarning(TEXT("Run in an isolated editor with -DreamSkillCapture to test the native window menu."));
+			return true;
+		}
+		ADD_LATENT_AUTOMATION_COMMAND(FTitleBarCapture(this));
+		return true;
+	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskLayoutUI, "DreamSkillLayoutUI.Workspace",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
