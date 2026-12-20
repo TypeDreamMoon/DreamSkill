@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillTrackRun.h"
 #include "DreamSkillSessionPrivate.h"
 #include "GameFramework/Actor.h"
 #include "DreamSkillAnimationDriver.h"
@@ -70,6 +71,12 @@ FName UDreamSkillComponent::Check(FAttempt& Attempt) const
 			}
 		}
 	}
+	if (!Data.Action()->Tracks.IsEmpty())
+	{
+		Attempt.Tracks = MakeShared<FDreamSkillTrackRun>();
+		const FName Denial = Attempt.Tracks->Prepare(*const_cast<UDreamSkillComponent*>(this), Data);
+		if (!Denial.IsNone()) { return Denial; }
+	}
 	const FName Binding = OpenSession(Attempt);
 	if (!Binding.IsNone()) { return Binding; }
 	if (bResetRequested) { return TEXT("Unequipped"); }
@@ -93,8 +100,7 @@ FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context)
 	if (bBusy) { return TEXT("Busy"); }
 	// A project resolver can synchronously call back into the host, even in a preview.
 	// Use the normal transaction guard so teardown is deferred until the candidate is gone.
-	TOptional<FScope> Guard;
-	if (RoleProvider) { Guard.Emplace(*const_cast<UDreamSkillComponent*>(this)); }
+	FScope Guard(*const_cast<UDreamSkillComponent*>(this));
 	FAttempt Attempt;
 	const FName Reason = Prepare(Attempt, Slot, Context, false);
 	return Reason.IsNone() ? Check(Attempt) : Reason;
@@ -159,6 +165,7 @@ FDreamSkillReply UDreamSkillComponent::Submit(FAttempt&& Attempt)
 		UE_LOG(LogTemp, Verbose, TEXT("DreamSkill reservation failed: %s"), *Error);
 		Reason = TEXT("RoleReservation");
 	}
+	if (Reason.IsNone() && Attempt.Tracks && !Attempt.Tracks->Valid()) { Reason = TEXT("TrackUnavailable"); }
 	FDreamSkillReply Reply = Reason.IsNone() && !bResetRequested ? Backend->Request(Attempt.Data) : Reject(Reason);
 	if (Reply.Result == EDreamSkillResult::Pending)
 	{
@@ -184,6 +191,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		Reply = Reject(Reply.Reason);
 	}
 	else if (!Reply.Committed() || bResetRequested || bRunning == Data.Action()->bInstant ||
+		(Attempt.Tracks && !Attempt.Tracks->Valid()) ||
 		(Attempt.CandidateSession && !Attempt.CandidateSession->Step(0, Error)) ||
 		(bRunning && !Backend->IsLive(Handle)) || (Data.bInternal && (!Active || DeferredEnd.IsSet())))
 	{
@@ -198,6 +206,11 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 	}
 	else
 	{
+		if (!bPassive)
+		{
+			if (TrackRun) { TrackRun->Finish(true); }
+			TrackRun = MoveTemp(Attempt.Tracks);
+		}
 		if (!bPassive && Active && IsValid(Presentation)) { Presentation->EndAction(Attempt.Previous, false); }
 		if (!bPassive && Active && IsValid(CombatDriver))
 		{
@@ -247,6 +260,11 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 		if (Reply.Committed() && bRunning && !Markers.IsEmpty() && !CrossMarkers(Handle, 0))
 		{
 			Reply = {E::Faulted, TEXT("EntryMarkerLost")};
+		}
+		if (Reply.Committed() && bRunning && TrackRun &&
+			(bResetRequested || DeferredEnd.IsSet() || !TrackRun->Advance(0)))
+		{
+			Reply = {E::Faulted, TEXT("TrackStartFailed")};
 		}
 		if (Reply.Committed() && bRunning && CombatDriver &&
 			(!IsValid(CombatDriver) || !CombatDriver->BeginAction(Data, Attempt.Combat)))

@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillTrackRun.h"
 #include "DreamSkillSessionPrivate.h"
 #include "DreamSkillAnimationDriver.h"
 #include "DreamSkillCombatDriver.h"
@@ -174,6 +175,7 @@ void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
 {
 	if (!Active) { return; }
 	const auto Handle = Current();
+	if (auto Run = MoveTemp(TrackRun)) { Run->Finish(bCancelled); }
 	if (IsValid(Presentation))
 	{
 		const auto* Action = Active->GetDefinition()->FindAction(Handle.ActionId);
@@ -291,13 +293,18 @@ bool UDreamSkillCombatDriver::BeforeEvent(UDreamSkillComponent& Host, const FDre
 bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs)
 {
 	if (bBusy || !Active || !Active->IsCurrent(Expected)) { return false; }
-	if (!Session && !CombatDriver && !IsValid(Presentation) && NextMarker >= Markers.Num()) { return true; }
+	if (!TrackRun && !Session && !CombatDriver && !IsValid(Presentation) && NextMarker >= Markers.Num()) { return true; }
 	FScope Guard(*this);
 	const int32 Local = Active->GetLocalTimeMs();
 	// An interruption at t excludes t, even when the next sample is later.
 	const int32 VisibleMs = ExclusiveCutoffMs > Local ? Local : FMath::CeilToInt(ExclusiveCutoffMs) - 1;
 	FString Error;
 	if (Session && VisibleMs >= 0 && (!Session->Step(VisibleMs, Error) || bResetRequested || DeferredEnd.IsSet()))
+	{
+		Close(true, true);
+		return false;
+	}
+	if (TrackRun && VisibleMs >= 0 && !TrackRun->Advance(VisibleMs))
 	{
 		Close(true, true);
 		return false;
