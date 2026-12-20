@@ -223,6 +223,36 @@ namespace UE::DreamSkill::Compiler::Assembly
 			Feed(Name);
 			Feed(Texts.FindChecked(File));
 		}
+		// Providers can change defaults without editing a source file. Include the resulting
+		// cooked values, in a stable order, and keep legacy fingerprints for sets without Tracks.
+		TArray<FName> Slots;
+		Out.Slots.GetKeys(Slots);
+		Slots.Sort(FNameLexicalLess());
+		for (const FName Slot : Slots)
+		{
+			for (const FDreamSkillAction& Action : Out.Slots.FindChecked(Slot).Actions)
+			{
+				for (const FDreamSkillTrack& Track : Action.Tracks)
+				{
+					Feed(TEXT("DreamSkill/Track/1"));
+					Feed(Slot.ToString().ToLower());
+					Feed(Action.Id.ToString().ToLower());
+					Feed(Track.Id.ToString().ToLower());
+					Feed(Track.bOptional ? TEXT("1") : TEXT("0"));
+					TArray<FName> Fields;
+					Track.Params.GetKeys(Fields);
+					Fields.Sort(FNameLexicalLess());
+					Feed(FString::FromInt(Fields.Num()));
+					for (const FName Field : Fields)
+					{
+						const auto& Value = Track.Params.FindChecked(Field);
+						Feed(Field.ToString().ToLower());
+						Feed(FString::FromInt(static_cast<int32>(Value.Type)));
+						Feed(Value.ToSource());
+					}
+				}
+			}
+		}
 		Hash.Final();
 		FSHAHash Digest;
 		Hash.GetHash(Digest.Hash);

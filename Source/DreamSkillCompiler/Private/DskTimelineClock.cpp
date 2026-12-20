@@ -102,6 +102,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 		const FNode* ViewGroup = nullptr;
 		const FNode* SpaceGroup = nullptr;
 		const FNode* EffectsGroup = nullptr;
+		const FNode* TracksGroup = nullptr;
 		const FNode* Rig = nullptr;
 		const FNode* Stage = nullptr;
 		const FNode* PairGroup = nullptr;
@@ -112,6 +113,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("View")) { ViewGroup = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Space")) { SpaceGroup = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Effects")) { EffectsGroup = &Node; }
+			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Tracks")) { TracksGroup = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("CameraRig")) { Rig = &Node; }
 			else if (Node.Kind == ENodeKind::Field && Node.Name == TEXT("Stage")) { Stage = &Node; }
 			else if (Node.Kind == ENodeKind::Group && Node.Name == TEXT("Interaction")) { PairGroup = &Node; }
@@ -149,6 +151,10 @@ namespace UE::DreamSkill::Compiler::Timeline
 		if (ViewGroup && (Result.bInstant || PairGroup))
 		{
 			return Fail(Issues, Doc, *ViewGroup, TEXT("DSK4103"), TEXT("View conflicts with Instant or Interaction."));
+		}
+		if (Result.bInstant && TracksGroup)
+		{
+			return Fail(Issues, Doc, *TracksGroup, TEXT("DSK4107"), TEXT("Instant actions cannot contain Tracks."));
 		}
 		if (Result.bInstant ? (Length || Tracks) : !Length)
 		{
@@ -198,6 +204,7 @@ namespace UE::DreamSkill::Compiler::Timeline
 		if (ViewGroup && !ReadView(*ViewGroup, Result)) { return false; }
 		if (SpaceGroup && !ReadSpace(*SpaceGroup, Result)) { return false; }
 		if (EffectsGroup && !ReadEffects(*EffectsGroup, Result)) { return false; }
+		if (TracksGroup && !ReadTracks(*TracksGroup, Result)) { return false; }
 		return !Rig || ReadRig(*Rig, Result);
 	}
 }

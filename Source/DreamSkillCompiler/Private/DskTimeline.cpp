@@ -254,6 +254,7 @@ namespace UE::DreamSkill::Compiler
 		Out.View = Result.View;
 		Out.Space = Result.Space;
 		Out.Effects = MoveTemp(Result.Effects);
+		Out.Tracks = MoveTemp(Result.Tracks);
 		Out.CameraRig = MoveTemp(Result.CameraRig);
 		Out.Windows = MoveTemp(Result.Windows);
 		Out.HitEvents = MoveTemp(Result.HitEvents);
