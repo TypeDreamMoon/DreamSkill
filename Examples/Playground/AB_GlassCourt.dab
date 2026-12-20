@@ -1,0 +1,33 @@
+AnimBlueprint(Name="GlassCourt/AB_GlassCourt", Root="Game")
+{
+    Settings = {
+        Parent = DreamCourtAnim;
+        Skeleton = SK_Mannequin;
+    }
+
+    Graph = {
+        Grounded = TwoWayBlend(
+            Alpha = Self.RunAlpha,
+            A = SequencePlayer(Sequence = MM_Idle),
+            B = SequencePlayer(Sequence = MF_Unarmed_Jog_Fwd, PlayRate = Self.StrideRate)
+        );
+        Output = {
+            TwoWayBlend(
+                Alpha = Self.AirAlpha,
+                A = Grounded,
+                B = SequenceEvaluator(Sequence = MM_Jump, ExplicitTime = Self.JumpTime)
+            );
+            Slot("DefaultSlot");
+            LocalToComponentSpace();
+            TwoBoneIK(
+                IKBone = (BoneName = "hand_l"),
+                EffectorLocationSpace = BCS_ComponentSpace,
+                EffectorLocation = Self.GripLocation,
+                JointTargetLocationSpace = BCS_ComponentSpace,
+                JointTargetLocation = (X = 100, Y = 0, Z = 60),
+                Alpha = Self.GripAlpha
+            );
+            ComponentToLocalSpace();
+        };
+    }
+}
