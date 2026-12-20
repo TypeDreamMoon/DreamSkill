@@ -7,7 +7,6 @@
 #include "NiagaraSystem.h"
 #include "Misc/PackageName.h"
 #include "DskSourceText.h"
-#include "DskLivePreview.h"
 #include "SDskPreview.h"
 #include "SDskPair.h"
 #include "SDskTimeline.h"
@@ -142,49 +141,6 @@ namespace UE::DreamSkill::Editor
 			FocusPane(EPane::Preview);
 			Replay->RunExample();
 		}
-	}
-
-	TSharedRef<SWidget> SDskWorkspace::HeaderBar()
-	{
-		return Studio::Surface(FStyleColors::Panel, SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2, 0, 8, 0).VAlign(VAlign_Center)[Studio::Glyph("DreamSkill", FStyleColors::AccentBlue, 21)]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Studio::Label(TEXT("DreamSkill"), FStyleColors::ForegroundHeader, 13, true)]
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(14, 0)
-			[
-				SNew(STextBlock).Font(Studio::Font(11, true)).ColorAndOpacity(FStyleColors::AccentBlue)
-				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-				.Text_Lambda([this] { return Document->Valid() ? FText::FromString(Document->Set().SetId.ToString() + TEXT("     /     ") + Selected.ToString()) : FText::GetEmpty(); })
-			]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[SNew(SBox).IsEnabled_Lambda([this] { return bPanesReady; })
-				[Studio::Tool("Icons.Play", TEXT("沙盒"), [this] { FocusPane(EPane::Sandbox); }, TEXT("在独立世界中实战测试当前草稿"), FStyleColors::AccentBlue)]]
-			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", TEXT("模板库"), [this] { OpenTemplates(); }, TEXT("浏览模板，绑定预览资源并创建技能集"), FStyleColors::AccentBlue)]
-			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); })]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[SNew(SBox).IsEnabled_Lambda([this] { return Document->Valid(); })
-				[Studio::Tool("Icons.AddCircle", TEXT("添加技能"), [this] { NewSkill(true); }, TEXT("添加到当前技能集并配置路由与输入"))]]
-			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.FolderOpen", TEXT("打开"), [this] { Browse(); }, TEXT("打开技能集  默认 Ctrl+O"))]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				SNew(SBox).IsEnabled_Lambda([this] { return Document->Dirty(Document->Current()); })
-				[Studio::Tool("Icons.Save", TEXT("保存"), [this] { Save(); }, TEXT("保存当前源文件  默认 Ctrl+S"))]
-			]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				SNew(SBox).IsEnabled_Lambda([this] { return Document->Dirty(); })
-				[Studio::Tool("Icons.SaveModified", TEXT("全部保存"), [this] { SaveAll(); }, TEXT("校验并一并保存所有改动的技能文件    默认 Ctrl+Shift+S"))]
-			]
-			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90CounterClockwise", {}, [this] { if (Document->Undo()) { Refresh(); } }, TEXT("撤销源码修改  Ctrl+Z"))]
-			+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Rotate90Clockwise", {}, [this] { if (Document->Undo(true)) { Refresh(); } }, TEXT("重做  Ctrl+Y"))]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0)
-			[Studio::Tool("Icons.Check", TEXT("校验"), [this] { CheckSet(); }, TEXT("校验整个技能集  默认 Ctrl+Enter"), FStyleColors::AccentBlue)]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				SNew(SBox).IsEnabled_Lambda([this] { return Document->Valid(); })
-				[Studio::Surface(FStyleColors::Primary, Studio::Tool("Icons.Play", TEXT("应用到 PIE"),
-					[this] { if (Document->Valid()) { ApplyToPIE(Document->Set(), Status); } },
-					TEXT("将草稿应用到独立 PIE 的选定角色，回到空闲状态时换版。不会保存文件。"), FStyleColors::ForegroundHover), 0, true)]
-			], FMargin(12, 7));
 	}
 
 	TSharedRef<SWidget> SDskWorkspace::Welcome()

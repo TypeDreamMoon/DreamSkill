@@ -144,4 +144,43 @@ namespace UE::DreamSkill::Editor
 		Menu.AddMenuEntry(INVTEXT("资源绑定"), INVTEXT("查看预览资源"), Icons::Get("Bindings"), PaneAction(EPane::Bindings));
 		Menu.AddMenuEntry(INVTEXT("注册轨道"), {}, Icons::Get("Timeline"), PaneAction(EPane::Registered));
 	}
+
+	// Keep frequent actions in a native overflow toolbar. File and edit operations
+	// share the command gates and shortcuts used by the pull-down menus.
+	TSharedRef<SWidget> SDskWorkspace::HeaderBar()
+	{
+		FSlimHorizontalToolBarBuilder Tools(nullptr, FMultiBoxCustomization::None);
+		Tools.SetStyle(&FAppStyle::Get(), "AssetEditorToolbar");
+		const auto Add = [this, &Tools](EStudioCommand Command, FName Icon, const FText& Title)
+		{
+			Tools.AddToolBarButton(StudioAction(Command), NAME_None, Title,
+				TAttribute<FText>::CreateSPLambda(SharedThis(this), [this, Command]
+				{
+					return FText::Format(INVTEXT("{0} ({1})"), FText::FromString(FStudioPreferences::Title(Command)),
+						Preferences.Chord(Command).GetInputText());
+				}), FSlateIcon(FAppStyle::GetAppStyleSetName(), Icon));
+		};
+		Add(EStudioCommand::Save, "Icons.Save", INVTEXT("保存"));
+		Add(EStudioCommand::SaveAll, "Icons.SaveModified", INVTEXT("全部保存"));
+		Tools.AddSeparator();
+		Tools.AddToolBarButton(FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::OpenTemplates)),
+			NAME_None, INVTEXT("模板库"), INVTEXT("从模板创建新的技能集"), Icons::Get("Skills"));
+		Tools.AddToolBarButton(FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::NewSkill, true),
+			FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return Document->Valid(); })),
+			NAME_None, INVTEXT("添加技能"), INVTEXT("向当前技能集添加技能与输入路由"), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.AddCircle"));
+		Tools.AddSeparator();
+		Add(EStudioCommand::Validate, "Icons.Check", INVTEXT("校验"));
+		Tools.AddToolBarButton(PaneAction(EPane::Diagnostics), NAME_None, INVTEXT("诊断"), INVTEXT("定位并检查问题"), Icons::Get("Source"));
+		Tools.AddToolBarButton(PaneAction(EPane::Sandbox), NAME_None, INVTEXT("沙盒"), INVTEXT("在独立世界中实战测试当前草稿"), Icons::Get("Duel"));
+		Tools.AddToolBarButton(PreviewAction(), NAME_None, INVTEXT("应用到 PIE"), INVTEXT("将草稿应用到独立 PIE 的选定角色，不保存文件。"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"));
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1)[Tools.MakeWidget()]
+			+ SHorizontalBox::Slot().AutoWidth().MaxWidth(245).VAlign(VAlign_Center).Padding(8, 0, 14, 0)
+			[
+				SNew(STextBlock).Font(Studio::Font(10, true)).ColorAndOpacity(FStyleColors::Foreground)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.Text_Lambda([this] { return Document->Valid() ? FText::FromString(Document->Set().SetId.ToString() + TEXT("   /   ") + Selected.ToString()) : FText::GetEmpty(); })
+			];
+	}
 }
