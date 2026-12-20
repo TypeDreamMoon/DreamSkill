@@ -1,0 +1,5 @@
+SkillSet MeleeSet
+{
+    Backend = TrainingProject
+    Skills { Strike = GuardStrike }
+}

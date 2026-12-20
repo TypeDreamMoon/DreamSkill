@@ -1,0 +1,16 @@
+{
+    "Version": 1,
+    "Id": "Melee",
+    "Title": "近战挥击",
+    "Category": "战斗",
+    "Description": "以角色为球心，160–240 ms 对 180 cm 内每名敌人命中一次，威力 20。可在沙盒试打，运行时需项目后端处理 GE_Damage。",
+    "Tags": [
+        "近战",
+        "球形",
+        "命中",
+        "TrainingProject"
+    ],
+    "Requires": [],
+    "SetId": "MeleeSet",
+    "SkillId": "GuardStrike"
+}

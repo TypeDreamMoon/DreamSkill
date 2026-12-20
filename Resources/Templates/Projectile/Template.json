@@ -1,0 +1,15 @@
+{
+    "Version": 1,
+    "Id": "Projectile",
+    "Title": "定向飞弹",
+    "Category": "战斗",
+    "Description": "160 ms 时向瞄准方向发射飞弹，命中首名敌人造成 15 点伤害。可在沙盒试射，项目需绑定 ArcSpark 和 GE_Damage。",
+    "Tags": [
+        "远程",
+        "投射物",
+        "沙盒"
+    ],
+    "Requires": [],
+    "SetId": "BoltSet",
+    "SkillId": "ArcBolt"
+}

@@ -1,0 +1,6 @@
+StateTree(Name="Skills/ST_Footwork", Schema=SkillComponent)
+{
+    SkillRoutes {
+        Begin from Idle -> Step.Lean on Input.Step
+    }
+}

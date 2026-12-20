@@ -1,0 +1,24 @@
+Skill GuardStrike
+{
+    Name = "近战挥击"
+    Entry = Swing
+    Hit Edge {
+        Shape = Sphere
+        Origin = Self
+        Radius = 180cm
+        Samples = 5
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = GE_Damage
+        Power = 20
+    }
+    Action Swing {
+        Duration = 480ms
+        Markers { Impact = 160ms }
+        Timeline {
+            hit
+                @Impact..240ms detect Edge
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

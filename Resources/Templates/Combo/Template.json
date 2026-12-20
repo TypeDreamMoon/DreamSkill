@@ -1,0 +1,16 @@
+{
+    "Version": 1,
+    "Id": "Combo",
+    "Title": "两段步法",
+    "Category": "连招",
+    "Description": "回放 0 ms 和 120 ms 的 IA_Step 输入。第二次输入缓冲至 200 ms 开窗，进入 Pivot 并在 550 ms 结束。",
+    "Tags": [
+        "输入",
+        "窗口",
+        "路由",
+        "Minimal"
+    ],
+    "Requires": [],
+    "SetId": "StepSet",
+    "SkillId": "Footwork"
+}

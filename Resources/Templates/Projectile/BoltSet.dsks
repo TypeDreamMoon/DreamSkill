@@ -1,0 +1,5 @@
+SkillSet BoltSet
+{
+    Backend = Sandbox
+    Skills { Bolt = ArcBolt }
+}

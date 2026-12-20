@@ -1,0 +1,8 @@
+SkillSet StepSet
+{
+    Backend = Minimal
+    Skills { Step = Footwork }
+    InputBuffer = 150ms
+    Tree = "Footwork.dtr"
+    Inputs { IA_Step = Input.Step }
+}
