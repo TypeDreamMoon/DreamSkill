@@ -9,6 +9,6 @@ public class DreamSkillCombat : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "GameplayTags",
 			"PhysicsCore", "DreamSkillCore", "DreamSkillRuntime" });
-		PrivateDependencyModuleNames.AddRange(new[] { "GameplayAbilities", "GameplayTasks", "MotionWarping" });
+		PrivateDependencyModuleNames.AddRange(new[] { "MotionWarping" });
 	}
 }

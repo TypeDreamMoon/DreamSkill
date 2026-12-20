@@ -11,7 +11,7 @@ public class DreamSkillSandbox : ModuleRules
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "AudioExtensions" });
 		PrivateDependencyModuleNames.AddRange(new[] {
 			"Projects", "Json", "PhysicsCore", "Niagara", "InputCore", "Slate", "SlateCore", "RHI", "RenderCore",
-			"GameplayAbilities", "GameplayTags", "GameplayTasks", "DreamSkillRuntime", "DreamSkillGAS",
+			"GameplayTags", "DreamSkillRuntime",
 			"DreamSkillCombat", "DreamSkillAnimation", "DreamSkillPresentation", "DreamSkillCompiler", "DreamSkillLang"
 		});
 		bool bRealm = File.Exists(Path.Combine(PluginDirectory, "..", "DreamRealm", "DreamRealm.uplugin"));

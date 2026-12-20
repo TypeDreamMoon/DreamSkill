@@ -3,9 +3,8 @@
 #include "DskLivePreview.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-#include "AbilitySystemComponent.h"
 #include "DreamSkillComponent.h"
-#include "DreamSkillGASBackend.h"
+#include "DreamSkillMinimalBackend.h"
 #include "DskPublish.h"
 #include "SDskRoles.h"
 #include "Editor.h"
@@ -41,8 +40,8 @@ namespace UE::DreamSkill::Editor::Tests
 				return CompileDraft(Entry, [&](const FString& Path, FString& Text)
 				{
 					Text = Path.EndsWith(TEXT(".dsks"))
-						? TEXT("SkillSet Runner {\nBackend = GAS\nSkills { Sword = Slash }\n}")
-						: FString::Printf(TEXT("Skill Slash {\nEntry = A1\nAbility = GA_DreamSkill\nAction A1 { Duration = %dms\n")
+						? TEXT("SkillSet Runner {\nBackend = Minimal\nSkills { Sword = Slash }\n}")
+						: FString::Printf(TEXT("Skill Slash {\nEntry = A1\nAction A1 { Duration = %dms\n")
 							TEXT("Roles { Hero = Object(Self, Access = Write) }\n}\n}"), Length);
 					return true;
 				}, Draft, Issues);
@@ -56,12 +55,9 @@ namespace UE::DreamSkill::Editor::Tests
 			auto* Actor = World->SpawnActor<AActor>();
 			if (!Test->TestNotNull(TEXT("PIE actor"), Actor)) { return true; }
 			ON_SCOPE_EXIT { Actor->Destroy(); };
-			auto* ASC = NewObject<UAbilitySystemComponent>(Actor);
-			ASC->RegisterComponent();
-			ASC->InitAbilityActorInfo(Actor, Actor);
 			auto* Host = NewObject<UDreamSkillComponent>(Actor);
 			Host->RegisterComponent();
-			if (!Host->Equip(Set, NewObject<UDreamSkillGASBackend>(Actor), Error)) { Test->AddError(Error); return true; }
+			if (!Host->Equip(Set, NewObject<UDreamSkillMinimalBackend>(Actor), Error)) { Test->AddError(Error); return true; }
 			ON_SCOPE_EXIT { Host->Unequip(); };
 			if (!Test->TestTrue(TEXT("Bind shared role leases"), Host->BindRoles({}, MakeShared<FDreamSkillLeaseTable>()))) { return true; }
 			if (!Test->TestTrue(TEXT("Start original skill"), Host->Request(TEXT("Sword")).Committed())) { return true; }

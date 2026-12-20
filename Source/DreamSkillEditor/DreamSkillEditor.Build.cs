@@ -13,7 +13,7 @@ public class DreamSkillEditor : ModuleRules
 			"Core", "CoreUObject", "Engine", "InputCore", "Json", "Sockets", "Projects", "GameplayTags", "StateTreeModule", "Slate", "SlateCore",
 			"MovieScene", "MovieSceneTracks", "LevelSequence", "CinematicCamera",
 			"UnrealEd", "ContentBrowser", "DesktopPlatform", "WorkspaceMenuStructure", "PropertyEditor", "AssetRegistry",
-			"Niagara", "AnimationCore", "DreamSkillAnimation", "DreamSkillCombat", "DreamSkillPresentation", "GameplayAbilities", "GameplayTasks", "DreamSkillGAS", "DreamSkillCore", "DreamSkillRuntime", "DreamSkillLang", "DreamSkillCompiler"
+			"Niagara", "AnimationCore", "DreamSkillAnimation", "DreamSkillCombat", "DreamSkillPresentation", "DreamSkillCore", "DreamSkillRuntime", "DreamSkillLang", "DreamSkillCompiler"
 		});
 		bool bStage = File.Exists(Path.Combine(PluginDirectory, "..", "DreamStage", "DreamStage.uplugin"));
 		PrivateDefinitions.Add("DSK_WITH_STAGE=" + (bStage ? "1" : "0"));
