@@ -4,6 +4,14 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 #include "DreamSkillTrackRegistry.h"
+#include "DreamSkillComponent.h"
+#include "DreamSkillBackendRegistry.h"
+#include "DskPublish.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Tests/AutomationCommon.h"
+#include "Misc/ScopeExit.h"
 #include "SDskWorkspace.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
@@ -54,6 +62,23 @@ namespace UE::DreamSkill::Editor
 			auto& Lane = *Panel->Lanes;
 			switch (Step++)
 			{
+			case -2:
+				if (!Edit(TEXT("Track.Field.Radius"), TEXT("160cm")) || !Edit(TEXT("Track.Field.Count"), TEXT("4")) ||
+					!Click(TEXT("Track.Apply")) || Panel->Pending()) { return Finish(TEXT("Pulse edit failed. ") + Panel->Message); }
+				Workspace->Seek(350);
+				break;
+			case -1:
+			{
+				Capture(TEXT("Pulse"));
+				if (!Test->TestTrue(TEXT("Same installed provider previews edited values"),
+					Panel->Sample.Contains(TEXT("160.0 cm")) && Doc.Dirty() && Doc.MatchesDisk(File)) ||
+					!RunPulse()) { return Finish(TEXT("Pulse integration failed")); }
+				const FModifierKeysState Ctrl(false, false, true, false, false, false, false, false, false);
+				Workspace->OnPreviewKeyDown(Workspace->GetCachedGeometry(), FKeyEvent(EKeys::Z, Ctrl, 0u, false, 0, 0));
+				if (Doc.Dirty() || Doc.Draft(File) != Original) { return Finish(TEXT("Pulse undo failed")); }
+				Workspace->Seek(300);
+				break;
+			}
 			case 0:
 				if (!Click(TEXT("Track.Add.StudioPulse.2")) || !Edit(TEXT("Track.Id"), TEXT("Echo"))
 					|| !Edit(TEXT("Track.Field.Start"), TEXT("25%")) || !Edit(TEXT("Track.Field.End"), TEXT("@End"))
@@ -144,6 +169,37 @@ namespace UE::DreamSkill::Editor
 		}
 
 	private:
+		bool RunPulse()
+		{
+			FTestWorldWrapper Fixture;
+			if (!Fixture.CreateTestWorld(EWorldType::Game) || !Fixture.BeginPlayInTestWorld())
+			{
+				Fixture.ForwardErrorMessages(Test); return false;
+			}
+			auto* Actor = Fixture.GetTestWorld()->SpawnActor<AActor>();
+			if (!Actor) { return false; }
+			auto* Host = NewObject<UDreamSkillComponent>(Actor);
+			Host->RegisterComponent();
+			Host->bAutoAdvance = false;
+			ON_SCOPE_EXIT { Host->Unequip(); };
+			UDreamSkillSet* Set = nullptr;
+			TArray<Compiler::FIssue> Issues;
+			FString Error;
+			if (!Compiler::PublishSet(Workspace->Document->Set(), TEXT("/Game/DreamSkillTrackCheck"), false, Set, Issues) ||
+				!FDreamSkillBackendRegistry::Equip(*Host, Set, Error) || !Host->Request(TEXT("Strike")).Committed() ||
+				Actor->FindComponentByClass<UPointLightComponent>()) { return false; }
+			const auto Handle = Host->Current();
+			if (!Host->AdvanceTo(Handle, 350)) { return false; }
+			auto* Light = Actor->FindComponentByClass<UPointLightComponent>();
+			if (!Light || !Light->IsRegistered() || Light->AttenuationRadius != 160.f ||
+				!FMath::IsNearlyEqual(Light->Intensity, float(800. * FMath::Square(FMath::Sin(UE_DOUBLE_PI * 4. * 250. / 700.))), .01f)) { return false; }
+			const float Intensity = Light->Intensity;
+			if (!Host->AdvanceTo(Handle, 800) || Actor->FindComponentByClass<UPointLightComponent>() ||
+				!Host->Stop(Handle, false)) { return false; }
+			Test->AddInfo(FString::Printf(TEXT("Pulse edited=160cm count=4 time=350 intensity=%.3f released=800"), Intensity));
+			return true;
+		}
+
 		struct FCalls { int32 Runtime = 0, Preview = 0; };
 		bool Register(int32 Generation)
 		{
@@ -244,7 +300,7 @@ namespace UE::DreamSkill::Editor
 		FGuid Token;
 		FString Run = FGuid::NewGuid().ToString(), File = TEXT("PulseStrike.dsk"), Original, AfterInsert;
 		uint64 LastFrame = 0;
-		int32 Wait = 0, Step = 0, BeforeUnload = 0;
+		int32 Wait = 0, Step = -2, BeforeUnload = 0;
 	};
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskTracksUI, "DreamSkillTracksUI.Workspace",
