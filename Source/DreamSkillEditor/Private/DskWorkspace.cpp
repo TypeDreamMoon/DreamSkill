@@ -11,7 +11,7 @@ namespace UE::DreamSkill::Editor
 	bool FWorkspace::Read(const FString& Path, FBuffer& Out)
 	{
 		TArray<uint8> Bytes;
-		if (!FFileHelper::LoadFileToArray(Bytes, *Path)) { return false; }
+		if (!FPaths::FileExists(Path) || !FFileHelper::LoadFileToArray(Bytes, *Path)) { return false; }
 		Out.bBom = Bytes.Num() >= 3 && Bytes[0] == 0xef && Bytes[1] == 0xbb && Bytes[2] == 0xbf;
 		const int32 Prefix = Out.bBom ? 3 : 0;
 		const int32 Length = Bytes.Num() - Prefix;
@@ -38,6 +38,7 @@ namespace UE::DreamSkill::Editor
 			return false;
 		}
 		*this = FWorkspace();
+		Session = FGuid::NewGuid();
 		Folder = FPaths::GetPath(Full);
 		Entry = Active = FPaths::GetCleanFilename(Full);
 		Buffers.Add(Entry, MoveTemp(Initial));
@@ -77,6 +78,17 @@ namespace UE::DreamSkill::Editor
 	{
 		Error.Reset();
 		if (!Dirty(Active)) { return true; }
+		if (Grouped.Contains(Active))
+		{
+			for (const FString& File : Grouped)
+			{
+				if (File != Active && Dirty(File))
+				{
+					Error = TEXT("批量编辑涉及多个文件，请使用「全部保存」(Ctrl+Shift+S)，避免只写入部分引用。");
+					return false;
+				}
+			}
+		}
 		FBuffer& Source = Buffers.FindChecked(Active);
 		const FString Path = Folder / Active;
 		IPlatformFile& Disk = FPlatformFileManager::Get().GetPlatformFile();
@@ -154,35 +166,76 @@ namespace UE::DreamSkill::Editor
 
 	bool FWorkspace::ApplyDraft(const FString& File, FString Value, FString& Error, TFunction<bool(const FWorkspace&)> Check)
 	{
+		TMap<FString, FString> Values;
+		Values.Add(File, MoveTemp(Value));
+		return ApplyDrafts(MoveTemp(Values), File, Error, MoveTemp(Check));
+	}
+
+	FWorkspace FWorkspace::Snapshot() const
+	{
+		FWorkspace Copy;
+		Copy.Folder = Folder;
+		Copy.Entry = Entry;
+		Copy.Active = Active;
+		Copy.Buffers = Buffers;
+		Copy.Result = Result;
+		Copy.Issues = Issues;
+		Copy.bValid = bValid;
+		return Copy;
+	}
+
+	bool FWorkspace::ApplyDrafts(TMap<FString, FString> Values, FString Focus, FString& Error, TFunction<bool(const FWorkspace&)> Check)
+	{
 		Error.Reset();
-		const FString Key = File; // File may refer to the old compiled source map.
-		if (!Valid() || !Buffers.Contains(Key))
+		if (!Valid() || !Values.Contains(Focus))
 		{
 			Error = TEXT("请先校验当前技能集并选择有效的源文件。");
 			return false;
 		}
-		if (Buffers[Key].Draft.Equals(Value, ESearchCase::CaseSensitive)) { return !Check || Check(*this); }
+		FChange Change;
+		Change.Focus = Focus;
+		for (const auto& Item : Values)
+		{
+			const auto* Existing = Buffers.Find(Item.Key);
+			if (!Existing) { Error = TEXT("源文件已失效，请重新选择。"); return false; }
+			if (!Existing->Draft.Equals(Item.Value, ESearchCase::CaseSensitive))
+			{
+				Change.Edits.Add({Item.Key, Existing->Draft, Item.Value});
+			}
+		}
+		if (Change.Edits.IsEmpty()) { return !Check || Check(*this); }
 		// Resolve any new dependencies in isolation. A failed structured edit must leave
 		// the current buffer, selection, diagnostics and both history stacks untouched.
 		FWorkspace Candidate;
 		Candidate.Folder = Folder;
 		Candidate.Entry = Entry;
-		Candidate.Active = Key;
+		Candidate.Active = Focus;
 		Candidate.Buffers = Buffers;
-		Candidate.Buffers[Key].Draft = MoveTemp(Value);
+		for (auto& Item : Values) { Candidate.Buffers[Item.Key].Draft = MoveTemp(Item.Value); }
 		if (!Candidate.Validate())
 		{
 			Error = Candidate.Issues.Num() ? Candidate.Issues[0].Diagnostic.Message : TEXT("草稿校验失败。");
 			return false;
 		}
 		if (Check && !Check(Candidate)) { return false; }
-		FString Before = MoveTemp(Buffers[Key].Draft);
+		RememberGroup(Change);
 		Buffers = MoveTemp(Candidate.Buffers);
 		Result = MoveTemp(Candidate.Result);
 		Issues = MoveTemp(Candidate.Issues);
-		Select(Key);
-		Record(Key, MoveTemp(Before), false);
+		Select(Focus);
+		if (Past.Num() >= 128) { Past.RemoveAt(0); }
+		Past.Add(MoveTemp(Change));
+		Future.Reset();
 		return true;
+	}
+
+	void FWorkspace::RememberGroup(const FChange& Change)
+	{
+		if (!Grouped.IsEmpty() && !Dirty()) { Grouped.Reset(); }
+		if (Change.Edits.Num() > 1)
+		{
+			for (const auto& Item : Change.Edits) { Grouped.Add(Item.File); }
+		}
 	}
 
 	bool FWorkspace::Select(const FString& Relative)
@@ -196,14 +249,14 @@ namespace UE::DreamSkill::Editor
 	void FWorkspace::Record(const FString& File, FString Before, bool bTyping)
 	{
 		const double Now = FPlatformTime::Seconds();
-		if (bTyping && LastTyped > 0 && Now - LastTyped < 0.6 && !Past.IsEmpty() && Past.Last().File == File)
+		if (bTyping && LastTyped > 0 && Now - LastTyped < 0.6 && !Past.IsEmpty() && Past.Last().Focus == File)
 		{
-			Past.Last().After = Text();
+			Past.Last().Edits[0].After = Text();
 		}
 		else
 		{
 			if (Past.Num() >= 128) { Past.RemoveAt(0); }
-			Past.Add(FChange{ File, MoveTemp(Before), Text() });
+			Past.Add(FChange{ File, { FEdit{ File, MoveTemp(Before), Text() } } });
 		}
 		LastTyped = bTyping ? Now : 0;
 		Future.Reset();
@@ -236,6 +289,7 @@ namespace UE::DreamSkill::Editor
 			Value = Draft.Left(OriginalOffsets[First]) + Insert + Draft.Mid(OriginalOffsets[OldEnd]);
 		}
 		if (Value.Equals(Draft, ESearchCase::CaseSensitive)) { return; }
+		if (!Grouped.IsEmpty() && !Dirty()) { Grouped.Reset(); }
 		FString Before = MoveTemp(Draft);
 		Draft = MoveTemp(Value);
 		Record(Active, MoveTemp(Before), bTyping);
@@ -247,8 +301,12 @@ namespace UE::DreamSkill::Editor
 		auto& From = bRedo ? Future : Past;
 		if (From.IsEmpty()) { return false; }
 		FChange Change = From.Pop();
-		Select(Change.File);
-		Buffers.FindChecked(Active).Draft = bRedo ? Change.After : Change.Before;
+		RememberGroup(Change);
+		Select(Change.Focus);
+		for (const auto& Item : Change.Edits)
+		{
+			Buffers.FindChecked(Item.File).Draft = bRedo ? Item.After : Item.Before;
+		}
 		(bRedo ? Past : Future).Add(MoveTemp(Change));
 		Validate();
 		return true;

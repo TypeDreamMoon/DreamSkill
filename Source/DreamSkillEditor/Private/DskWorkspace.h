@@ -26,10 +26,16 @@ namespace UE::DreamSkill::Editor
 		bool Valid() const { return bValid; }
 		const FString& Current() const { return Active; }
 		const FString& Root() const { return Folder; }
+		const FString& EntryFile() const { return Entry; }
+		FGuid SessionId() const { return Session; }
 		const FString& Text() const;
 		FString Draft(const FString& File) const;
 		bool MatchesDisk(const FString& File) const;
 		bool ApplyDraft(const FString& File, FString Value, FString& Error, TFunction<bool(const FWorkspace&)> Check = {});
+		/** Validate all replacements together and record one undo step. */
+		bool ApplyDrafts(TMap<FString, FString> Values, FString Focus, FString& Error, TFunction<bool(const FWorkspace&)> Check = {});
+		/** Detached working copy for structured preflight, without copying the history. */
+		FWorkspace Snapshot() const;
 		TArray<FString> Files() const;
 		const Compiler::FCompiledSet& Set() const { return Result; }
 		const TArray<Compiler::FIssue>& Diagnostics() const { return Issues; }
@@ -43,15 +49,24 @@ namespace UE::DreamSkill::Editor
 			bool bBom = false;
 		};
 
-		struct FChange
+		struct FEdit
 		{
 			FString File, Before, After;
+		};
+
+		struct FChange
+		{
+			FString Focus;
+			TArray<FEdit> Edits;
 		};
 
 		static bool Read(const FString& Path, FBuffer& Out);
 		bool Resolve(const FString& Path, FString& Out);
 		void Record(const FString& File, FString Before, bool bTyping);
+		void RememberGroup(const FChange& Change);
 
+		FGuid Session;
+		TSet<FString> Grouped;
 		FString Folder, Entry, Active;
 		TMap<FString, FBuffer> Buffers;
 		TArray<FChange> Past, Future;
