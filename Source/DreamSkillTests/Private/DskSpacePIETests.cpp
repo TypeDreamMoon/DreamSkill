@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && DSK_WITH_REALM && DSK_WITH_STAGE
 #include "DskHostTests.h"
-#include "DskStarfallTests.h"
+#include "DskStarfallEffects.h"
 #include "DreamRealmActorsSubsystem.h"
 #include "DreamRealmSubsystem.h"
 #include "DreamRealmViewSubsystem.h"

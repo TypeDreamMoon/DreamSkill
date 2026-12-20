@@ -3,7 +3,7 @@
 #include "DskHostTests.h"
 
 #include "DreamSkillComponent.h"
-#include "DskGasFixture.h"
+#include "DskTestWorld.h"
 #include "Misc/AutomationTest.h"
 
 bool UDskAsyncTestBackend::Equip(AActor* Owner, const UDreamSkillSet& Set, FString& Error)
@@ -65,7 +65,7 @@ namespace UE::DreamSkill::Tests::Host
 
 	struct FFixture
 	{
-		FDskGasFixture World;
+		FDskTestWorld World;
 		UDreamSkillComponent* Host = nullptr;
 		UDskAsyncTestBackend* Backend = nullptr;
 		UDreamSkillSet* Set = nullptr;

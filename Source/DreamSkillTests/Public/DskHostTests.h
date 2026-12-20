@@ -7,7 +7,7 @@
 
 /** Deterministic backend. Tests choose the order in which outstanding and cancelled requests resolve. */
 UCLASS(Transient)
-class UDskAsyncTestBackend : public UDreamSkillBackend
+class DREAMSKILLTESTS_API UDskAsyncTestBackend : public UDreamSkillBackend
 {
 	GENERATED_BODY()
 

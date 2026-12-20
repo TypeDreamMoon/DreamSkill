@@ -4,7 +4,7 @@
 
 #include "DreamSkillComponent.h"
 #include "DreamSkillRouter.h"
-#include "DskGasFixture.h"
+#include "DskTestWorld.h"
 #include "DskHostTests.h"
 #include "DskTreeCompiler.h"
 #include "Misc/AutomationTest.h"
@@ -19,7 +19,7 @@ namespace UE::DreamSkill::Tests::Routing
 	struct FSession
 	{
 		FAutomationTestBase& Test;
-		FDskGasFixture World;
+		FDskTestWorld World;
 		TStrongObjectPtr<UDreamSkillSet> Set;
 		TStrongObjectPtr<UStateTree> Tree;
 		UDreamSkillComponent* Host = nullptr;
