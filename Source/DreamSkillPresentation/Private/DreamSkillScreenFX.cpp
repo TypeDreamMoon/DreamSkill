@@ -105,7 +105,8 @@ public:
 	{
 		const auto* Local = Player.Get();
 		auto* PC = Controller.Get();
-		if (bStopped.load() || !PC || !Local || Local->GetPlayerController(PC->GetWorld()) != PC) { return; }
+		if (bStopped.load()) { return; }
+		if (!Controller.IsExplicitlyNull() && (!PC || !Local || Local->GetPlayerController(PC->GetWorld()) != PC)) { return; }
 
 		const bool bRealm = !Output.IsExplicitlyNull();
 		if (bRealm)
@@ -113,10 +114,10 @@ public:
 			auto* Target = Output.Get();
 			if (!Target || Family.RenderTarget != Target->GameThread_GetRenderTargetResource()) { return; }
 		}
-		else if (!Local->ViewportClient || Local->ViewportClient->Viewport != Family.RenderTarget) { return; }
+		else if (!PC || !Local || !Local->ViewportClient || Local->ViewportClient->Viewport != Family.RenderTarget) { return; }
 
 		Family.GetOrCreateExtentionData<UE::DreamSkill::Screen::FFamily>()->Frames.Add(
-			this, UE::DreamSkill::Screen::FFrame{Pass, Local->GetControllerId(), bRealm});
+			this, UE::DreamSkill::Screen::FFrame{Pass, Local ? Local->GetControllerId() : INDEX_NONE, bRealm});
 	}
 
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Stage, const FSceneView& View,
@@ -146,10 +147,30 @@ void FDreamSkillScreenFX::Apply(UWorld* World, APlayerController* Viewer, bool b
 {
 	check(IsInGameThread());
 	auto* Local = IsValid(Viewer) ? Viewer->GetLocalPlayer() : nullptr;
-	if (Effects.IsEmpty() || !IsValid(Local) || !IsValid(World) || World->bIsTearingDown ||
-		!GEngine || !GEngine->ViewExtensions || GUsingNullRHI || !FApp::CanEverRender() ||
-		World->GetFeatureLevel() < ERHIFeatureLevel::SM5 || Viewer->IsActorBeingDestroyed() ||
+	if (!IsValid(Local) || Viewer->IsActorBeingDestroyed() ||
 		(bRealm ? (!IsValid(RealmOutput) || Viewer->GetWorld() == World) : Viewer->GetWorld() != World))
+	{
+		Stop();
+		return;
+	}
+
+	Update(World, Viewer, bRealm ? RealmOutput : nullptr, Effects, TimeMs);
+}
+
+void FDreamSkillScreenFX::Capture(UWorld* World, UTextureRenderTarget2D* Output,
+	const TArray<FDreamSkillEffect>& Effects, int32 TimeMs)
+{
+	check(IsInGameThread());
+	if (!IsValid(Output)) { Stop(); return; }
+	Update(World, nullptr, Output, Effects, TimeMs);
+}
+
+void FDreamSkillScreenFX::Update(UWorld* World, APlayerController* Viewer, UTextureRenderTarget2D* Output,
+	const TArray<FDreamSkillEffect>& Effects, int32 TimeMs)
+{
+	if (Effects.IsEmpty() || !IsValid(World) || World->bIsTearingDown ||
+		!GEngine || !GEngine->ViewExtensions || GUsingNullRHI || !FApp::CanEverRender() ||
+		World->GetFeatureLevel() < ERHIFeatureLevel::SM5)
 	{
 		Stop();
 		return;
@@ -164,8 +185,8 @@ void FDreamSkillScreenFX::Apply(UWorld* World, APlayerController* Viewer, bool b
 		Extension = FSceneViewExtensions::NewExtension<FDreamSkillScreenExtension>(World);
 	}
 	Extension->Controller = Viewer;
-	Extension->Player = Local;
-	Extension->Output = bRealm ? RealmOutput : nullptr;
+	Extension->Player = Viewer ? Viewer->GetLocalPlayer() : nullptr;
+	Extension->Output = Output;
 	Extension->Pass = Current;
 	Count = Active;
 }
