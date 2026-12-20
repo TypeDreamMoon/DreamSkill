@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskSkillProperties.h"
+#include "DreamSkillTrack.h"
 #include "DskWorkspace.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -278,7 +279,97 @@ namespace UE::DreamSkill::Editor
 		return true;
 	}
 
-	bool FSkillProperties::Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error, const TSet<int32>& Removed) const
+	bool FSkillProperties::OpenTrack(const FWorkspace& Workspace, FName Selected, FName Id,
+		const FDreamSkillTrackSchema& Schema, int32 AtMs, FString& Error)
+	{
+		using namespace Lang;
+		if (!Open(Workspace, Selected, Error)) { return false; }
+		const auto* Action = Workspace.FindAction(Selected);
+		const int32 Local = Properties::Child(Source, Source.Root, ENodeKind::Action, Action->Id.ToString());
+		if (!Sections.IsEmpty() && Sections[0].Owner == Source.Root && !Sections[0].ReadOnly.IsEmpty())
+		{
+			Error = Sections[0].ReadOnly;
+			return false;
+		}
+		if (Local == INDEX_NONE || Source.Nodes[Local].ValueSpan.Length || Action->DurationMs <= 0)
+		{
+			Error = TEXT("请选择有时长的本地动作。继承、模板和即时动作无法添加轨道。");
+			return false;
+		}
+		const int32 Block = Properties::Child(Source, Local, ENodeKind::Group, TEXT("Tracks"));
+		const int32 Event = Id.IsNone() || Block == INDEX_NONE ? INDEX_NONE :
+			Properties::Child(Source, Block, ENodeKind::Group, Id.ToString());
+		if (!Id.IsNone() && Event == INDEX_NONE)
+		{
+			Error = TEXT("此轨道没有本地声明，请检查模板或继承。");
+			return false;
+		}
+		Sections.Reset();
+		Fields.Reset();
+		auto& Section = Sections.AddDefaulted_GetRef();
+		Section.Title = Schema.Type.ToString();
+		Section.Owner = Event != INDEX_NONE ? Event : Block != INDEX_NONE ? Block : Local;
+		if (Block == INDEX_NONE) { Section.MissingGroup = TEXT("Tracks"); }
+		auto Append = [&](FString Key, FString Initial, bool bOptional)
+		{
+			Section.Fields.Add(Fields.Num());
+			auto& Field = Fields.AddDefaulted_GetRef();
+			Field.Key = MoveTemp(Key);
+			if (Id.IsNone()) { Field.Value = MoveTemp(Initial); return; }
+			Field.Node = Properties::Child(Source, Event, ENodeKind::Field, Field.Key);
+			if (Field.Node != INDEX_NONE)
+			{
+				Field.Value = Source.Slice(Source.Nodes[Field.Node].ValueSpan);
+				Field.bCanRemove = bOptional;
+			}
+		};
+		const int32 Start = FMath::Clamp(AtMs, 0, Action->DurationMs - 1);
+		Append(TEXT("Start"), FString::FromInt(Start) + TEXT("ms"), false);
+		Append(TEXT("End"), FString::FromInt(Start + FMath::Min(250, Action->DurationMs - Start)) + TEXT("ms"), false);
+		for (const auto& Param : Schema.Fields)
+		{
+			Append(Param.Name.ToString(), Param.DefaultValue, !Param.bRequired);
+		}
+		return true;
+	}
+
+	bool FSkillProperties::CreateTrack(FWorkspace& Workspace, const FString& Id, const FDreamSkillTrackSchema& Schema,
+		const TMap<int32, FString>& Edits, FString& Error) const
+	{
+		if (!CheckRevision(Workspace, Error) || Sections.Num() != 1) { return false; }
+		TArray<Lang::FToken> Tokens;
+		TArray<Lang::FDiagnostic> Issues;
+		if (Id.Len() >= NAME_SIZE || !Lang::Tokenize(Id, Tokens, Issues) || Tokens.Num() != 2 ||
+			!Tokens[0].Is(Lang::ETokenKind::Identifier) || FName(*Id).IsNone())
+		{
+			Error = TEXT("请输入单个有效的轨道名称。");
+			return false;
+		}
+		const auto& Section = Sections[0];
+		const FString Pad = Properties::Indent(Source.Source, Source.Nodes[Section.Owner].Span.Offset).Contains(TEXT("\t")) ? TEXT("\t") : TEXT("    ");
+		TArray<FString> Lines{Id + TEXT(" {"), Pad + TEXT("Type = ") + Schema.Type.ToString(),
+			Pad + TEXT("Version = ") + FString::FromInt(Schema.Version)};
+		for (int32 Index : Section.Fields)
+		{
+			const auto& Field = Fields[Index];
+			const auto* Edit = Edits.Find(Index);
+			const FString Value = Edit ? Edit->TrimStartAndEnd() : Field.Value;
+			if (Value.IsEmpty() && Index >= 2 && !Schema.Fields[Index - 2].bRequired) { continue; }
+			if (!Properties::SingleValue(Value, false, false))
+			{
+				Error = Field.Key + TEXT(" 需要有效的单行值。");
+				return false;
+			}
+			Lines.Add(Pad + Field.Key + TEXT(" = ") + Value);
+		}
+		Lines.Add(TEXT("}"));
+		const auto Patch = Properties::Insert(Source, Section, Lines);
+		FString Draft = Source.Source;
+		Draft.InsertAt(Patch.Offset, Patch.Replacement);
+		return Workspace.ApplyDraft(File(), MoveTemp(Draft), Error);
+	}
+
+	bool FSkillProperties::CheckRevision(const FWorkspace& Workspace, FString& Error) const
 	{
 		Error.Reset();
 		if (!Workspace.Valid() || !Workspace.FindAction(State) || Workspace.Root() != Folder
@@ -292,6 +383,12 @@ namespace UE::DreamSkill::Editor
 			Error = TEXT("技能文件只读或已被外部修改，请先核对磁盘文件。");
 			return false;
 		}
+		return true;
+	}
+
+	bool FSkillProperties::Apply(FWorkspace& Workspace, const TMap<int32, FString>& Edits, FString& Error, const TSet<int32>& Removed) const
+	{
+		if (!CheckRevision(Workspace, Error)) { return false; }
 		for (const auto& Pair : Edits)
 		{
 			if (!Fields.IsValidIndex(Pair.Key)) { Error = TEXT("属性已失效，请重新打开面板。"); return false; }
