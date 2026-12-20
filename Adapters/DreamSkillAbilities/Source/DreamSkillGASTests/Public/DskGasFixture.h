@@ -15,7 +15,7 @@ class UDreamSkillGASBackend;
 struct FTestWorldWrapper;
 
 UCLASS()
-class DREAMSKILLTESTS_API UDskGasAttributes : public UAttributeSet
+class DREAMSKILLGASTESTS_API UDskGasAttributes : public UAttributeSet
 {
 	GENERATED_BODY()
 
@@ -38,7 +38,7 @@ public:
 };
 
 UCLASS()
-class DREAMSKILLTESTS_API ADskGasFighter : public AActor, public IAbilitySystemInterface
+class DREAMSKILLGASTESTS_API ADskGasFighter : public AActor, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
 
@@ -54,7 +54,7 @@ public:
 };
 
 /** One isolated game world per test. All three borrowed pointers expire with the fixture. */
-struct DREAMSKILLTESTS_API FDskGasFixture
+struct DREAMSKILLGASTESTS_API FDskGasFixture
 {
 	FDskGasFixture();
 	~FDskGasFixture();

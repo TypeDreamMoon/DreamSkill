@@ -1,6 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskGasFixture.h"
+#include "DreamSkillAbilityMontage.h"
+#include "DreamSkillBackendRegistry.h"
 #include "DreamSkillComponent.h"
 #include "DreamSkillGASBackend.h"
 #include "Misc/AutomationTest.h"
@@ -37,7 +39,7 @@ namespace UE::DreamSkill::Tests::Gas
 	void FDskGasHostTests::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 	{
 		for (const TCHAR* Case : { TEXT("Takeover"), TEXT("Exclusive"), TEXT("CommitRace"), TEXT("ExternalCancel"),
-			TEXT("StopAndUnequip"), TEXT("Instant"), TEXT("TagRace"), TEXT("Elapsed") })
+			TEXT("Registration"), TEXT("StopAndUnequip"), TEXT("Instant"), TEXT("TagRace"), TEXT("Elapsed") })
 		{
 			Names.Add(Case);
 			Commands.Add(Case);
@@ -57,6 +59,19 @@ namespace UE::DreamSkill::Tests::Gas
 		Set->SetId = TEXT("TestHero");
 		Set->Backend = TEXT("GAS");
 		auto& Sword = AddSkill(*Set, TEXT("Sword"), TEXT("SwordCombo"), TEXT("A1"));
+		if (Case == TEXT("Registration"))
+		{
+			auto* Host = NewObject<UDreamSkillComponent>(Fixture.Fighter);
+			Host->RegisterComponent();
+			FString Error;
+			if (!FDreamSkillBackendRegistry::Equip(*Host, Set.Get(), Error)) { AddError(Error); return false; }
+			const auto* Spec = ASC.FindAbilitySpecFromClass(UDreamSkillGameplayAbility::StaticClass());
+			TestTrue(TEXT("Factory grants a native GAS ability"), Spec && Spec->Handle.IsValid());
+			TestTrue(TEXT("Factory starts the equipped skill"), Host->Request(TEXT("Sword")).Committed());
+			Host->Unequip();
+			TestNull(TEXT("Unequip clears the grant"), ASC.FindAbilitySpecFromClass(UDreamSkillGameplayAbility::StaticClass()));
+			return !HasAnyErrors();
+		}
 		Sword.Cost.Add(TEXT("Mana"), 5.f);
 		auto& Second = Sword.Actions.AddDefaulted_GetRef();
 		Second.Id = TEXT("A2");
@@ -149,6 +164,17 @@ namespace UE::DreamSkill::Tests::Gas
 		TestTrue(TEXT("Initial skill cost and commit"), Commits == 1 && Resources.GetMana() == 95.f);
 		TestEqual(TEXT("One start"), Starts, 1);
 
+		if (Case == TEXT("Takeover"))
+		{
+			const auto* Bridge = IDreamSkillAbilityMontage::Find();
+			UAbilitySystemComponent* Owner = nullptr;
+			UGameplayAbility* Ability = nullptr;
+			TestTrue(TEXT("Montage bridge resolves the active spec on this ASC"),
+				Bridge && Bridge->Resolve(*Backend, Fixture.Fighter, TEXT("Sword"), Owner, Ability) &&
+				Owner == &ASC && Ability && Ability->GetCurrentAbilitySpecHandle() == SwordSpec);
+			TestTrue(TEXT("Montage bridge rejects an inactive grant"),
+				Bridge && !Bridge->Resolve(*Backend, Fixture.Fighter, TEXT("Frost"), Owner, Ability));
+		}
 		if (Case == TEXT("Takeover") || Case == TEXT("CommitRace"))
 		{
 			TestTrue(TEXT("Side-effect-free eligibility"), Host->Query(TEXT("Frost")).IsNone() && Resources.GetStamina() == 20.f
