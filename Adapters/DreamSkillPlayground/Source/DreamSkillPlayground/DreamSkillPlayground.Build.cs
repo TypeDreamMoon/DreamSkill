@@ -1,0 +1,14 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class DreamSkillPlayground : ModuleRules
+{
+	public DreamSkillPlayground(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
+		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillCore", "DreamSkillRuntime", "DreamSkillCombat",
+			"DreamSkillAnimation", "DreamAnim", "MotionWarping" });
+	}
+}
