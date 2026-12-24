@@ -1,0 +1,10 @@
+// DreamSkill.Loadout/1 Scout.loadouts.json 7006FCBB28DE88D3E7E6C1BE6867710379C989B5
+SkillSet ScoutLong : ScoutBase
+{
+    Tree = "ScoutRoutes.dtr"
+    Override Skills {
+        Primary = LongThrust
+        Secondary = ScoutSweep
+        Step = Sidestep
+    }
+}

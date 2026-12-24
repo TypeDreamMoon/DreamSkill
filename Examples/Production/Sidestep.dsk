@@ -1,0 +1,15 @@
+Skill Sidestep
+{
+    Entry = Move
+    Ability = GA_DreamSkill
+    Action Move {
+        Duration = 400ms
+        Timeline {
+            anim
+                0ms play AnimSet.Step on Body sync Normalized
+            defense
+                50ms..300ms immune Damage.Direct
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

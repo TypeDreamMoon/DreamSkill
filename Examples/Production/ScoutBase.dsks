@@ -1,0 +1,19 @@
+SkillSet ScoutBase
+{
+    Character = Scout
+    Backend = Minimal
+    FrameRate = 60
+    InputBuffer = 140ms
+    Skills { Step = Sidestep }
+    Animation {
+        AnimSet = ScoutMoves
+        Channels {
+            Body = Slot(DefaultSlot, Group = DefaultGroup)
+        }
+    }
+    Inputs {
+        IA_Step = Input.Step
+        IA_Use = Input.Use
+        IA_Sweep = Input.Sweep
+    }
+}

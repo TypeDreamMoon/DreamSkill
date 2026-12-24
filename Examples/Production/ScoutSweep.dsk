@@ -1,0 +1,13 @@
+Skill ScoutSweep
+{
+    Entry = Cast
+    Ability = GA_DreamSkill
+    Action Cast {
+        Duration = 680ms
+        Timeline {
+            anim
+                0ms play AnimSet.Sweep on Body sync Normalized
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

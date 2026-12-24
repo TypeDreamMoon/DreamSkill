@@ -1,0 +1,10 @@
+StateTree(Name="Skills/ST_Scout", Schema=SkillComponent)
+{
+    SkillRoutes {
+        Evade from Idle -> Step.Move on Input.Step priority High
+        Use from Idle -> Primary.Jab on Input.Use
+        Sweep from Idle -> Secondary.Cast on Input.Sweep priority Medium
+        Evade from Primary.Jab -> Step.Move on Input.Step priority High
+        Evade from Secondary.Cast -> Step.Move on Input.Step priority High
+    }
+}

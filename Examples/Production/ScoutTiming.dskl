@@ -1,0 +1,15 @@
+Library ScoutTiming
+{
+    Template Action Strike(Time length, Time impact)
+    {
+        Duration = length
+        Markers { Impact = impact }
+        Timeline {
+            anim
+                0ms play AnimSet.Strike on Body sync Normalized
+            hit
+                @Impact detect Tip
+        }
+        Transitions { Finish -> End on Completed }
+    }
+}

@@ -1,0 +1,17 @@
+use "ScoutTiming.dskl" as Timing
+
+Skill Thrust
+{
+    Entry = Jab
+    Ability = GA_DreamSkill
+    Hit Tip {
+        Shape = Sphere
+        Origin = Self
+        Radius = 140cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 12
+    }
+    Action Jab = Timing.Strike(320ms, 120ms)
+}

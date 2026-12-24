@@ -1,0 +1,41 @@
+{
+    "Version": 1,
+    "Characters": {
+        "Scout": {
+            "Base": "ScoutBase"
+        }
+    },
+    "Weapons": {
+        "Rapier": {
+            "Skills": {
+                "Primary": "Thrust"
+            }
+        },
+        "Buckler": {
+            "Skills": {
+                "Secondary": "ScoutSweep"
+            }
+        }
+    },
+    "Loadouts": {
+        "ScoutQuick": {
+            "Character": "Scout",
+            "Weapons": [
+                "Rapier",
+                "Buckler"
+            ],
+            "Tree": "ScoutRoutes.dtr"
+        },
+        "ScoutLong": {
+            "Character": "Scout",
+            "Weapons": [
+                "Rapier",
+                "Buckler"
+            ],
+            "Tree": "ScoutRoutes.dtr",
+            "Overrides": {
+                "Primary": "LongThrust"
+            }
+        }
+    }
+}

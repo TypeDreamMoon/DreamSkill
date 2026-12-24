@@ -1,0 +1,15 @@
+use "ScoutTiming.dskl" as Timing
+
+Skill LongThrust : Thrust
+{
+    Override Hit Tip {
+        Shape = Sphere
+        Origin = Self
+        Radius = 230cm
+        Filter = Enemy
+        Policy = OncePerTarget
+        Effect = Strike
+        Power = 26
+    }
+    Override Action Jab = Timing.Strike(540ms, 210ms)
+}
