@@ -161,19 +161,21 @@ namespace UE::DreamSkill::Editor::Armory
 				{
 					if (Matches(Temp, Reviewed))
 					{
-						Disk.DeleteFile(*Temp);
+						if (!Disk.DeleteFile(*Temp)) { Message += TEXT("\n暂存文件保留在  ") + Temp; }
 					}
 					else if (Disk.FileExists(*File) || !Disk.MoveFile(*File, *Temp))
 					{
 						Message += TEXT("\n外部修改保留在  ") + Temp;
 					}
 				}
+				else { Message += TEXT("\n无法移除已安装的清单，请核对磁盘状态。"); }
 				Restore();
 			}
 			return false;
 		}
 		Message = TEXT("已生成技能套装  ·  ") + Overview();
-		if (bSave && bExisting && !Disk.DeleteFile(*Backup)) { Message += TEXT("\n旧清单备份保留在  ") + Backup; }
+		if (!Issues.IsEmpty()) { Message += TEXT("\n") + Describe(Issues); }
+		if (bSave && bExisting && (!Matches(Backup, Original) || !Disk.DeleteFile(*Backup))) { Message += TEXT("\n旧清单备份保留在  ") + Backup; }
 		Original = Reviewed;
 		bDirty = false;
 		bExisting = true;
