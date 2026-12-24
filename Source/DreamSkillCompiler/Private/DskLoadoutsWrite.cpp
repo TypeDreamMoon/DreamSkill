@@ -178,3 +178,83 @@ namespace UE::DreamSkill::Compiler
 		return Loadouts::Install(Plan, Issues, [](int32) { return true; }) && Issues.IsEmpty();
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+
+namespace UE::DreamSkill::Compiler::LoadoutTests
+{
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransactions, "DreamSkill.Compiler.Loadouts.Transactions",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FTransactions::RunTest(const FString&)
+	{
+		auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".tmp") /
+			(TEXT("LoadoutTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		if (Disk.DirectoryExists(*Folder) || !Disk.CreateDirectoryTree(*Folder)) { return false; }
+		const FString Manifest = Folder / TEXT("Workshop.loadouts.json");
+		const FString Base = Folder / TEXT("Shared.dsks");
+		const FString Skill = Folder / TEXT("Step.dsk");
+		const FString First = Folder / TEXT("Day.dsks");
+		const FString Second = Folder / TEXT("Night.dsks");
+		ON_SCOPE_EXIT
+		{
+			for (const FString& Owned : { Manifest, Base, Skill, First, Second })
+			{
+				if (Disk.FileExists(*Owned)) { Disk.DeleteFile(*Owned); }
+			}
+			TestTrue(TEXT("No temporary files or backups left behind"), Disk.DeleteDirectory(*Folder));
+		};
+		auto Save = [](const FString& Path, const FString& Text)
+		{
+			return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		};
+		auto Load = [](const FString& Path)
+		{
+			FString Text;
+			FFileHelper::LoadFileToString(Text, *Path);
+			return Text;
+		};
+		const FString Initial = TEXT(R"DSK({
+			"Version":1, "Characters":{"Player":{"Base":"Shared"}}, "Weapons":{},
+			"Loadouts":{"Day":{"Character":"Player","Weapons":[]},"Night":{"Character":"Player","Weapons":[]}}
+		})DSK");
+		const FString Next = Initial.Replace(TEXT("\"Base\":\"Shared\""), TEXT("\"Base\":\"Shared\",\"Skills\":{\"Back\":\"Step\"}"));
+		const FString Action = TEXT("Skill Step {\n Entry = Cast\n Ability = GA_DreamSkill\n Action Cast { Duration = 100ms }\n}");
+		if (!Save(Manifest, Initial) || !Save(Base, TEXT("SkillSet Shared { Skills { Move = Step } }")) || !Save(Skill, Action))
+		{
+			AddError(TEXT("Cannot prepare isolated loadout fixture."));
+			return false;
+		}
+		TArray<FIssue> Issues;
+		FLoadoutPlan Plan;
+		if (!TestTrue(TEXT("Preview first install"), PlanLoadouts(Manifest, Plan, Issues))) { return false; }
+		const auto StopAtSecond = [](int32 Index) { return Index != 1; };
+		TestTrue(TEXT("Roll back a newly created file when the second move fails"),
+			!Loadouts::Install(Plan, Issues, StopAtSecond) && !Disk.FileExists(*First) && !Disk.FileExists(*Second));
+		if (!TestTrue(TEXT("Install complete pair"), WriteLoadouts(Plan, Issues))) { return false; }
+		const auto Timestamp = Disk.GetTimeStamp(*First);
+		TestTrue(TEXT("Unchanged batch does not touch files"), PlanLoadouts(Manifest, Plan, Issues)
+			&& Plan.Outputs.Num() == 2 && Plan.Outputs[0].Status == ELoadoutStatus::Current &&
+			WriteLoadouts(Plan, Issues) && Disk.GetTimeStamp(*First) == Timestamp);
+
+		const FString OldFirst = Load(First).Replace(TEXT("\n"), TEXT("\r\n"));
+		const FString OldSecond = Load(Second);
+		if (!Save(First, OldFirst) || !Save(Manifest, Next) || !PlanLoadouts(Manifest, Plan, Issues)) { return false; }
+		TestTrue(TEXT("Both outputs need replacement"), Plan.Outputs[0].Status == ELoadoutStatus::Update &&
+			Plan.Outputs[1].Status == ELoadoutStatus::Update);
+		TestTrue(TEXT("Roll back both original files after partial replacement"),
+			!Loadouts::Install(Plan, Issues, StopAtSecond) && Load(First).Equals(OldFirst) && Load(Second).Equals(OldSecond));
+		TestTrue(TEXT("A stale dependency invalidates the preview"), Save(Skill, Action + TEXT("\n// new"))
+			&& !WriteLoadouts(Plan, Issues) && Load(First).Equals(OldFirst));
+		TestTrue(TEXT("An edited second target blocks the whole batch"), Save(Skill, Action) && Save(Second, OldSecond + TEXT("// mine"))
+			&& !WriteLoadouts(Plan, Issues) && Load(First).Equals(OldFirst) && Load(Second).EndsWith(TEXT("// mine")));
+		TestTrue(TEXT("Replacing a valid owner preserves CRLF and LF per file"), Save(Second, OldSecond) &&
+			WriteLoadouts(Plan, Issues) && Load(First).Contains(TEXT("\r\n")) && !Load(Second).Contains(TEXT("\r")) &&
+			Load(Second).Contains(TEXT("Back = Step")));
+		TestTrue(TEXT("Staged plan is not reusable after changing outputs"), !WriteLoadouts(Plan, Issues));
+		return !HasAnyErrors();
+	}
+}
+#endif
