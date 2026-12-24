@@ -2,6 +2,7 @@
 
 #include "SDskWorkspace.h"
 #include "DskSkillTransfer.h"
+#include "DskPreviewProfile.h"
 #include "SDskBatch.h"
 #include "SDskDiagnostics.h"
 #include "SDskPreview.h"
@@ -114,6 +115,8 @@ namespace UE::DreamSkill::Editor
 		if (Saved.References.IsEmpty()) { return; }
 		TemplateReferences = Saved.References;
 		ON_SCOPE_EXIT { Diagnostics->Refresh(); };
+		// The set-wide profile takes precedence over the original wizard's single-action preset.
+		if (FPaths::FileExists(FDskPreviewProfile::Path(SetPath))) { return; }
 		if (!FModuleManager::Get().IsModuleLoaded(TEXT("AnimationData")))
 		{
 			Status = TEXT("已保留预览引用。启用 Animation Data 及 Control Rig 后可自动装配动画。");

@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskSkillTransfer.h"
+#include "DskPreviewProfile.h"
 #include "DskWorkspace.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
@@ -147,6 +148,10 @@ namespace UE::DreamSkill::Editor::Transfer
 		if (!Snapshot.Contains(Doc.EntryFile())) { Error = TEXT("技能集入口不在依赖列表中。"); return false; }
 		FBindings Assets;
 		if (!Read(Doc.Root() / Doc.EntryFile(), Assets, Error)) { return false; }
+		FDskPreviewProfile Profile;
+		FString ProfileText;
+		if (!FDskPreviewProfile::Read(Doc.Root() / Doc.EntryFile(), Profile, ProfileText, Error)) { return false; }
+		if (!ProfileText.IsEmpty()) { Snapshot.Add(FDskPreviewProfile::Path(Doc.EntryFile()), ProfileText); }
 		if (Assets.References.Num() && !Doc.FindAction(Assets.State))
 		{
 			Error = TEXT("入口动作已改名，请先修正预览资源清单。"); return false;
