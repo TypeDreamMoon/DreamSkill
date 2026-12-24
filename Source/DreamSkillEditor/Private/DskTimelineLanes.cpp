@@ -119,9 +119,11 @@ namespace UE::DreamSkill::Editor
 
 	FCursorReply SDskTimeline::OnCursorQuery(const FGeometry& Geo, const FPointerEvent& Event) const
 	{
+		if (LensIndex != INDEX_NONE) { return FCursorReply::Cursor(EMouseCursor::GrabHandClosed); }
 		if (!MovingTrack.IsNone()) { return FCursorReply::Cursor(EMouseCursor::GrabHandClosed); }
 		if (!DropIssue.IsEmpty()) { return FCursorReply::Cursor(EMouseCursor::SlashedCircle); }
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		if (OnRigEdit && FindLensKey(Geo, Point) != INDEX_NONE) { return FCursorReply::Cursor(EMouseCursor::GrabHand); }
 		const int32 Row = LaneAt(Point.Y);
 		if (Point.X >= Grip && Point.X < Header && Lanes.IsValidIndex(Row) && Lanes[Row].bHead && TrackCounts.Num() > 1)
 		{
@@ -255,6 +257,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskTimeline::CancelGesture()
 	{
+		LensIndex = INDEX_NONE;
 		if (bSelecting || Drag != INDEX_NONE) { Selection = Before; }
 		MovingTrack = NAME_None;
 		InsertLine = TargetLane = INDEX_NONE;
@@ -270,7 +273,7 @@ namespace UE::DreamSkill::Editor
 		const FKey Key = Event.GetKey();
 		if (Key == EKeys::Escape)
 		{
-			const bool bGesture = Drag != INDEX_NONE || bSelecting || bScrub || !MovingTrack.IsNone();
+			const bool bGesture = LensIndex != INDEX_NONE || Drag != INDEX_NONE || bSelecting || bScrub || !MovingTrack.IsNone();
 			CancelGesture();
 			if (!bGesture) { SetSelection({}); NotifySelection(); }
 			return FReply::Handled().ReleaseMouseCapture();

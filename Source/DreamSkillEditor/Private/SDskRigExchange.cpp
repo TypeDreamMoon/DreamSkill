@@ -132,6 +132,23 @@ namespace UE::DreamSkill::Editor
 		Rig->OnChanged = [this] { Refresh(); };
 		Preview->OnRigPick = [this](FName Id, int32 At) { JumpToRigKey(Id, At); };
 		Timeline->OnRigPick = Preview->OnRigPick;
+		Timeline->OnRigEdit = [this](const FDreamSkillCameraKey& Key)
+		{
+			if (PendingProperties() || RigPending()) { Status = TEXT("请先应用或还原待编辑的属性。"); return; }
+			const auto* Action = Document->FindAction(Selected);
+			if (!Action || !Action->CameraRig.bEnabled) { return; }
+			auto Keys = Action->CameraRig.Keys;
+			auto* Edited = Keys.FindByPredicate([&Key](const auto& K) { return K.Id == Key.Id; });
+			if (!Edited) { return; }
+			Edited->FOV = Key.FOV;
+			Edited->TimeMs = Key.TimeMs;
+			Edited->Ease = Key.Ease;
+			FString Error;
+			if (!RigEdit::WriteKeys(*Document, Selected, Preview->RigFingerprint(), Keys, Error)) { Status = Error; return; }
+			Refresh();
+			JumpToRigKey(Key.Id, Key.TimeMs);
+			Status = TEXT("已更新摄影机关键帧    ·    Ctrl+Z 撤销");
+		};
 		Preview->OnRigMove = [this](FName Id, FVector Position)
 		{
 			if (RigPending()) { Status = TEXT("请先处理当前关键帧的属性。"); return; }

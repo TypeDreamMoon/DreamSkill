@@ -13,7 +13,7 @@ struct FAssetData;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FTimelineSelectionTest; class FLaneGestureTest; class FPairWorkspace; }
+	namespace Tests { class FTimelineSelectionTest; class FLaneGestureTest; class FPairWorkspace; class FTimelineLensTest; }
 	namespace Tests { class FStarfallPreview; class FRigViewportTest; class FStarfallSpace; }
 
 	enum class EClipCommand : uint8 { Copy, Paste, Duplicate, Remove, Undo, Redo, Save, Play, Back, Forward };
@@ -41,6 +41,7 @@ namespace UE::DreamSkill::Editor
 		void PairHolds(int32 A, int32 B) { HeldA = A; HeldB = B; Invalidate(EInvalidateWidgetReason::Paint); }
 		TFunction<void(int32)> OnPairHold;
 		TFunction<void(FName, int32)> OnRigPick;
+		TFunction<void(const FDreamSkillCameraKey&)> OnRigEdit;
 		void SelectRigKey(FName Id) { RigSelection = Id; Invalidate(EInvalidateWidgetReason::Paint); }
 		TFunction<EDreamSkillViewPolicy()> ReadViewPolicy;
 		TFunction<FDreamSkillSpaceSample(int32)> ReadSpaceDemo;
@@ -58,6 +59,7 @@ namespace UE::DreamSkill::Editor
 
 	private:
 		friend class Tests::FTimelineSelectionTest;
+		friend class Tests::FTimelineLensTest;
 		friend class Tests::FPairWorkspace;
 		friend class Tests::FStarfallPreview;
 		friend class Tests::FStarfallSpace;
@@ -86,7 +88,12 @@ namespace UE::DreamSkill::Editor
 		void CancelGesture();
 		int32 Snapped(const FGeometry& Geo, int32 Delta, bool bFree);
 		float RigTop() const { return Ruler + (Cameras.Num() ? RowHeight : 0.f); }
-		float ViewTop() const { return RigTop() + (Rig.bEnabled ? RowHeight * 2.f : 0.f); }
+		static constexpr float LensHeight = 76.f;
+		float ViewTop() const { return RigTop() + (Rig.bEnabled ? RowHeight + LensHeight : 0.f); }
+		float LensY(float FOV) const;
+		int32 FindLensKey(const FGeometry& Geo, FVector2f Point) const;
+		void DragLens(const FGeometry& Geo, FVector2f Point, const FPointerEvent& Event);
+		TSharedRef<SWidget> LensMenu(int32 KeyIndex);
 		float SpaceTop() const { return ViewTop() + (Viewer.bEnabled ? RowHeight : 0.f); }
 		float PairTop() const { return SpaceTop() + (Space.bEnabled ? RowHeight : 0.f); }
 		float Top() const { return PairTop() + (PairSpec.bEnabled ? 3.f * RowHeight : 0.f); }
@@ -111,6 +118,10 @@ namespace UE::DreamSkill::Editor
 		FDreamSkillSpaceSpec Space;
 		FDreamSkillCameraRig Rig;
 		FName RigSelection;
+		int32 LensIndex = INDEX_NONE;
+		FDreamSkillCameraKey LensPreview;
+		float MinLens = 5.f, MaxLens = 170.f;
+		uint64 Revision = 0;
 		int32 HeldA = INDEX_NONE, HeldB = INDEX_NONE;
 		TArray<FDskCameraMarker> Cameras;
 		TArray<FLane> Lanes;

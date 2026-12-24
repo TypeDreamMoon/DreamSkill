@@ -19,6 +19,7 @@ namespace UE::DreamSkill::Editor
 		const TMap<FName, FName>& Channels)
 	{
 		AssetLane = HoverMs = INDEX_NONE;
+		++Revision;
 		CancelGesture();
 		Selection.Reset();
 		Before.Reset();
@@ -27,6 +28,18 @@ namespace UE::DreamSkill::Editor
 		Viewer = Action ? Action->View : FDreamSkillViewSpec{};
 		Space = Action ? Action->Space : FDreamSkillSpaceSpec{};
 		Rig = Action ? Action->CameraRig : FDreamSkillCameraRig{};
+		if (Rig.bEnabled && !Rig.Keys.IsEmpty())
+		{
+			MinLens = MaxLens = Rig.Keys[0].FOV;
+			for (const auto& Key : Rig.Keys)
+			{
+				MinLens = FMath::Min(MinLens, Key.FOV);
+				MaxLens = FMath::Max(MaxLens, Key.FOV);
+			}
+			const float Pad = FMath::Max(6.f, (MaxLens - MinLens) * .15f);
+			MinLens = FMath::Max(5.f, MinLens - Pad);
+			MaxLens = FMath::Min(170.f, MaxLens + Pad);
+		}
 		RigSelection = NAME_None;
 		HeldA = HeldB = INDEX_NONE;
 		ActionId = Action ? Action->StableId : FGuid();
@@ -166,34 +179,55 @@ namespace UE::DreamSkill::Editor
 		if (Rig.bEnabled && !Rig.Keys.IsEmpty())
 		{
 			const float Y = RigTop();
+			FDreamSkillCameraRig Preview;
+			const bool bDragging = Rig.Keys.IsValidIndex(LensIndex);
+			if (bDragging) { Preview = Rig; Preview.Keys[LensIndex] = LensPreview; }
+			const auto& Show = bDragging ? Preview : Rig;
 			Box(1, 0, Y, Size.X, RowHeight - 1, FStyleColors::Header);
-			Box(1, 0, Y + RowHeight, Size.X, RowHeight - 1, FStyleColors::Recessed);
+			Box(1, 0, Y + RowHeight, Size.X, LensHeight - 1, FStyleColors::Recessed);
 			Label(12, Y + 5, TEXT("摄影机   /   关键点"), FStyleColors::AccentBlue, true);
 			FDreamSkillCameraKey AtCursor;
-			if (FDreamSkillCameraSampler::Interpolate(Rig, CursorMs, AtCursor))
+			if (FDreamSkillCameraSampler::Interpolate(Show, bDragging ? LensPreview.TimeMs : CursorMs, AtCursor))
 			{
 				Label(12, Y + RowHeight + 5, FString::Printf(TEXT("视场角    %.1f°"), AtCursor.FOV), FStyleColors::AccentGreen, true);
 			}
-			float Low = Rig.Keys[0].FOV, High = Low;
-			for (const auto& Key : Rig.Keys) { Low = FMath::Min(Low, Key.FOV); High = FMath::Max(High, Key.FOV); }
+			Label(12, Y + RowHeight + 27, bDragging ? FString::FromInt(LensPreview.TimeMs) + TEXT(" ms")
+				: FString(TEXT("拖点调整  ·  右键插值")), FStyleColors::Foreground);
+			Label(12, Y + RowHeight + 49, TEXT("Ctrl 锁时  ·  Shift 自由"), FStyleColors::Foreground);
+			Box(2, Header, LensY((MinLens + MaxLens) * .5f), PlotWidth(Geo), 1, FStyleColors::Secondary);
 			TArray<FVector2f> Curve;
-			for (int32 I = 0; I <= 160; ++I)
+			// Include exact segment boundaries. A stepped lens must jump vertically even at high zoom.
+			for (int32 I = 0; I < Show.Keys.Num(); ++I)
 			{
-				const int32 T = int32(int64(Duration) * I / 160);
-				FDreamSkillCameraKey Value;
-				if (!FDreamSkillCameraSampler::Interpolate(Rig, T, Value)) { continue; }
-				const float Alpha = High > Low ? (Value.FOV - Low) / (High - Low) : .5f;
-				Curve.Emplace(X(Geo, T), Y + RowHeight + 5 + (RowHeight - 10) * (1.f - Alpha));
+				const auto& Key = Show.Keys[I];
+				Curve.Emplace(X(Geo, Key.TimeMs), LensY(Key.FOV));
+				const int32 End = Show.Keys.IsValidIndex(I + 1) ? Show.Keys[I + 1].TimeMs : Duration;
+				if (Key.Ease == EDreamSkillCameraEase::Step || !Show.Keys.IsValidIndex(I + 1))
+				{
+					Curve.Emplace(X(Geo, End), LensY(Key.FOV));
+				}
+				else if (Key.Ease != EDreamSkillCameraEase::Linear)
+				{
+					const int32 Steps = FMath::Clamp(FMath::CeilToInt((X(Geo, End) - X(Geo, Key.TimeMs)) / 6.f), 1, 96);
+					for (int32 S = 1; S < Steps; ++S)
+					{
+						const int32 T = Key.TimeMs + int32(int64(End - Key.TimeMs) * S / Steps);
+						FDreamSkillCameraKey Value;
+						if (FDreamSkillCameraSampler::Interpolate(Show, T, Value)) { Curve.Emplace(X(Geo, T), LensY(Value.FOV)); }
+					}
+				}
 			}
 			if (Curve.Num() > 1) { FSlateDrawElement::MakeLines(Out, Layer + 4, Geo.ToPaintGeometry(), Curve,
 				ESlateDrawEffect::None, FStyleColors::AccentGreen.GetColor(Style), true, 1.8f); }
 			const auto TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-			for (int32 I = 0; I < Rig.Keys.Num(); ++I)
+			for (int32 I = 0; I < Show.Keys.Num(); ++I)
 			{
-				const auto& Key = Rig.Keys[I];
+				const auto& Key = Show.Keys[I];
 				const float At = X(Geo, Key.TimeMs);
-				const float Next = I + 1 < Rig.Keys.Num() ? X(Geo, Rig.Keys[I + 1].TimeMs) : float(Size.X);
+				const float Next = I + 1 < Show.Keys.Num() ? X(Geo, Show.Keys[I + 1].TimeMs) : float(Size.X);
 				const auto Tint = Key.Id == RigSelection || CursorMs == Key.TimeMs ? FStyleColors::AccentOrange : FStyleColors::AccentBlue;
+				Box(4, At - 5, LensY(Key.FOV) - 5, 10, 10, FStyleColors::Background, true);
+				Box(5, At - 3.5f, LensY(Key.FOV) - 3.5f, 7, 7, Tint, true);
 				const float Mid = Y + RowHeight * .5f;
 				FSlateDrawElement::MakeLines(Out, Layer + 4, Geo.ToPaintGeometry(),
 					TArray<FVector2f>{{At, Mid - 6}, {At + 6, Mid}, {At, Mid + 6}, {At - 6, Mid}, {At, Mid - 6}},
@@ -489,8 +523,15 @@ namespace UE::DreamSkill::Editor
 	FReply SDskTimeline::OnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event)
 	{
 		if (!Duration) { return FReply::Unhandled(); }
-		if (!MovingTrack.IsNone() || Drag != INDEX_NONE || bSelecting || bScrub) { return FReply::Handled(); }
+		if (!MovingTrack.IsNone() || Drag != INDEX_NONE || LensIndex != INDEX_NONE || bSelecting || bScrub) { return FReply::Handled(); }
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		const int32 LensHit = FindLensKey(Geo, Point);
+		if (LensHit != INDEX_NONE && OnRigEdit && Event.GetEffectingButton() == EKeys::RightMouseButton)
+		{
+			FSlateApplication::Get().PushMenu(SharedThis(this), FWidgetPath(), LensMenu(LensHit), Event.GetScreenSpacePosition(),
+				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+			return FReply::Handled();
+		}
 		const int32 I = HitClip(Geo, Point);
 		if (OnMenu && Event.GetEffectingButton() == EKeys::RightMouseButton)
 		{
@@ -527,6 +568,14 @@ namespace UE::DreamSkill::Editor
 		}
 		else if (Point.Y < ViewTop())
 		{
+			if (LensHit != INDEX_NONE && OnRigEdit)
+			{
+				LensIndex = LensHit;
+				LensPreview = Rig.Keys[LensIndex];
+				SelectRigKey(LensPreview.Id);
+				if (OnRigPick) { OnRigPick(LensPreview.Id, LensPreview.TimeMs); }
+				return Focus().CaptureMouse(SharedThis(this));
+			}
 			if (Point.X < Header) { return Focus(); }
 			const FDreamSkillCameraKey* Best = nullptr;
 			float Nearest = 10.f;
@@ -620,6 +669,11 @@ namespace UE::DreamSkill::Editor
 	FReply SDskTimeline::OnMouseMove(const FGeometry& Geo, const FPointerEvent& Event)
 	{
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		if (LensIndex != INDEX_NONE)
+		{
+			DragLens(Geo, Point, Event);
+			return FReply::Handled();
+		}
 		if (!MovingTrack.IsNone())
 		{
 			InsertLine = Insertion(Point.Y);
@@ -643,6 +697,14 @@ namespace UE::DreamSkill::Editor
 	FReply SDskTimeline::OnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event)
 	{
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		if (Rig.Keys.IsValidIndex(LensIndex) && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+		{
+			const auto& Source = Rig.Keys[LensIndex];
+			LensIndex = INDEX_NONE;
+			Invalidate(EInvalidateWidgetReason::Paint);
+			if (OnRigEdit && (Source.TimeMs != LensPreview.TimeMs || Source.FOV != LensPreview.FOV)) { OnRigEdit(LensPreview); }
+			return FReply::Handled().ReleaseMouseCapture();
+		}
 		if (!MovingTrack.IsNone() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
 		{
 			if (FMath::Abs(Point.Y - StartPoint.Y) >= 4.f) { FinishReorder(Point.Y); }
