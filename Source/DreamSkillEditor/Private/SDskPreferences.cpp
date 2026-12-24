@@ -52,6 +52,11 @@ namespace UE::DreamSkill::Editor
 
 		const FKey Key = Event.GetKey();
 		const FInputChord Input(Key, Event.IsShiftDown(), Event.IsControlDown(), Event.IsAltDown(), Event.IsCommandDown());
+		if (Key == EKeys::F && Input.bCtrl && Input.bShift && !Input.bAlt && !Input.bCmd && bPanesReady)
+		{
+			if (!Event.IsRepeat()) { ReviewSources(true); }
+			return FReply::Handled();
+		}
 		const EStudioCommand Command = Preferences.Find(Input);
 		if (Command == EStudioCommand::Count)
 		{

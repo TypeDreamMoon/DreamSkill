@@ -6,6 +6,7 @@
 #include "SDskDiagnostics.h"
 #include "SDskLiveDebugger.h"
 #include "SDskVariantPanel.h"
+#include "SDskContentAudit.h"
 #include "SDskLoadoutPanel.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
@@ -76,7 +77,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.LiveDebugger", TEXT("PIE 调试"), "Replay" },
 			{ "DreamSkill.Compiled", TEXT("编译结果"), "Details" },
 			{ "DreamSkill.Loadouts", TEXT("角色与武器"), "Skills" },
-			{ "DreamSkill.Variant", TEXT("技能变体"), "Action" }
+			{ "DreamSkill.Variant", TEXT("技能变体"), "Action" },
+			{ "DreamSkill.Audit", TEXT("引用与校验"), "Files" }
 		};
 	}
 
@@ -127,6 +129,7 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Diagnostics)] = DiagnosticsPane();
 		PaneContent[int32(EPane::LiveDebugger)] = SNew(SDskLiveDebugger).Workspace(Document);
 		PaneContent[int32(EPane::Compiled)] = CompiledPane();
+		PaneContent[int32(EPane::Audit)] = SAssignNew(AuditPanel, SDskContentAudit, SharedThis(this));
 		PaneContent[int32(EPane::Variant)] = SAssignNew(Variants, SDskVariantPanel)
 			.Workspace(Document).Selection_Lambda([this] { return Selected; })
 			.CanCreate_Lambda([this]
@@ -290,6 +293,8 @@ namespace UE::DreamSkill::Editor
 			DebugTabs.ExtendLayout(FTabId("DreamSkill.Source"), ELayoutExtensionPosition::After,
 				FTabManager::FTab(FTabId(Tab), ETabState::ClosedTab));
 		}
+		DebugTabs.ExtendLayout(FTabId("DreamSkill.Diagnostics"), ELayoutExtensionPosition::After,
+			FTabManager::FTab(FTabId("DreamSkill.Audit"), ETabState::ClosedTab));
 		Layout->ProcessExtensions(DebugTabs);
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
 		if (!Content && Layout != Default) { Content = PaneManager->RestoreFrom(Default, nullptr); }

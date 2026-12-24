@@ -4,6 +4,7 @@
 #include "DskLivePreview.h"
 #include "DreamSkillScenePreview.h"
 #include "SDskRegisteredTracks.h"
+#include "SDskContentAudit.h"
 #include "Editor.h"
 #include "DskSlate.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -174,12 +175,29 @@ namespace UE::DreamSkill::Editor
 		Menu.EndSection();
 	}
 
+	void SDskWorkspace::ReviewSources(bool bAtCaret)
+	{
+		if (!bPanesReady || bRestoring) { return; }
+		FocusPane(EPane::Audit);
+		AuditPanel->InspectCurrent(bAtCaret);
+	}
+
 	void SDskWorkspace::ProductionMenu(FMenuBuilder& Menu)
 	{
 		Menu.BeginSection("Authoring", INVTEXT("装配"));
 		Menu.AddMenuEntry(INVTEXT("角色与武器套装"), INVTEXT("复用角色和武器槽位，检查差异后生成技能集。"), Icons::Get("Skills"), PaneAction(EPane::Loadouts));
 		Menu.AddMenuEntry(INVTEXT("派生技能变体"), INVTEXT("选择继承成员，预览覆盖差异，再创建新的技能和套装。"), Icons::Get("Action"), PaneAction(EPane::Variant));
 		Menu.AddMenuEntry(INVTEXT("预览资源与公共配置"), INVTEXT("载入、保存或继承角色预览配置。"), Icons::Get("Bindings"), PaneAction(EPane::Bindings));
+		Menu.EndSection();
+		Menu.BeginSection("Review", INVTEXT("跨文件"));
+		const auto Action = [this](bool bAtCaret)
+		{
+			return FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::ReviewSources, bAtCaret),
+				FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return bPanesReady && !bRestoring; }));
+		};
+		Menu.AddMenuEntry(INVTEXT("查找光标处引用"), INVTEXT("从源码定位定义、使用位置与受影响的套装。"), Icons::Get("Files"),
+			Action(true), NAME_None, EUserInterfaceActionType::Button, NAME_None, FInputChord(EKeys::F, true, true, false, false).GetInputText());
+		Menu.AddMenuEntry(INVTEXT("批量校验当前目录"), INVTEXT("检查保存的内容和当前源码草稿，导出团队审阅报告。"), Icons::Get("Source"), Action(false));
 		Menu.EndSection();
 	}
 

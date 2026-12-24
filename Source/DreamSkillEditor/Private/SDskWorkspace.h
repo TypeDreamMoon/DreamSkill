@@ -25,7 +25,7 @@ class SWindow;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FCourtWorkspace; class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FTimelineLensTest; class FRoleDiagnostics; }
+	namespace Tests { class FProductionWorkspace; class FCourtWorkspace; class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FTimelineLensTest; class FRoleDiagnostics; }
 	enum class EInsertClip : uint8;
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
@@ -44,6 +44,7 @@ namespace UE::DreamSkill::Editor
 	class SDskSandbox;
 	class SDskVariantPanel;
 	class SDskLoadoutPanel;
+	class SDskContentAudit;
 	namespace Tests { class FRigWorkflow; }
 	namespace Tests { class FPairWorkspace; class FStarfallPreview; class FEffectsWorkspace; }
 
@@ -59,6 +60,7 @@ namespace UE::DreamSkill::Editor
 		void OpenCompiledSet(const UDreamSkillSet& Asset);
 		friend class SDskRegisteredTracks;
 		friend class SDskDiagnostics;
+		friend class SDskContentAudit;
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FWorkspaceCapture;
 		friend class FLayoutUICapture;
@@ -69,6 +71,7 @@ namespace UE::DreamSkill::Editor
 		friend class FTracksUICapture;
 		TWeakPtr<SWidget> WelcomeMark;
 		friend class Tests::FCourtWorkspace;
+		friend class Tests::FProductionWorkspace;
 		friend class Tests::FStudioWorkflow;
 		friend class Tests::FDockingWorkflow;
 		friend class Tests::FAuthoringFlow;
@@ -86,9 +89,11 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, LiveDebugger, Compiled, Loadouts, Variant, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, LiveDebugger, Compiled, Loadouts, Variant, Audit, Count };
 		TSharedPtr<SDskVariantPanel> Variants;
 		TSharedPtr<SDskLoadoutPanel> LoadoutPanel;
+		TSharedPtr<SDskContentAudit> AuditPanel;
+		void ReviewSources(bool bAtCaret);
 		bool ProductionPending() const;
 		void ProductionMenu(FMenuBuilder& Menu);
 		FStudioPreferences Preferences;
