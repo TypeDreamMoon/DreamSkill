@@ -5,6 +5,7 @@
 #include "DreamSkillFormat.h"
 #include "DreamSkillRoutes.h"
 #include "DskSetCommand.h"
+#include "DskProductionCommand.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -18,6 +19,7 @@ int32 UDreamSkillCommandlet::Main(const FString& Params)
 	using namespace UE::DreamSkill::Lang;
 	TArray<FString> Tokens, Switches;
 	ParseCommandLine(*Params, Tokens, Switches);
+	if (const auto Result = UE::DreamSkill::Compiler::Command::RunProduction(Switches)) { return Result.GetValue(); }
 	UE::DreamSkill::Compiler::Command::FOptions Options;
 	if (!Options.Read(Switches))
 	{
