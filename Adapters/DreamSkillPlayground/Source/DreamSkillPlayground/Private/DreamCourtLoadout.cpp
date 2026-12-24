@@ -185,6 +185,16 @@ bool ADreamCourtFighter::EquipCourt(ADreamCourtMode& Arena, bool Enemy, bool Pol
 		return false;
 	}
 	if (!Enemy) { BindPrism(); }
+#if WITH_EDITOR
+	Skills->ReadDebugResources = [Self](TMap<FName, float>& Out)
+	{
+		if (Self.IsValid())
+		{
+			Out.Add(TEXT("Energy"), Self->Energy);
+			Out.Add(TEXT("Health"), Self->State.Health);
+		}
+	};
+#endif
 	UE_LOG(LogTemp, Display, TEXT("DSKCOURT equip=%s graph=%s slots=%d"), Id, *Graph->GetName(), Slots.Num());
 	return true;
 }
