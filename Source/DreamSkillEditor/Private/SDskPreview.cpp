@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskPreview.h"
+#include "DreamSkillScenePreview.h"
 #include "SDskTemplateWizard.h"
 #include "DskSlate.h"
 #include "Animation/AnimSequence.h"
@@ -377,6 +378,8 @@ namespace UE::DreamSkill::Editor
 
 		void SetBody(USkeletalMesh* Asset)
 		{
+			Outfit.Reset();
+			for (auto& Partner : PartnerOutfits) { Partner.Reset(); }
 			ReleaseCamera();
 			Effects.Reset();
 			if (Arena)
@@ -385,6 +388,7 @@ namespace UE::DreamSkill::Editor
 				Arena->Invalidate(true);
 			}
 			Body->SetSkinnedAssetAndUpdate(Asset);
+			if (!Asset && Weapon) { Weapon->SetVisibility(false); }
 			if (Asset) { ResetView(); }
 			Client->Invalidate();
 		}
@@ -399,6 +403,19 @@ namespace UE::DreamSkill::Editor
 			{
 				// Poseable mesh transforms are evaluated on demand, including reverse scrubbing.
 				Weapon->SetWorldTransform(Profile.Grip * Body->GetSocketTransform(Profile.Socket));
+			}
+		}
+		void SampleOutfits(FName SetId, int32 Ms, bool bFinisher)
+		{
+			// Only the plugin that recognizes the loaded set may add geometry. Bind the
+			// presentation to the sampled pose and never use a gameplay actor as owner.
+			Outfit.Sample(SetId, Body, Weapon && Weapon->IsVisible() ? Weapon : nullptr, Ms, bFinisher);
+			const FName Opponent = Arena && Arena->HasBodies() ? OutfitOpponent(SetId) : NAME_None;
+			for (int32 I = 0; I < FDskSparring::Capacity; ++I)
+			{
+				auto* Target = Opponent.IsNone() ? nullptr : Arena->PartnerBody(I);
+				if (Target && Target->IsVisible()) { PartnerOutfits[I].Sample(Opponent, Target, nullptr, Ms, bFinisher); }
+				else { PartnerOutfits[I].Reset(); }
 			}
 		}
 		void Pose(FName State, const FDreamSkillAction& Action, int32 AtMs, TConstArrayView<FDskPoseLayer> Input, FString& Error, int32* Count = nullptr)
@@ -452,6 +469,9 @@ namespace UE::DreamSkill::Editor
 		UDirectionalLightComponent* Fill = nullptr;
 		UPoseableMeshComponent* Body = nullptr; // Referenced by Scene.
 		UStaticMeshComponent* Weapon = nullptr; // Referenced by Scene.
+		// Declared after Scene so accessories unregister while their preview world is alive.
+		FSceneOutfit Outfit;
+		FSceneOutfit PartnerOutfits[FDskSparring::Capacity];
 		FDskEffectPreview Effects;
 		TSharedPtr<FDskSparring> Arena;
 		TSharedPtr<FShapeDraft> Resizing;
@@ -579,7 +599,7 @@ namespace UE::DreamSkill::Editor
 		];
 	}
 
-	void SDskPreview::SetMesh(USkeletalMesh* Asset)
+	void SDskPreview::SetMesh(USkeletalMesh* Asset, bool bSample)
 	{
 		if (!View && Asset)
 		{
@@ -591,7 +611,7 @@ namespace UE::DreamSkill::Editor
 		{
 			bFitRig = Rig->Enabled();
 			View->SetBody(Asset);
-			Sample(TimeMs);
+			if (bSample) { Sample(TimeMs); }
 		}
 	}
 
@@ -610,9 +630,10 @@ namespace UE::DreamSkill::Editor
 		return View && View->Weapon && View->Weapon->GetStaticMesh() ? View->Weapon : nullptr;
 	}
 
-	void SDskPreview::SetWeapon(UStaticMesh* Asset)
+	void SDskPreview::SetWeapon(UStaticMesh* Asset, bool bSample)
 	{
 		if (!View) { return; }
+		View->Outfit.Reset();
 		if (!View->Weapon && Asset)
 		{
 			View->Weapon = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -623,7 +644,8 @@ namespace UE::DreamSkill::Editor
 		if (View->Weapon)
 		{
 			View->Weapon->SetStaticMesh(Asset);
-			View->UpdateWeapon(Profile);
+			if (bSample) { Sample(TimeMs); }
+			else { View->UpdateWeapon(Profile); }
 			InvalidateShape();
 		}
 	}
@@ -635,6 +657,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::Configure(const FWorkspace& Document, FName State)
 	{
+		PreviewSetId = Document.Valid() ? Document.Set().SetId : NAME_None;
 		StageCamera.Configure(Document, State);
 		FString Slot, Local;
 		State.ToString().Split(TEXT("."), &Slot, &Local);
@@ -892,6 +915,7 @@ namespace UE::DreamSkill::Editor
 		}
 		View->Pose(Current, Action, AtMs, Input, PoseError, &LayerCount);
 		View->UpdateWeapon(Profile);
+		View->SampleOutfits(PreviewSetId, AtMs, Action.View.bEnabled);
 		ApplyViewer();
 	}
 
@@ -984,6 +1008,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ConfigureTemplate(const Templates::FPreview& Draft)
 	{
+		PreviewSetId = NAME_None;
 		Current = Draft.State;
 		Action = Draft.Action;
 		Plan = Draft.Plan;
@@ -1058,8 +1083,9 @@ namespace UE::DreamSkill::Editor
 		ProfileRevision.Reset();
 		ProfileStatus = FText::GetEmpty();
 		Profile = {};
+		PreviewSetId = NAME_None;
 		StageCamera.ResetActorFrames();
-		SetWeapon(nullptr);
+		SetWeapon(nullptr, false);
 		if (View) { View->SetBody(nullptr); }
 		Rig->Configure({}, {});
 		InsetHost->SetContent(SNullWidget::NullWidget);

@@ -93,10 +93,11 @@ namespace UE::DreamSkill::Editor
 		void ApplyViewer();
 		float ViewEV() const;
 		bool ViewerCamera() const;
-		void SetMesh(USkeletalMesh* Mesh);
+		void SetMesh(USkeletalMesh* Mesh, bool bSample = true);
 		void RebuildBindings();
 		TSharedRef<SWidget> ProfileControls();
-		void SetWeapon(UStaticMesh* Asset);
+		void SetWeapon(UStaticMesh* Asset, bool bSample = true);
+		FName PreviewSetId;
 		FDskPreviewProfile Profile;
 		FString ProfileEntry, ProfileRevision;
 		FText ProfileStatus;

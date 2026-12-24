@@ -43,6 +43,10 @@ namespace UE::DreamSkill::Editor
 		UAnimSequence* DefaultFlinch() const { return React.Get(); }
 		bool CanMirror() const { return bMirror && bCounterReady; }
 		UPoseableMeshComponent* Target() const;
+		UPoseableMeshComponent* PartnerBody(int32 Index) const
+		{
+			return bEnabled && Index >= 0 && Index < Count && Index < Capacity ? Bodies[Index].Get() : nullptr;
+		}
 		int32 Hits() const;
 		FVector Location(int32 Index) const;
 		bool HasBodies() const { return bEnabled && Bodies[0].IsValid(); }

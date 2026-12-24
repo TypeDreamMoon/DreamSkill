@@ -101,8 +101,10 @@ namespace UE::DreamSkill::Editor
 			P.Flinch.Reset();
 		}
 		Arena->Defaults(Target, Idle, Hit);
-		SetMesh(Mesh);
-		SetWeapon(Weapon);
+		// A provider sees the new body and grip as one outfit, never a mixed loadout.
+		SetMesh(Mesh, false);
+		SetWeapon(Weapon, false);
+		Sample(TimeMs);
 		Message = FText::GetEmpty();
 		ProfileStatus = FText::FromString(TEXT("已载入  ") + FPaths::GetCleanFilename(FDskPreviewProfile::Path(ProfileEntry)));
 		return true;
