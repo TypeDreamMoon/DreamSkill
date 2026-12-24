@@ -151,7 +151,14 @@ namespace UE::DreamSkill::Editor::Transfer
 		FDskPreviewProfile Profile;
 		FString ProfileText;
 		if (!FDskPreviewProfile::Read(Doc.Root() / Doc.EntryFile(), Profile, ProfileText, Error)) { return false; }
-		if (!ProfileText.IsEmpty()) { Snapshot.Add(FDskPreviewProfile::Path(Doc.EntryFile()), ProfileText); }
+		if (!ProfileText.IsEmpty())
+		{
+			Snapshot.Add(FDskPreviewProfile::Path(Doc.EntryFile()), ProfileText);
+			for (const auto& ParentSource : Profile.Ancestors)
+			{
+				Snapshot.Add(ParentSource.Key, ParentSource.Value);
+			}
+		}
 		if (Assets.References.Num() && !Doc.FindAction(Assets.State))
 		{
 			Error = TEXT("入口动作已改名，请先修正预览资源清单。"); return false;
@@ -179,8 +186,12 @@ namespace UE::DreamSkill::Editor::Transfer
 		{
 			FWorkspace Copy;
 			FBindings RoundTrip;
+			FDskPreviewProfile CopyProfile;
+			FString CopyRevision;
 			if (Copy.Open(Entry, Error) && Copy.Valid() && Copy.Set().Fingerprint == Doc.Set().Fingerprint &&
 				Read(Entry, RoundTrip, Error) && RoundTrip.State == Assets.State &&
+				FDskPreviewProfile::Read(Entry, CopyProfile, CopyRevision, Error) && CopyRevision == ProfileText &&
+				CopyProfile.Ancestors.OrderIndependentCompareEqual(Profile.Ancestors) &&
 				RoundTrip.References.OrderIndependentCompareEqual(Assets.References) && Available() && Disk.MoveFile(*Target, *Stage))
 			{
 				OutSetPath = Target / Doc.EntryFile();

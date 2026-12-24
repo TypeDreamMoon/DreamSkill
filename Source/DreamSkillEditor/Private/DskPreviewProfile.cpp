@@ -4,17 +4,13 @@
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
-#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
-#include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
 namespace UE::DreamSkill::Editor
 {
 	namespace ProfileFile
 	{
-		constexpr int32 MaxBytes = 256 * 1024;
-
 		static bool Plain(FString Path)
 		{
 			auto& FS = FPlatformFileManager::Get().GetPlatformFile();
@@ -28,61 +24,86 @@ namespace UE::DreamSkill::Editor
 			return true;
 		}
 
-		static bool Reference(const FString& Value)
+		static bool Load(const FString& Full, FString& Text)
 		{
-			return !Value.IsEmpty() && Value.Len() < NAME_SIZE && !Value.Contains(TEXT(":")) &&
-				!Value.StartsWith(TEXT("/Script/")) && !Value.StartsWith(TEXT("/Temp/")) &&
-				!Value.StartsWith(TEXT("/Memory/")) && FPackageName::IsValidObjectPath(Value);
+			if (!Plain(Full)) { return false; }
+			const int64 Size = IFileManager::Get().FileSize(*Full);
+			return Size > 0 && Size <= Compiler::FResolvedProfile::MaxBytes && FFileHelper::LoadFileToString(Text, *Full);
 		}
 
-		static bool Parse(const FString& Text, FDskPreviewProfile& Value)
+		static bool Resolve(const FString& File, const FString& Text, FDskPreviewProfile& Out, FString& Error)
 		{
-			TSharedPtr<FJsonObject> Json;
-			double Version = 0;
-			if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) || !Json ||
-				!Json->TryGetNumberField(TEXT("Version"), Version) || Version != 1) { return false; }
-			auto Asset = [&](const TCHAR* Key, FSoftObjectPath& Out)
+			const FString Name = FPaths::GetCleanFilename(File);
+			FDskPreviewProfile Next;
+			auto ReadText = [&](const FString& Key, FString& Body)
 			{
-				if (!Json->HasField(Key)) { return true; }
-				FString Name;
-				if (!Json->TryGetStringField(Key, Name) || !Reference(Name)) { return false; }
-				Out = FSoftObjectPath(Name);
+				if (Key == Name) { Body = Text; return true; }
+				if (!Load(FPaths::GetPath(File) / Key, Body)) { return false; }
+				Next.Ancestors.Add(Key, Body);
 				return true;
 			};
-			auto Frame = [&](const TCHAR* Key, FTransform& Out)
-			{
-				if (!Json->HasField(Key)) { return true; }
-				FString Name;
-				return Json->TryGetStringField(Key, Name) && Out.InitFromString(Name) && Out.IsValid()
-					&& Out.GetScale3D().GetMin() > UE_SMALL_NUMBER && Out.GetScale3D().GetMax() <= 1000.
-					&& Out.GetTranslation().GetAbsMax() <= 100000.;
-			};
-			if (!Asset(TEXT("Mesh"), Value.Mesh) || Value.Mesh.IsNull() ||
-				!Asset(TEXT("Weapon"), Value.Weapon) || !Asset(TEXT("Opponent"), Value.Opponent) ||
-				!Asset(TEXT("Idle"), Value.Idle) || !Asset(TEXT("Flinch"), Value.Flinch) ||
-				!Frame(TEXT("MeshToActor"), Value.MeshToActor) || !Frame(TEXT("Grip"), Value.Grip)) { return false; }
-			if (Json->HasField(TEXT("Socket")))
-			{
-				FString Socket;
-				if (!Json->TryGetStringField(TEXT("Socket"), Socket) || Socket.Len() >= NAME_SIZE) { return false; }
-				Value.Socket = FName(*Socket);
-			}
-			if (!Value.Weapon.IsNull() && Value.Socket.IsNone()) { return false; }
-			if (Json->HasField(TEXT("LockRootMotion")) && !Json->TryGetBoolField(TEXT("LockRootMotion"), Value.bLockRootMotion)) { return false; }
-			const TSharedPtr<FJsonObject>* Assets = nullptr;
-			if (!Json->TryGetObjectField(TEXT("Resources"), Assets) || !Assets || !*Assets ||
-				(*Assets)->Values.Num() > 512) { return false; }
-			for (const auto& Pair : (*Assets)->Values)
-			{
-				const FString Name(*Pair.Key);
-				FString Path;
-				if (Name.IsEmpty() || Name.Len() >= NAME_SIZE || !Pair.Value || !Pair.Value->TryGetString(Path)
-					|| !Reference(Path)) { return false; }
-				const FName Key(*Name);
-				if (Key.IsNone() || Value.Resources.Contains(Key)) { return false; }
-				Value.Resources.Add(Key, FSoftObjectPath(Path));
-			}
+			if (!Compiler::ResolveProfile(Name, ReadText, Next, Error)) { return false; }
+			Out = MoveTemp(Next);
 			return true;
+		}
+
+		static bool Serialize(const FDskPreviewProfile& Profile, FString& Text, FString& Error)
+		{
+			Compiler::FResolvedProfile Base;
+			const FString Parent = Profile.BaseFile();
+			const bool bDelta = !Parent.IsEmpty();
+			if (bDelta && !Compiler::ResolveProfile(Parent, [&Profile](const FString& File, FString& Body)
+			{
+				const auto* Value = Profile.Ancestors.Find(File);
+				if (Value) { Body = *Value; }
+				return Value != nullptr;
+			}, Base, Error)) { return false; }
+
+			const auto Root = MakeShared<FJsonObject>();
+			Root->SetNumberField(TEXT("Version"), bDelta ? 2 : 1);
+			if (bDelta) { Root->SetStringField(TEXT("Base"), Parent); }
+			auto Asset = [&](const TCHAR* Key, const FSoftObjectPath& Value, const FSoftObjectPath& Inherited)
+			{
+				if (Value == Inherited) { return; }
+				if (Value.IsNull()) { Root->SetField(Key, MakeShared<FJsonValueNull>()); }
+				else { Root->SetStringField(Key, Value.ToString()); }
+			};
+			Asset(TEXT("Mesh"), Profile.Mesh, Base.Mesh);
+			Asset(TEXT("Weapon"), Profile.Weapon, Base.Weapon);
+			Asset(TEXT("Opponent"), Profile.Opponent, Base.Opponent);
+			Asset(TEXT("Idle"), Profile.Idle, Base.Idle);
+			Asset(TEXT("Flinch"), Profile.Flinch, Base.Flinch);
+			if (!bDelta || Profile.Socket != Base.Socket) { Root->SetStringField(TEXT("Socket"), Profile.Socket.ToString()); }
+			if (!bDelta || !Profile.Grip.Equals(Base.Grip, 1.e-6)) { Root->SetStringField(TEXT("Grip"), Profile.Grip.ToString()); }
+			if (!bDelta || !Profile.MeshToActor.Equals(Base.MeshToActor, 1.e-6))
+			{
+				Root->SetStringField(TEXT("MeshToActor"), Profile.MeshToActor.ToString());
+			}
+			if (!bDelta || Profile.bLockRootMotion != Base.bLockRootMotion)
+			{
+				Root->SetBoolField(TEXT("LockRootMotion"), Profile.bLockRootMotion);
+			}
+			const auto Items = MakeShared<FJsonObject>();
+			TArray<FName> Keys;
+			Profile.Resources.GetKeys(Keys);
+			for (const auto& Pair : Base.Resources)
+			{
+				if (!Profile.Resources.Contains(Pair.Key)) { Keys.Add(Pair.Key); }
+			}
+			Keys.Sort(FNameLexicalLess());
+			for (FName Key : Keys)
+			{
+				if (const auto* AssetPath = Profile.Resources.Find(Key))
+				{
+					if (AssetPath->IsNull()) { Error = TEXT("无效的资源路径  ") + Key.ToString(); return false; }
+					if (Base.Resources.FindRef(Key) != *AssetPath) { Items->SetStringField(Key.ToString(), AssetPath->ToString()); }
+				}
+				else { Items->SetField(Key.ToString(), MakeShared<FJsonValueNull>()); }
+			}
+			if (!bDelta || Items->Values.Num()) { Root->SetObjectField(TEXT("Resources"), Items); }
+			if (FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Text))) { return true; }
+			Error = TEXT("无法序列化预览配置。");
+			return false;
 		}
 	}
 
@@ -95,18 +116,31 @@ namespace UE::DreamSkill::Editor
 	{
 		Error.Reset();
 		const FString File = Path(Entry);
-		FDskPreviewProfile Next;
-		FString Text;
-		if (!ProfileFile::Plain(File) || (FPaths::FileExists(File) &&
-			(IFileManager::Get().FileSize(*File) > ProfileFile::MaxBytes || !FFileHelper::LoadFileToString(Text, *File) ||
-			!ProfileFile::Parse(Text, Next))))
+		if (ProfileFile::Plain(File) && !FPaths::FileExists(File))
 		{
-			Error = TEXT("预览配置无效或不可读取  ") + FPaths::GetCleanFilename(File);
+			Out = {};
+			Revision.Reset();
+			return true;
+		}
+		FString Text;
+		if (!ProfileFile::Load(File, Text))
+		{
+			Error = TEXT("预览配置不可读取或过大  ") + FPaths::GetCleanFilename(File);
 			return false;
 		}
-		Out = MoveTemp(Next);
+		if (!ProfileFile::Resolve(File, Text, Out, Error)) { return false; }
 		Revision = MoveTemp(Text);
 		return true;
+	}
+
+	bool FDskPreviewProfile::FromBase(const FString& Entry, const FString& Parent, FDskPreviewProfile& Out, FString& Error)
+	{
+		const auto Root = MakeShared<FJsonObject>();
+		Root->SetNumberField(TEXT("Version"), 2);
+		Root->SetStringField(TEXT("Base"), Parent);
+		FString Text;
+		return FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Text))
+			&& ProfileFile::Resolve(Path(Entry), Text, Out, Error);
 	}
 
 	bool FDskPreviewProfile::Write(const FString& Entry, FString& Revision, FString& Error) const
@@ -116,43 +150,22 @@ namespace UE::DreamSkill::Editor
 			Error = TEXT("请先保存技能集。");
 			return false;
 		}
-		auto Root = MakeShared<FJsonObject>();
-		Root->SetNumberField(TEXT("Version"), 1);
-		auto Asset = [&](const TCHAR* Key, const FSoftObjectPath& Value)
-		{
-			if (!Value.IsNull()) { Root->SetStringField(Key, Value.ToString()); }
-		};
-		Asset(TEXT("Mesh"), Mesh);
-		Asset(TEXT("Weapon"), Weapon);
-		Asset(TEXT("Opponent"), Opponent);
-		Asset(TEXT("Idle"), Idle);
-		Asset(TEXT("Flinch"), Flinch);
-		Root->SetStringField(TEXT("Socket"), Socket.ToString());
-		Root->SetStringField(TEXT("Grip"), Grip.ToString());
-		Root->SetStringField(TEXT("MeshToActor"), MeshToActor.ToString());
-		Root->SetBoolField(TEXT("LockRootMotion"), bLockRootMotion);
-		auto Items = MakeShared<FJsonObject>();
-		TArray<FName> Keys;
-		Resources.GetKeys(Keys);
-		Keys.Sort(FNameLexicalLess());
-		for (FName Key : Keys) { Items->SetStringField(Key.ToString(), Resources.FindChecked(Key).ToString()); }
-		Root->SetObjectField(TEXT("Resources"), Items);
-		FString Text;
+		const FString File = Path(Entry);
+		FString Text, Actual;
 		FDskPreviewProfile Verify;
-		if (!FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Text)) ||
-			FTCHARToUTF8(*Text).Length() > ProfileFile::MaxBytes || !ProfileFile::Parse(Text, Verify))
+		if (!ProfileFile::Serialize(*this, Text, Error) || !ProfileFile::Resolve(File, Text, Verify, Error)) { return false; }
+		if (!Ancestors.OrderIndependentCompareEqual(Verify.Ancestors))
 		{
-			Error = TEXT("请检查骨骼网格、挂点、变换和资源路径。");
+			Error = TEXT("公共配置已在外部更改，请重新载入后再保存。");
 			return false;
 		}
-		FString Actual;
 		if (!Read(Entry, Verify, Actual, Error)) { return false; }
 		if (Actual != Revision)
 		{
 			Error = TEXT("预览配置已在外部更改，请重新载入后再保存。");
 			return false;
 		}
-		const FString File = Path(Entry);
+		if (Text == Actual) { return true; }
 		const FString Temp = File + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		auto& Files = IFileManager::Get();
 		if (!FFileHelper::SaveStringToFile(Text, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &Files, FILEWRITE_NoReplaceExisting))
@@ -172,6 +185,7 @@ namespace UE::DreamSkill::Editor
 			return false;
 		}
 		if ((bReplacing && (!FFileHelper::LoadFileToString(Actual, *Original) || Actual != Revision)) ||
+			!ProfileFile::Resolve(File, Text, Verify, Error) || !Ancestors.OrderIndependentCompareEqual(Verify.Ancestors) ||
 			Disk.FileExists(*File) || !Disk.MoveFile(*File, *Temp))
 		{
 			Disk.DeleteFile(*Temp);
