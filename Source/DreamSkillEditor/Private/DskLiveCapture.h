@@ -32,6 +32,7 @@ namespace UE::DreamSkill::Editor
 		bool Frozen() const { return bFrozen; }
 		bool Connected() const { return Available(Host.Get()); }
 		const FString& Label() const { return Identity; }
+		const FString& Fingerprint() const { return Revision; }
 		const FString& Readout() const { return Summary; }
 		const TArray<FLiveEvent>& History() const { return Events; }
 		uint64 Serial() const { return Changed; }
