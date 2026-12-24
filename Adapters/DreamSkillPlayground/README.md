@@ -9,6 +9,12 @@ Install the optional [Glass Court sample](../../Examples/Playground/README.md) i
 
 The workspace timeline still scrubs offline. This command plays from the beginning in real time so acquisition, first-frame checks, gameplay impact and handoff all run in order. A stage camera and pose in the offline viewport alone cannot confirm that a DreamRealm view was shown.
 
+## Offline wardrobe
+
+With this adapter installed, the sample preview profiles dress Manny as Lyra, Quinn as Sol and sparring partners as the Regent. The viewport reuses the duel's procedural armor and weapon sections. The grip remains at the authored hand socket. Its placeholder cube or cylinder is hidden while the matching weapon is present. Changing to a custom weapon keeps that mesh visible. Changing the mannequin to one without a matching fit removes the outfit.
+
+Each mannequin owns separate transient attachments and local armor materials. Scrubbing resamples the armor glow and joint transforms without spawning a game actor. The offline animation uses the profile's sequences and retains the original mannequin materials. Use **独立演出 PIE** for the live animation graph, dynamic weapon choreography, scene lighting and sound.
+
 ## Rendered regression
 
 Run this in a dedicated editor with absolute project and sample paths. Repeat with the lance set to exercise the second loadout.
