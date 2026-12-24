@@ -117,6 +117,11 @@ namespace UE::DreamSkill::Editor
 					+ SSplitter::Slot().Value(.45f)
 					[
 						SNew(SVerticalBox)
+						.Visibility_Lambda([this]
+						{
+							const bool bEditing = Base.Members.IsValidIndex(Current) && Request.Replacements.Contains(Base.Members[Current].Name);
+							return Plan.Ready() || bEditing ? EVisibility::Visible : EVisibility::Collapsed;
+						})
 						+ SVerticalBox::Slot().AutoHeight().Padding(2, 3)
 						[SNew(STextBlock).Font(Studio::Font(9, true)).Text_Lambda([this]
 						{
