@@ -244,13 +244,13 @@ namespace UE::DreamSkill::Editor
 			}
 		}
 
-		void Frame()
+		void Frame(bool bBodyOnly = false)
 		{
 			if (!Mesh()) { return; }
 			// Asset binding can precede the first layout pass. Fit the height using the actual viewport aspect.
 			const auto Box = Mesh()->GetBounds();
 			const double Aspect = FMath::Max(1.f, LastSize.X / FMath::Max(1.f, LastSize.Y));
-			if (Guide() && Guide()->Enabled() && Guide()->Count() > 0)
+			if (!bBodyOnly && Guide() && Guide()->Enabled() && Guide()->Count() > 0)
 			{
 				FMinimalViewInfo Base;
 				Base.FOV = 48.f;
@@ -369,6 +369,16 @@ namespace UE::DreamSkill::Editor
 			Frame();
 		}
 
+		void Front(const FTransform& Actor)
+		{
+			ReleaseCamera();
+			const double Heading = Actor.GetRotation().Rotator().Yaw + 180.;
+			Client->SetViewRotation(FRotator(-4., Heading, 0.));
+			Scene->SetLightDirection(FRotator(-32., Heading - 24., 0.));
+			Fill->SetWorldRotation(FRotator(-14., Heading + 52., 0.));
+			Frame(true);
+		}
+
 		void ToggleFloor()
 		{
 			auto& Camera = static_cast<FSkillViewportClient&>(*Client);
@@ -418,7 +428,7 @@ namespace UE::DreamSkill::Editor
 				else { PartnerOutfits[I].Reset(); }
 			}
 		}
-		void Pose(FName State, const FDreamSkillAction& Action, int32 AtMs, TConstArrayView<FDskPoseLayer> Input, FString& Error, int32* Count = nullptr)
+		void Pose(FName State, const FDreamSkillAction& Action, int32 AtMs, TConstArrayView<FDskPoseLayer> Input, FString& Error, int32* Count = nullptr, UAnimSequence* Stand = nullptr)
 		{
 			if (Mesh())
 			{
@@ -429,6 +439,15 @@ namespace UE::DreamSkill::Editor
 					TArray<FDskPoseLayer> Pose(Input);
 					Arena->AddHeroReaction(*Body, Pose, AtMs);
 					SamplePoseLayers(*Body, Local, Pose, Error, Count);
+				}
+				else if (Stand)
+				{
+					FDskPoseLayer Still;
+					Still.Layer.EndMs = 1;
+					Still.Layer.Sync = EDreamSkillSync::Master;
+					Still.bLockRootMotion = true;
+					Still.Sequence = Stand;
+					SamplePoseLayers(*Body, 0, MakeArrayView(&Still, 1), Error);
 				}
 				else { SamplePoseLayers(*Body, Local, Input, Error, Count); }
 				if (Action.View.bEnabled && Action.Motions.IsEmpty() && !Body->BoneSpaceTransforms.IsEmpty() &&
@@ -561,6 +580,8 @@ namespace UE::DreamSkill::Editor
 					]
 					+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility_Lambda([this] { return ShowPartners ? EVisibility::Visible : EVisibility::Collapsed; })
 						[Studio::Tool("Icons.Blueprint", TEXT("对战"), [this] { if (ShowPartners) { ShowPartners(); } }, TEXT("打开多角色对战预览"))]]
+					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool(NAME_None, TEXT("正面"), [this] { FrontView(); },
+						TEXT("按角色基准调整正面视角，退出跟随镜头。"))]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Visible", TEXT("网格"), [this] { View->ToggleFloor(); }, TEXT("切换地面参考线，间距 50 cm"))]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Tool("Icons.Refresh", TEXT("复位"), [this] { FollowCamera(false); View->ResetView(); }, TEXT("重置预览相机"))]
 				]
@@ -574,6 +595,14 @@ namespace UE::DreamSkill::Editor
 							if (!View || !View->Mesh()) { return FText::GetEmpty(); }
 							if (!PlanError.IsEmpty()) { return FText::FromString(PlanError); }
 							if (!PoseError.IsEmpty()) { return FText::FromString(PoseError); }
+							if (bReferencePose && ReferencePose)
+							{
+								return FText::FromString(TEXT("参考姿势    ·    ") + ReferencePose->GetName() + TEXT("    /    主动画未绑定"));
+							}
+							if (!Plan.Layers.IsEmpty() && !Bound(PrimaryKey()) && !Arena->bEnabled && !Action.View.bEnabled)
+							{
+								return FText::FromString(TEXT("主动画未绑定    ·    ") + PrimaryKey().ToString() + TEXT("    /    请在资源面板选择序列"));
+							}
 							if (!Rig->Error.IsEmpty()) { return FText::FromString(Rig->Error); }
 							if (Rig->Enabled() && !bFollowCamera)
 							{
@@ -599,8 +628,17 @@ namespace UE::DreamSkill::Editor
 		];
 	}
 
+	void SDskPreview::FrontView()
+	{
+		if (!PreviewBody()) { return; }
+		FollowCamera(false);
+		View->Front(StageCamera.ActorFrame(PreviewBody()));
+	}
+
 	void SDskPreview::SetMesh(USkeletalMesh* Asset, bool bSample)
 	{
+		if (!Asset || (ReferencePose && Asset->GetSkeleton() != ReferencePose->GetSkeleton())) { ReferencePose.Reset(); }
+		bReferencePose = false;
 		if (!View && Asset)
 		{
 			Host->SetContent(SAssignNew(View, SDskPreviewViewport, Shapes, Arena));
@@ -885,6 +923,7 @@ namespace UE::DreamSkill::Editor
 		TimeMs = AtMs;
 		Phase = Action.DurationMs > 0 ? FMath::Clamp(float(AtMs) / Action.DurationMs, 0.f, 1.f) : 0.f;
 		LayerCount = 0;
+		bReferencePose = false;
 		PoseError.Reset();
 		if (!View || !View->Mesh()) { ApplyViewer(); return; }
 		TArray<FDskPoseLayer, TInlineAllocator<6>> Input;
@@ -913,7 +952,11 @@ namespace UE::DreamSkill::Editor
 			const FName Key = FDskEffectPreview::Resource(Clip);
 			if (!Key.IsNone()) { View->Effects.Bind(Key, Cast<UNiagaraSystem>(Bound(Key))); }
 		}
-		View->Pose(Current, Action, AtMs, Input, PoseError, &LayerCount);
+		// A static reference is a visual aid only. Do not inject it into gameplay sampling,
+		// a duel, the action resource bindings, or the reported number of animation layers.
+		bReferencePose = ReferencePose && Input.IsEmpty() && !Arena->bEnabled && !Action.View.bEnabled
+			&& !Rig->Enabled() && !bFollowCamera && PlanError.IsEmpty() && !Plan.Layers.IsEmpty();
+		View->Pose(Current, Action, AtMs, Input, PoseError, &LayerCount, bReferencePose ? ReferencePose.Get() : nullptr);
 		View->UpdateWeapon(Profile);
 		View->SampleOutfits(PreviewSetId, AtMs, Action.View.bEnabled);
 		ApplyViewer();
@@ -1079,6 +1122,8 @@ namespace UE::DreamSkill::Editor
 	{
 		Host->SetMinAspectRatio(FOptionalSize());
 		Host->SetMaxAspectRatio(FOptionalSize());
+		ReferencePose.Reset();
+		bReferencePose = false;
 		ProfileEntry.Reset();
 		ProfileRevision.Reset();
 		ProfileStatus = FText::GetEmpty();

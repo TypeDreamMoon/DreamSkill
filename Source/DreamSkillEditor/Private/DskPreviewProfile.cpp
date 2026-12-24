@@ -73,6 +73,7 @@ namespace UE::DreamSkill::Editor
 			Asset(TEXT("Opponent"), Profile.Opponent, Base.Opponent);
 			Asset(TEXT("Idle"), Profile.Idle, Base.Idle);
 			Asset(TEXT("Flinch"), Profile.Flinch, Base.Flinch);
+			Asset(TEXT("ReferencePose"), Profile.ReferencePose, Base.ReferencePose);
 			if (!bDelta || Profile.Socket != Base.Socket) { Root->SetStringField(TEXT("Socket"), Profile.Socket.ToString()); }
 			if (!bDelta || !Profile.Grip.Equals(Base.Grip, 1.e-6)) { Root->SetStringField(TEXT("Grip"), Profile.Grip.ToString()); }
 			if (!bDelta || !Profile.MeshToActor.Equals(Base.MeshToActor, 1.e-6))

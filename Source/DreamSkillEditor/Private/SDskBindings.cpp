@@ -249,6 +249,25 @@ namespace UE::DreamSkill::Editor
 			return Panel;
 		};
 		auto Body = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(2, 3)[Studio::Label(TEXT("缺少动作时的参考姿势    ·    仅显示首帧"), FStyleColors::Foreground)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(2, 3)
+			[
+				SNew(SObjectPropertyEntryBox).AllowedClass(UAnimSequence::StaticClass()).DisplayThumbnail(false)
+				.ObjectPath_Lambda([this] { return ReferencePose ? ReferencePose->GetPathName() : FString(); })
+				.IsEnabled_Lambda([this] { return PreviewBody() != nullptr; })
+				.OnObjectChanged_Lambda([this](const FAssetData& Asset)
+				{
+					auto* Stand = Cast<UAnimSequence>(Asset.GetAsset());
+					FString Error;
+					if (Stand && (!CanBind(Stand, Error) || Stand->IsValidAdditive()))
+					{
+						ProfileStatus = INVTEXT("请选择角色同骨架的非叠加动画作为参考姿势。");
+						return;
+					}
+					ReferencePose.Reset(Stand);
+					Sample(TimeMs);
+				})
+			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(2, 3)[Studio::Label(TEXT("武器静态网格与挂点"), FStyleColors::Foreground)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(2, 3)
 			[

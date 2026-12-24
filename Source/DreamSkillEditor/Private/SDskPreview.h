@@ -63,6 +63,7 @@ namespace UE::DreamSkill::Editor
 		bool CreateSharedProfile(const FString& Id, FString& Error);
 		const FDskPreviewProfile& PreviewProfile() const { return Profile; }
 		UPoseableMeshComponent* PreviewBody() const;
+		bool ShowingReferencePose() const { return bReferencePose; }
 		UStaticMeshComponent* PreviewWeapon() const;
 		void ConfigureTemplate(const Templates::FPreview& Draft);
 		bool CaptureTemplateAssets(FDskTemplateAssets& Out, FString& Error) const;
@@ -96,6 +97,9 @@ namespace UE::DreamSkill::Editor
 		float ViewEV() const;
 		bool ViewerCamera() const;
 		void SetMesh(USkeletalMesh* Mesh, bool bSample = true);
+		void FrontView();
+		TStrongObjectPtr<UAnimSequence> ReferencePose;
+		bool bReferencePose = false;
 		void RebuildBindings();
 		TSharedRef<SWidget> ProfileControls();
 		TSharedRef<SWidget> SharedProfileControls();

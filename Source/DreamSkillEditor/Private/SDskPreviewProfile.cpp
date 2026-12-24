@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "SDskPreview.h"
+#include "DskRigViewport.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -71,10 +72,12 @@ namespace UE::DreamSkill::Editor
 		using namespace ProfileAssets;
 		auto* Mesh = Cast<USkeletalMesh>(Resolve(Next.Mesh, USkeletalMesh::StaticClass()));
 		auto* Weapon = Cast<UStaticMesh>(Resolve(Next.Weapon, UStaticMesh::StaticClass()));
+		auto* Stand = Cast<UAnimSequence>(Resolve(Next.ReferencePose, UAnimSequence::StaticClass()));
 		auto* Target = Cast<USkeletalMesh>(Resolve(Next.Opponent, USkeletalMesh::StaticClass()));
 		auto* Idle = Cast<UAnimSequence>(Resolve(Next.Idle, UAnimSequence::StaticClass()));
 		auto* Hit = Cast<UAnimSequence>(Resolve(Next.Flinch, UAnimSequence::StaticClass()));
 		if (!Mesh || !Mesh->GetSkeleton() || (!Next.Weapon.IsNull() && !Weapon) ||
+			(!Next.ReferencePose.IsNull() && (!Stand || Stand->IsValidAdditive() || !Compatible(Mesh, Stand))) ||
 			(!Next.Opponent.IsNull() && (!Target || !Target->GetSkeleton())) ||
 			(!Next.Idle.IsNull() && (!Idle || !Compatible(Target ? Target : Mesh, Idle))) ||
 			(!Next.Flinch.IsNull() && (!Hit || !Compatible(Target ? Target : Mesh, Hit))))
@@ -110,8 +113,10 @@ namespace UE::DreamSkill::Editor
 		Arena->Defaults(Target, Idle, Hit);
 		// A provider sees the new body and grip as one outfit, never a mixed loadout.
 		SetMesh(Mesh, false);
+		ReferencePose.Reset(Stand);
 		SetWeapon(Weapon, false);
 		Sample(TimeMs);
+		if (Stand && !bFollowCamera && !Arena->bEnabled && !Rig->Enabled()) { FrontView(); }
 		Message = FText::GetEmpty();
 		return true;
 	}
@@ -137,6 +142,7 @@ namespace UE::DreamSkill::Editor
 
 		Next = Profile;
 		Next.Mesh = FSoftObjectPath(Mesh);
+		Next.ReferencePose = ReferencePose ? FSoftObjectPath(ReferencePose.Get()) : FSoftObjectPath();
 		Next.Weapon = PreviewWeapon() ? FSoftObjectPath(PreviewWeapon()->GetStaticMesh().Get()) : FSoftObjectPath();
 		Next.Opponent = FSoftObjectPath(Target);
 		Next.Idle = FSoftObjectPath(Idle);
