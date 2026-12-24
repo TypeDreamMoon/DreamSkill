@@ -38,6 +38,6 @@ namespace UE::DreamSkill::Compiler
 		int32 Errors() const;
 		bool Passed() const { return !bCancelled && !Entries.IsEmpty() && Errors() == 0; }
 		TArray<FString> AffectedSets(const FString& File) const;
-		FString Report(const FSourceCollection& Snapshot, const FString& Query = {}, const FString& ImpactFile = {}) const;
+		FString Report(const FSourceCollection& Snapshot, const FString& Query = {}, const FString& ImpactFile = {}, bool bStrict = false) const;
 	};
 }
