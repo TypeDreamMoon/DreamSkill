@@ -1,0 +1,21 @@
+{
+    "Version": 1,
+    "Sets": ["ScoutQuick","ScoutLong"],
+    "Cases": [
+        {
+            "Name": "Cancel primary into step",
+            "Steps": [
+                {"Ms":0,"Commands":["IA_Use"],"State":"Primary.Jab","Edge":"Use"},
+                {"Ms":80,"Commands":["IA_Step"],"State":"Step.Move","Edge":"Evade"},
+                {"Ms":480,"State":"Idle","Edge":"Finish"}
+            ]
+        },
+        {
+            "Name": "Secondary fits either loadout",
+            "Steps": [
+                {"Ms":0,"Commands":["IA_Sweep"],"State":"Secondary.Cast","Edge":"Sweep"},
+                {"Ms":680,"State":"Idle","Edge":"Finish"}
+            ]
+        }
+    ]
+}

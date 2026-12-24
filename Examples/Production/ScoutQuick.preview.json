@@ -1,0 +1,6 @@
+{
+    "Version": 2,
+    "Base": "Scout.preview.json",
+    "Weapon": "/Engine/BasicShapes/Cylinder.Cylinder",
+    "Grip": "0,35,0|0,0,-90|0.035,0.035,0.92"
+}
