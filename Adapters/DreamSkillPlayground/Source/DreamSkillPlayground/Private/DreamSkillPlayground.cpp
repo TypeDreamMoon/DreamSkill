@@ -3,13 +3,20 @@
 #include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
+#include "CourtFinish.h"
+#include "CourtRegalia.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "DreamCourt.h"
 #include "DreamSkillDefinition.h"
 #include "DreamSkillRealm.h"
 #include "DreamSkillScenePreview.h"
 #include "Editor.h"
+#include "Engine/SkinnedAsset.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Features/IModularFeatures.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "UObject/StrongObjectPtr.h"
@@ -35,6 +42,45 @@ public:
 	bool Supports(FName SetId, FName State) const override
 	{
 		return (SetId == TEXT("CourtBlade") || SetId == TEXT("CourtLance")) && State == TEXT("Ultimate.Cast");
+	}
+
+	bool SupportsOutfit(FName SetId) const override
+	{
+		return SetId == TEXT("CourtBlade") || SetId == TEXT("CourtLance") || SetId == TEXT("CourtRegent");
+	}
+
+	FName Opponent(FName SetId) const override
+	{
+		return SetId == TEXT("CourtRegent") ? NAME_None : FName(TEXT("CourtRegent"));
+	}
+
+	void BuildOutfit(FName SetId, USkinnedMeshComponent& Body, UStaticMeshComponent* Grip,
+		TArray<USceneComponent*>& Parts) override
+	{
+		// Fit only the matching template. A user-supplied weapon or body keeps its own appearance.
+		if (!Body.IsA<UPoseableMeshComponent>() || !Body.GetSkinnedAsset() || !Body.GetWorld() ||
+			Body.GetWorld()->WorldType != EWorldType::EditorPreview || Body.GetOwner()) { return; }
+		const bool bLance = SetId == TEXT("CourtLance");
+		const TCHAR* MeshPath = bLance ? TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple")
+			: TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple");
+		if (Body.GetSkinnedAsset()->GetPathName() != MeshPath) { return; }
+		UE::GlassCourt::FCourtFinish Finish{
+			LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")),
+			LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")),
+			SetId == TEXT("CourtRegent"), bLance
+		};
+		UE::GlassCourt::BuildArmor(Finish, Body, &Parts);
+		const TCHAR* Shape = bLance ? TEXT("/Engine/BasicShapes/Cylinder.Cylinder") : TEXT("/Engine/BasicShapes/Cube.Cube");
+		if (Grip && !Grip->GetOwner() && Grip->GetWorld() == Body.GetWorld() && Grip->GetStaticMesh() &&
+			Grip->GetStaticMesh()->GetPathName() == Shape)
+		{
+			UE::GlassCourt::BuildWeapon(Finish, *Grip, &Parts);
+		}
+	}
+
+	void SampleOutfit(USkinnedMeshComponent& Body, int32 AtMs, bool bFinisher) override
+	{
+		UE::GlassCourt::UpdateDress(Body, float(AtMs), bFinisher);
 	}
 
 	bool Launch(UDreamSkillSet& Draft, FName State, FString& Message) override
