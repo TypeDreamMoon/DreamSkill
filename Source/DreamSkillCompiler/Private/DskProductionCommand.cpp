@@ -63,8 +63,10 @@ namespace UE::DreamSkill::Compiler::Command
 			if (bReady && bWrite) { bReady = WriteLoadouts(Plan, Issues); }
 			for (const auto& I : Issues)
 			{
-				UE_LOG(LogSkillProduction, Error, TEXT("%s(%d,%d): %s %s"), *I.File, I.Diagnostic.Span.Line,
+				const FString Line = FString::Printf(TEXT("%s(%d,%d): %s %s"), *I.File, I.Diagnostic.Span.Line,
 					I.Diagnostic.Span.Column, *I.Diagnostic.Code, *I.Diagnostic.Message);
+				if (bReady) { UE_LOG(LogSkillProduction, Warning, TEXT("%s"), *Line); }
+				else { UE_LOG(LogSkillProduction, Error, TEXT("%s"), *Line); }
 			}
 			UE_LOG(LogSkillProduction, Display, TEXT("Loadouts %s mode=%s count=%d"),
 				bReady ? TEXT("PASS") : TEXT("FAIL"), bWrite ? TEXT("write") : TEXT("preview"), Plan.Outputs.Num());
