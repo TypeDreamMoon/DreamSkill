@@ -15,13 +15,15 @@ struct FPointerEvent;
 namespace UE::DreamSkill::Editor
 {
 	namespace Tests { class FRigViewportTest; }
+	class FDskCameraPreview;
 
 	/** The guide is the smooth, unshaken path. The camera and final image use the full sample. */
 	class FDskRigViewport
 	{
 	public:
 		void Configure(const FDreamSkillAction& Action, FString Fingerprint);
-		bool Sample(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, int32 TimeMs);
+		bool Sample(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, int32 TimeMs,
+			const FDskCameraPreview* Frames = nullptr);
 		void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI);
 		bool Begin(const FGeometry& Geo, const FPointerEvent& Event, int32& TimeMs);
 		bool Move(const FGeometry& Geo, const FPointerEvent& Event);
@@ -41,7 +43,8 @@ namespace UE::DreamSkill::Editor
 
 	private:
 		friend class Tests::FRigViewportTest;
-		bool Resolve(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, FName Role, FTransform& Out);
+		bool Resolve(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, FName Role,
+			FTransform& Out, const FDskCameraPreview* Frames);
 		void BuildPath();
 		bool Unproject(FVector2D Pixel, const FVector& Center, FVector& World) const;
 		bool GrabPoint(FVector2D Pixel, int32& TimeMs);

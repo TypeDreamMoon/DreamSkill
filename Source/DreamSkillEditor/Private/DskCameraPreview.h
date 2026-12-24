@@ -33,6 +33,7 @@ namespace UE::DreamSkill::Editor
 		void SetMeshToActor(const FTransform& Self, const FTransform& Target);
 		void ResetActorFrames() { SelfRelative.Reset(); TargetRelative.Reset(); }
 		FTransform ActorFrame(const USkinnedMeshComponent* Body, bool bOpponent = false) const;
+		FName RoleSymbol(FName Role) const;
 		TArray<FName> ShotNames() const;
 		bool HasCamera() const { return bHasCamera; }
 		const TArray<FDskCameraMarker>& Markers() const { return Events; }

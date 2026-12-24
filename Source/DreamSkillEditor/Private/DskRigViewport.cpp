@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskRigViewport.h"
+#include "DskCameraPreview.h"
 #include "DreamSkillCameraSampler.h"
 #include "DreamSkillDefinition.h"
 #include "Components/SkinnedMeshComponent.h"
@@ -39,15 +40,19 @@ namespace UE::DreamSkill::Editor
 		return true;
 	}
 
-	bool FDskRigViewport::Resolve(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, FName Role, FTransform& Out)
+	bool FDskRigViewport::Resolve(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, FName Role,
+		FTransform& Out, const FDskCameraPreview* Frames)
 	{
-		const FName Name = Roles.Contains(Role) ? Roles.FindRef(Role) : Role;
-		const auto* Subject = Name == TEXT("Target") || Name == TEXT("Enemy") ? Partner : Body;
-		if (Subject && Subject->GetSkinnedAsset())
+		const FName* Alias = Roles.Find(Role);
+		const FName Name = Alias ? *Alias : (Frames ? Frames->RoleSymbol(Role) : Role);
+		const bool bTarget = Name == TEXT("Target") || Name == TEXT("Enemy")
+			|| (Name == TEXT("TargetOrSelf") && IsValid(Partner));
+		const auto* Subject = bTarget ? Partner : Body;
+		if (IsValid(Subject) && Subject->GetSkinnedAsset())
 		{
-			if (Name == TEXT("Self") || Name == TEXT("Target") || Name == TEXT("Enemy"))
+			if (Name == TEXT("Self") || Name == TEXT("TargetOrSelf") || bTarget)
 			{
-				Out = Subject->GetComponentTransform();
+				Out = Frames ? Frames->ActorFrame(Subject, bTarget) : Subject->GetComponentTransform();
 				return true;
 			}
 			FString Socket = Name.ToString();
@@ -62,13 +67,14 @@ namespace UE::DreamSkill::Editor
 		return false;
 	}
 
-	bool FDskRigViewport::Sample(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, int32 TimeMs)
+	bool FDskRigViewport::Sample(const USkinnedMeshComponent* Body, const USkinnedMeshComponent* Partner, int32 TimeMs,
+		const FDskCameraPreview* Frames)
 	{
 		Error.Reset();
 		SampleMs = INDEX_NONE;
 		FTransform Frame;
-		if (!Rig.bEnabled || !Resolve(Body, Partner, Rig.Anchor, Frame)
-			|| (!Rig.LookAt.IsNone() && !Resolve(Body, Partner, Rig.LookAt, Target))) { return false; }
+		if (!Rig.bEnabled || !Resolve(Body, Partner, Rig.Anchor, Frame, Frames)
+			|| (!Rig.LookAt.IsNone() && !Resolve(Body, Partner, Rig.LookAt, Target, Frames))) { return false; }
 		if (Path.IsEmpty() || !Frame.Equals(Anchor))
 		{
 			Anchor = Frame;

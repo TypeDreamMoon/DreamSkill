@@ -87,6 +87,12 @@ namespace UE::DreamSkill::Editor
 		return Relative ? Relative->GetRelativeTransformReverse(World) : World;
 	}
 
+	FName FDskCameraPreview::RoleSymbol(FName Role) const
+	{
+		const FName* Symbol = Roles.Find(Role);
+		return Symbol ? *Symbol : Role;
+	}
+
 	void FDskCameraPreview::Load(const Compiler::FCompiledSet& Set, FName State, const FDreamSkillAction* Action)
 	{
 		Stage.Reset();
@@ -94,12 +100,13 @@ namespace UE::DreamSkill::Editor
 		Events.Reset();
 		Roles.Reset();
 		bHasCamera = false;
-#if DSK_WITH_STAGE
 		if (!Action) { return; }
-		Stage = Set.Stages.FindRef(State);
-		if (!Stage || Stage->bLineRelative) { return; }
+		// CameraRig also consumes aliases when the optional DreamStage module is absent.
 		Roles = Set.Roles;
 		Roles.Append(Action->Roles);
+#if DSK_WITH_STAGE
+		Stage = Set.Stages.FindRef(State);
+		if (!Stage || Stage->bLineRelative) { return; }
 		auto Add = [&](const FDnaStageEntry& Entry, bool bRestore)
 		{
 			if (Entry.Track != EDnaStageTrack::Camera) { return; }
@@ -164,7 +171,7 @@ namespace UE::DreamSkill::Editor
 		// Resolve each live shot against the two preview bodies, without spawning gameplay actors.
 		auto Resolve = [&](FName Name, bool bLook)
 		{
-			if (const FName* Alias = Roles.Find(Name)) { Name = *Alias; }
+			Name = RoleSymbol(Name);
 			const bool bTarget = Name == TEXT("Target") || Name == TEXT("TargetOrSelf") || Name == TEXT("Focus") || Name == TEXT("Enemy");
 			const bool bUseOpponent = bTarget && IsValid(Opponent);
 			const auto* Subject = bUseOpponent ? Opponent : Body;
