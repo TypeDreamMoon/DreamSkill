@@ -119,7 +119,12 @@ namespace UE::DreamSkill::Editor
 		const bool bAnimation = Rows.IsValidIndex(Drag) && Rows[Drag].Track == TEXT("anim") && !bTrim && Selection.Num() == 1;
 		Label(9, 5, PairSpec.bEnabled && Rows.IsEmpty() ? FString(TEXT("双人同步轨道"))
 			: FString::Printf(TEXT("%d 段 · 选中 %d"), Rows.Num(), Selection.Num()), FStyleColors::ForegroundHeader, true);
-		if (TrackCounts.Num() > 1) { Label(103, 5, TEXT("拖柄排序"), FStyleColors::AccentBlue); }
+		if (!TrackCounts.IsEmpty())
+		{
+			const auto& View = TrackView();
+			Label(103, 5, !View.Solo.IsNone() ? TEXT("独显 ▾") : !View.Hidden.IsEmpty() ? TEXT("已隐藏 ▾") : TEXT("轨道组 ▾"),
+				View.Solo.IsNone() && View.Hidden.IsEmpty() ? FStyleColors::AccentBlue : FStyleColors::AccentOrange);
+		}
 		if (!MovingTrack.IsNone()) { Label(9, 23, TEXT("移动轨道组   /   ") + MovingTrack.ToString(), FStyleColors::AccentBlue); }
 		else if (!DropIssue.IsEmpty()) { Label(9, 23, DropIssue, FStyleColors::Warning); }
 		else if (bAnimation) { Label(9, 23, TEXT("纵向改通道，横向调时间"), FStyleColors::AccentBlue); }
@@ -371,7 +376,7 @@ namespace UE::DreamSkill::Editor
 			Box(1, 0, Y, Size.X, RowHeight - 1, bPicked ? FStyleColors::SelectParent : (Index % 2 ? FStyleColors::Recessed : FStyleColors::Panel));
 			Box(2, 0, Y, Header - 1, RowHeight - 1, MovingTrack == Lane.Track ? FStyleColors::SelectParent
 				: bPicked ? FStyleColors::SelectInactive : FStyleColors::Header);
-			if (Lane.bHead && TrackCounts.Num() > 1)
+			if (Lane.bHead && CanReorder())
 			{
 				for (int32 Dot = 0; Dot < 6; ++Dot)
 				{
@@ -385,8 +390,10 @@ namespace UE::DreamSkill::Editor
 					FSlateLayoutTransform(FVector2f(3, Y + 7))), FAppStyle::GetBrush(Lane.Folded() ? "Icons.ChevronRight" : "Icons.ChevronDown"),
 					ESlateDrawEffect::None, FStyleColors::Foreground.GetColor(Style));
 			}
+			const bool bLocked = TrackView().Locked.Contains(Lane.Track);
 			FSlateDrawElement::MakeBox(Out, Layer + 3, Geo.ToPaintGeometry(FVector2f(16, 16),
-				FSlateLayoutTransform(FVector2f(19, Y + 5))), Icons::Brush(Icons::Track(Lane.Track)), ESlateDrawEffect::None, Tint.GetColor(Style));
+				FSlateLayoutTransform(FVector2f(19, Y + 5))), bLocked ? FAppStyle::GetBrush("Sequencer.Column.Locked") : Icons::Brush(Icons::Track(Lane.Track)),
+				ESlateDrawEffect::None, (bLocked ? FStyleColors::AccentOrange : Tint).GetColor(Style));
 			if (Lane.Track == TEXT("anim") && !Lane.Channel.IsNone())
 			{
 				Label(40, Y + 5, Fit(Lane.Channel.ToString(), 104, true), bPicked ? Tint : FStyleColors::ForegroundHeader, true);
@@ -482,8 +489,9 @@ namespace UE::DreamSkill::Editor
 		const auto Op = Event.GetOperationAs<FAssetDragDropOp>();
 		if (!Op) { return FReply::Unhandled(); }
 		const auto& Items = Op->GetAssets();
-		const bool bSupported = Duration > 0 && Items.Num() == 1 && (Items[0].IsInstanceOf(UAnimSequence::StaticClass())
-			|| Items[0].IsInstanceOf(UNiagaraSystem::StaticClass()) || Items[0].IsInstanceOf(USoundBase::StaticClass()));
+		const bool bSupported = Duration > 0 && Items.Num() == 1 && ((Items[0].IsInstanceOf(UAnimSequence::StaticClass()) && AllowsTrack(TEXT("anim")))
+			|| (Items[0].IsInstanceOf(UNiagaraSystem::StaticClass()) && AllowsTrack(TEXT("vfx")))
+			|| (Items[0].IsInstanceOf(USoundBase::StaticClass()) && AllowsTrack(TEXT("audio"))));
 		HoverMs = bSupported ? DropTime(Geo, Event) : INDEX_NONE;
 		const int32 Row = LaneAt(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).Y);
 		AssetLane = bSupported && OnChannelAsset && Items[0].IsInstanceOf(UAnimSequence::StaticClass())
@@ -525,6 +533,20 @@ namespace UE::DreamSkill::Editor
 		if (!Duration) { return FReply::Unhandled(); }
 		if (!MovingTrack.IsNone() || Drag != INDEX_NONE || LensIndex != INDEX_NONE || bSelecting || bScrub) { return FReply::Handled(); }
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		const int32 TrackRow = LaneAt(Point.Y);
+		const bool bTrackTitle = Point.X < Header && Lanes.IsValidIndex(TrackRow);
+		if (!TrackCounts.IsEmpty() && ((Point.Y < Ruler && Point.X >= 100 && Point.X < Header &&
+			Event.GetEffectingButton() == EKeys::LeftMouseButton) || (bTrackTitle && Event.GetEffectingButton() == EKeys::RightMouseButton)))
+		{
+			FSlateApplication::Get().PushMenu(SharedThis(this), FWidgetPath(), TrackMenu(bTrackTitle ? Lanes[TrackRow].Track : NAME_None),
+				Event.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+			return FReply::Handled();
+		}
+		if (Lanes.IsValidIndex(TrackRow) && !AllowsTrack(Lanes[TrackRow].Track))
+		{
+			if (OnError) { OnError(TEXT("此轨道组已锁定。右键轨道名称解锁。")); }
+			return FReply::Handled();
+		}
 		const int32 LensHit = FindLensKey(Geo, Point);
 		if (LensHit != INDEX_NONE && OnRigEdit && Event.GetEffectingButton() == EKeys::RightMouseButton)
 		{
@@ -629,7 +651,7 @@ namespace UE::DreamSkill::Editor
 		{
 			const auto& Clip = Rows[I];
 			const int32 Row = FMath::FloorToInt((Point.Y - Top()) / RowHeight);
-			if (Point.X >= Grip && Point.X < Header && Lanes[Row].bHead && TrackCounts.Num() > 1 && !Event.IsControlDown())
+			if (Point.X >= Grip && Point.X < Header && Lanes[Row].bHead && CanReorder() && !Event.IsControlDown())
 			{
 				MovingTrack = Clip.Track;
 				Invalidate(EInvalidateWidgetReason::Paint);

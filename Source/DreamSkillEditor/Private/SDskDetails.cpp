@@ -95,6 +95,7 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::EditTiming(FGuid Id, int32 Start, int32 End)
 	{
+		if (!Timeline->AllowsClip(Id)) { Status = TEXT("请先显示并解锁片段所在的轨道组。"); return; }
 		FString Error;
 		if (!Document->MoveClip(Id, Start, End, Error)) { Status = Error; return; }
 		Refresh();

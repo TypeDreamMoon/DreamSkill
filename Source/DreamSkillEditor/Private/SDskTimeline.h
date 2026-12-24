@@ -28,6 +28,9 @@ namespace UE::DreamSkill::Editor
 			const TMap<FName, FName>& Channels = {});
 		void ResetLaneOrder();
 		void ClearLaneOrders();
+		/** Timeline edit guard. Source text and playback are intentionally unaffected. */
+		bool AllowsTrack(FName Track) const;
+		bool AllowsClip(FGuid Id) const;
 		void Zoom(float Factor);
 		void FocusClip(FGuid Id);
 		void SetSelection(TArray<FGuid> Ids);
@@ -76,6 +79,18 @@ namespace UE::DreamSkill::Editor
 			bool Folded() const { return Members.Num() > 1; }
 		};
 		void RebuildLanes();
+		struct FTrackView
+		{
+			TSet<FName> Locked, Hidden;
+			FName Solo;
+			bool Visible(FName Track) const { return Solo.IsNone() ? !Hidden.Contains(Track) : Solo == Track; }
+		};
+		enum class ETrackOp : uint8 { Lock, Hide, Solo, Reveal, Reset };
+		TMap<FGuid, FTrackView> TrackViews;
+		const FTrackView& TrackView() const;
+		bool CanReorder() const;
+		void ChangeTrackView(FName Track, ETrackOp Op);
+		TSharedRef<SWidget> TrackMenu(FName Track);
 		int32 LaneAt(float Y) const { return FMath::FloorToInt((Y - Top()) / RowHeight); }
 		int32 Insertion(float Y) const;
 		void FinishReorder(float Y);

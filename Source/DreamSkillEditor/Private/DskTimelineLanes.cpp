@@ -28,8 +28,10 @@ namespace UE::DreamSkill::Editor
 				return Left != INDEX_NONE && (Right == INDEX_NONE || Left < Right);
 			});
 		}
+		if (auto* View = TrackViews.Find(ActionId); View && !Groups.Contains(View->Solo)) { View->Solo = NAME_None; }
 		for (FName Track : Tracks)
 		{
+			if (!TrackView().Visible(Track)) { continue; }
 			const auto& Members = Groups.FindChecked(Track);
 			const int32 Head = Lanes.Num();
 			if (Members.Num() > 1 && FoldedTracks.Contains(Track))
@@ -60,6 +62,8 @@ namespace UE::DreamSkill::Editor
 	void SDskTimeline::ClearLaneOrders()
 	{
 		Orders.Reset();
+		TrackViews.Reset();
+		FoldedTracks.Reset();
 		RebuildLanes();
 	}
 
@@ -125,7 +129,7 @@ namespace UE::DreamSkill::Editor
 		const FVector2f Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
 		if (OnRigEdit && FindLensKey(Geo, Point) != INDEX_NONE) { return FCursorReply::Cursor(EMouseCursor::GrabHand); }
 		const int32 Row = LaneAt(Point.Y);
-		if (Point.X >= Grip && Point.X < Header && Lanes.IsValidIndex(Row) && Lanes[Row].bHead && TrackCounts.Num() > 1)
+		if (Point.X >= Grip && Point.X < Header && Lanes.IsValidIndex(Row) && Lanes[Row].bHead && CanReorder())
 		{
 			return FCursorReply::Cursor(EMouseCursor::GrabHand);
 		}
@@ -151,6 +155,12 @@ namespace UE::DreamSkill::Editor
 
 	void SDskTimeline::SetSelection(TArray<FGuid> Ids)
 	{
+		if (TrackViews.Contains(ActionId))
+		{
+			TSet<FGuid> Blocked;
+			for (const auto& Row : Rows) { if (!AllowsTrack(Row.Track)) { Blocked.Add(Row.StableId); } }
+			Ids.RemoveAll([&Blocked](FGuid Id) { return Blocked.Contains(Id); });
+		}
 		Selection = MoveTemp(Ids);
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
@@ -193,6 +203,7 @@ namespace UE::DreamSkill::Editor
 		const FVector2f Max = StartPoint.ComponentMax(Point);
 		for (int32 Row = 0; Row < Lanes.Num(); ++Row)
 		{
+			if (!AllowsTrack(Lanes[Row].Track)) { continue; }
 			const float Y = Top() + Row * RowHeight;
 			if (Y + RowHeight - 3 < Min.Y || Y + 3 > Max.Y) { continue; }
 			for (int32 I : Lanes[Row].Members)
@@ -285,7 +296,7 @@ namespace UE::DreamSkill::Editor
 			if (Key == EKeys::A)
 			{
 				Selection.Reset();
-				for (const auto& Row : Rows) { Selection.Add(Row.StableId); }
+				for (const auto& Row : Rows) { if (AllowsTrack(Row.Track)) { Selection.Add(Row.StableId); } }
 				NotifySelection();
 				return FReply::Handled();
 			}

@@ -142,6 +142,13 @@ namespace UE::DreamSkill::Editor
 	void SDskWorkspace::AddClip(int32 Time, EInsertClip Kind, FString Resource, FName Channel, UObject* Asset)
 	{
 		bPlaying = false;
+		static const FName Tracks[] = { TEXT("anim"), TEXT("vfx"), TEXT("audio"), TEXT("combo"), TEXT("cancel"), TEXT("hit"), TEXT("camera"), TEXT("camera") };
+		static_assert(UE_ARRAY_COUNT(Tracks) == int32(EInsertClip::Push) + 1);
+		if (int32(Kind) >= UE_ARRAY_COUNT(Tracks) || !Timeline->AllowsTrack(Tracks[int32(Kind)]))
+		{
+			Status = TEXT("请先显示并解锁目标轨道组。");
+			return;
+		}
 		FGuid NewId;
 		FString Error;
 		if (!InsertClip(*Document, Selected, Time, Kind, Resource, Channel, NewId, Error)) { Status = Error; return; }

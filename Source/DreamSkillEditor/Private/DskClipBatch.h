@@ -12,6 +12,11 @@ namespace UE::DreamSkill::Editor
 	struct FClipClipboard
 	{
 		int32 Num() const { return Items.Num(); }
+		bool AllTracksMatch(TFunctionRef<bool(FName)> Allows) const
+		{
+			for (const auto& Item : Items) { if (!Allows(FName(*Item.Track))) { return false; } }
+			return true;
+		}
 
 	private:
 		struct FItem

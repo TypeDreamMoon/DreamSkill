@@ -40,6 +40,11 @@ namespace UE::DreamSkill::Editor
 		const auto* Action = Document->FindAction(Selected);
 		if (!Action) { Status = TEXT("请先选择一个动作。"); return; }
 		const auto Ids = Timeline->GetSelection();
+		if (Command != EClipCommand::Paste && Ids.ContainsByPredicate([this](FGuid Id) { return !Timeline->AllowsClip(Id); }))
+		{
+			Status = TEXT("请先显示并解锁选中片段所在的轨道组。");
+			return;
+		}
 		if (Ids.IsEmpty() && Command != EClipCommand::Paste) { Status = TEXT("请点击片段、Ctrl 多选或拖动空白区域框选。"); return; }
 		FString Error;
 		if (Command == EClipCommand::Remove)
@@ -73,7 +78,13 @@ namespace UE::DreamSkill::Editor
 			}
 		}
 		TArray<FGuid> NewIds;
-		if (!PasteClips(*Document, Selected, Start, Duplicate ? Snapshot : Clipboard, NewIds, Error)) { Status = Error; return; }
+		const auto& ClipsToPaste = Duplicate ? Snapshot : Clipboard;
+		if (!ClipsToPaste.AllTracksMatch([this](FName Track) { return Timeline->AllowsTrack(Track); }))
+		{
+			Status = TEXT("目标轨道已锁定或隐藏，未粘贴任何片段。");
+			return;
+		}
+		if (!PasteClips(*Document, Selected, Start, ClipsToPaste, NewIds, Error)) { Status = Error; return; }
 		const int32 Count = NewIds.Num();
 		SelectBatch(MoveTemp(NewIds));
 		Status = FString::Printf(TEXT("已在 %d ms 粘贴 %d 个片段    ·    Ctrl+Z 撤销"), Start, Count);
