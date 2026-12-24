@@ -11,7 +11,7 @@ class SScrollBox;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FVariantPanelTest; }
+	namespace Tests { class FVariantPanelTest; class FProductionWorkspace; }
 
 	class SDskVariantPanel final : public SCompoundWidget
 	{
@@ -31,6 +31,7 @@ namespace UE::DreamSkill::Editor
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class Tests::FVariantPanelTest;
+		friend class Tests::FProductionWorkspace;
 #endif
 		TWeakPtr<FWorkspace> Document;
 		TAttribute<FName> Selection;
