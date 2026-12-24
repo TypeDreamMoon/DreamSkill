@@ -90,6 +90,15 @@ namespace UE::DreamSkill::Compiler::ReferenceTests
 		TestTrue(TEXT("Camera cut to shot"), Has(Rows, TEXT("Shot"), TEXT("Head"), TEXT("A/Focus.dstage"), TEXT("A/Focus.dstage")));
 		TestTrue(TEXT("Shot to actor"), Has(Rows, TEXT("Role"), TEXT("Hero"), TEXT("A/Focus.dstage"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks")));
 #endif
+		TestTrue(TEXT("Library definition finds the import alias"), Has(Index.Find(TEXT("Lib.Amount"), TEXT("A/Lib.dskl")),
+			TEXT("Constant"), TEXT("L.Amount"), TEXT("A/Frost.dsk"), TEXT("A/Lib.dskl")));
+		const auto Qualified = Index.Find(TEXT("Base.Cast"), TEXT("A/Base.dsk"));
+		TestTrue(TEXT("Qualified skill finds routes under a different slot name"), Has(Qualified, TEXT("Action"), TEXT("Attack.Cast"),
+			TEXT("A/Play.dtr"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks")));
+		TestFalse(TEXT("Qualified scope never includes another folder"), Qualified.ContainsByPredicate([](const auto& Row)
+		{
+			return Row.Use.File.StartsWith(TEXT("B/"));
+		}));
 		const auto Follow = Index.Find({}, TEXT("A/Play.dtr"), 3, 36);
 		TestTrue(TEXT("Cursor on action brings back its declaration and entry use"), Follow.ContainsByPredicate([](const auto& Row)
 		{

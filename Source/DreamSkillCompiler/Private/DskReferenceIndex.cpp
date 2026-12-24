@@ -703,9 +703,9 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		}
 	};
 
-	static FString PositionKey(const FSite& Site)
+	static uint64 PositionKey(const FSite& Site)
 	{
-		return FString::Printf(TEXT("%s:%d:%d"), *Site.File, Site.Line, Site.Column);
+		return (uint64(Site.Line) << 32) | uint32(Site.Column);
 	}
 }
 
@@ -775,19 +775,27 @@ namespace UE::DreamSkill::Compiler
 				&& (Line <= 0 || (Position.Line == Line && (Column <= 0 ||
 					(Column >= Position.Column && Column < Position.Column + Position.Length))));
 		};
-		TSet<FString> Targets;
-		if (Line > 0)
+		// Slot.Action and Skill.Action can refer to the same source; aliases need not match the library ID.
+		// Follow exact qualified names, but keep partial text filtering local to the matching rows.
+		TMap<FString, TSet<uint64>> Targets;
+		const bool bQualified = Query.Contains(TEXT("."));
+		if (Line > 0 || bQualified)
 		{
 			for (const auto& Row : References)
 			{
-				if (At(Row.Use) && !Row.Definition.File.IsEmpty()) { Targets.Add(RefIndex::PositionKey(Row.Definition)); }
+				if (Row.Definition.File.IsEmpty() || (bQualified && !Row.Symbol.Equals(Query, ESearchCase::IgnoreCase))) { continue; }
+				if (At(Row.Use) || At(Row.Definition))
+				{
+					Targets.FindOrAdd(Row.Definition.File).Add(RefIndex::PositionKey(Row.Definition));
+				}
 			}
 		}
 		for (const auto& Row : References)
 		{
-			if (!At(Row.Use) && !At(Row.Definition) &&
-				(Targets.IsEmpty() || !Targets.Contains(RefIndex::PositionKey(Row.Definition)))) { continue; }
-			if (!Query.IsEmpty() && !Row.Kind.Contains(Query) && !Row.Symbol.Contains(Query) &&
+			const auto* Sites = Targets.Find(Row.Definition.File);
+			const bool bLinked = Sites && Sites->Contains(RefIndex::PositionKey(Row.Definition));
+			if (!bLinked && !At(Row.Use) && !At(Row.Definition)) { continue; }
+			if (!(bQualified && bLinked) && !Query.IsEmpty() && !Row.Kind.Contains(Query) && !Row.Symbol.Contains(Query) &&
 				!Row.Definition.File.Contains(Query) && !Row.Use.File.Contains(Query) && !Row.Set.Contains(Query)) { continue; }
 			Matches.Add(Row);
 		}
