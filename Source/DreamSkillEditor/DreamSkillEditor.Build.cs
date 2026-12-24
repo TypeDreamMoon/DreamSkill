@@ -12,7 +12,7 @@ public class DreamSkillEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "Json", "Sockets", "Projects", "GameplayTags", "StateTreeModule", "Slate", "SlateCore",
 			"MovieScene", "MovieSceneTracks", "LevelSequence", "CinematicCamera",
-			"UnrealEd", "ContentBrowser", "DesktopPlatform", "WorkspaceMenuStructure", "PropertyEditor", "AssetRegistry",
+			"UnrealEd", "ContentBrowser", "ToolMenus", "DesktopPlatform", "WorkspaceMenuStructure", "PropertyEditor", "AssetRegistry",
 			"Niagara", "AnimationCore", "DreamSkillAnimation", "DreamSkillCombat", "DreamSkillPresentation", "DreamSkillCore", "DreamSkillRuntime", "DreamSkillLang", "DreamSkillCompiler"
 		});
 		bool bStage = File.Exists(Path.Combine(PluginDirectory, "..", "DreamStage", "DreamStage.uplugin"));

@@ -11,6 +11,7 @@
 #include "UObject/StrongObjectPtr.h"
 
 struct FAssetData;
+class UDreamSkillSet;
 struct FUIAction;
 class FMenuBuilder;
 class SBox;
@@ -51,6 +52,7 @@ namespace UE::DreamSkill::Editor
 		void Construct(const FArguments&);
 		bool ConfirmDiscard() const;
 		bool Open(const FString& Path);
+		void OpenCompiledSet(const UDreamSkillSet& Asset);
 		friend class SDskRegisteredTracks;
 		friend class SDskDiagnostics;
 #if WITH_DEV_AUTOMATION_TESTS
