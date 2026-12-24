@@ -7,6 +7,7 @@
 #include "DreamSkillSpacePlayer.h"
 #include "DskShapeEditor.h"
 #include "DskCameraPreview.h"
+#include "DskPreviewProfile.h"
 #include "DskSparring.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -14,6 +15,8 @@ class SBox;
 class SScrollBox;
 class USkeletalMesh;
 class UAnimSequence;
+class UStaticMesh;
+class UStaticMeshComponent;
 
 namespace UE::DreamSkill::Editor
 {
@@ -54,6 +57,11 @@ namespace UE::DreamSkill::Editor
 		int32 RigPointCount() const;
 		const FDskCameraPreview& Shots() const { return StageCamera; }
 		void ClearBindings();
+		bool SaveProfile(FString& Error);
+		bool RestoreProfile(FString& Error);
+		const FDskPreviewProfile& PreviewProfile() const { return Profile; }
+		UPoseableMeshComponent* PreviewBody() const;
+		UStaticMeshComponent* PreviewWeapon() const;
 		void ConfigureTemplate(const Templates::FPreview& Draft);
 		bool CaptureTemplateAssets(FDskTemplateAssets& Out, FString& Error) const;
 		bool ApplyTemplateAssets(const FDskTemplateAssets& Assets, FString& Error);
@@ -86,6 +94,11 @@ namespace UE::DreamSkill::Editor
 		bool ViewerCamera() const;
 		void SetMesh(USkeletalMesh* Mesh);
 		void RebuildBindings();
+		TSharedRef<SWidget> ProfileControls();
+		void SetWeapon(UStaticMesh* Asset);
+		FDskPreviewProfile Profile;
+		FString ProfileEntry, ProfileRevision;
+		FText ProfileStatus;
 		FName PrimaryKey() const;
 		FName ResourceKey(const FDreamSkillClip& Clip) const;
 		UObject* Bound(FName Key) const;

@@ -16,6 +16,8 @@
 #include "DskWorkspace.h"
 #include "NiagaraSystem.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -387,6 +389,17 @@ namespace UE::DreamSkill::Editor
 		}
 
 		USkeletalMesh* Mesh() const { return Cast<USkeletalMesh>(Body->GetSkinnedAsset()); }
+		void UpdateWeapon(const FDskPreviewProfile& Profile)
+		{
+			if (!Weapon) { return; }
+			const bool bVisible = Weapon->GetStaticMesh() && Mesh() && Body->DoesSocketExist(Profile.Socket);
+			Weapon->SetVisibility(bVisible);
+			if (bVisible)
+			{
+				// Poseable mesh transforms are evaluated on demand, including reverse scrubbing.
+				Weapon->SetWorldTransform(Profile.Grip * Body->GetSocketTransform(Profile.Socket));
+			}
+		}
 		void Pose(FName State, const FDreamSkillAction& Action, int32 AtMs, TConstArrayView<FDskPoseLayer> Input, FString& Error, int32* Count = nullptr)
 		{
 			if (Mesh())
@@ -437,6 +450,7 @@ namespace UE::DreamSkill::Editor
 			.SetCreatePhysicsScene(false).SetTransactional(false));
 		UDirectionalLightComponent* Fill = nullptr;
 		UPoseableMeshComponent* Body = nullptr; // Referenced by Scene.
+		UStaticMeshComponent* Weapon = nullptr; // Referenced by Scene.
 		FDskEffectPreview Effects;
 		TSharedPtr<FDskSparring> Arena;
 		TSharedPtr<FShapeDraft> Resizing;
@@ -585,6 +599,34 @@ namespace UE::DreamSkill::Editor
 		if (View) { View->GetViewportClient()->Invalidate(); }
 	}
 
+	UPoseableMeshComponent* SDskPreview::PreviewBody() const
+	{
+		return View && View->Mesh() ? View->Body : nullptr;
+	}
+
+	UStaticMeshComponent* SDskPreview::PreviewWeapon() const
+	{
+		return View && View->Weapon && View->Weapon->GetStaticMesh() ? View->Weapon : nullptr;
+	}
+
+	void SDskPreview::SetWeapon(UStaticMesh* Asset)
+	{
+		if (!View) { return; }
+		if (!View->Weapon && Asset)
+		{
+			View->Weapon = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+			View->Weapon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			View->Weapon->SetCastShadow(false);
+			View->Scene->AddComponent(View->Weapon, FTransform::Identity);
+		}
+		if (View->Weapon)
+		{
+			View->Weapon->SetStaticMesh(Asset);
+			View->UpdateWeapon(Profile);
+			InvalidateShape();
+		}
+	}
+
 	int32 SDskPreview::ActiveEffects() const
 	{
 		return View ? View->Effects.NumActive() : 0;
@@ -633,6 +675,17 @@ namespace UE::DreamSkill::Editor
 		if (bChanged) { Rig->Select(NAME_None); }
 		bFitRig = bNewRig && (bChanged || !bHadRig);
 		if (bHadRig && !bNewRig && View) { View->ResetView(); }
+		const FString Entry = Document.Root() / Document.EntryFile();
+		if (Document.Valid() && ProfileEntry != Entry)
+		{
+			ProfileEntry = Entry;
+			FString Error;
+			if (!RestoreProfile(Error)) { Message = ProfileStatus = FText::FromString(Error); }
+		}
+		if (!Profile.Mesh.IsNull() || !Profile.MeshToActor.Equals(FTransform::Identity))
+		{
+			StageCamera.SetMeshToActor(Profile.MeshToActor);
+		}
 		RebuildBindings();
 	}
 
@@ -773,7 +826,7 @@ namespace UE::DreamSkill::Editor
 		bool bFollow = bFollowCamera && View->Mesh() && bActive;
 		if (Rig->Enabled())
 		{
-			const bool bSampled = Rig->Sample(View->Body, Arena->Target(), TimeMs);
+			const bool bSampled = Rig->Sample(View->Body, Arena->Target(), TimeMs, &StageCamera);
 			bFollow &= bSampled;
 			Rig->bFree = !bFollow;
 			if (bSampled)
@@ -826,6 +879,7 @@ namespace UE::DreamSkill::Editor
 			if (!Key.IsNone()) { View->Effects.Bind(Key, Cast<UNiagaraSystem>(Bound(Key))); }
 		}
 		View->Pose(Current, Action, AtMs, Input, PoseError, &LayerCount);
+		View->UpdateWeapon(Profile);
 		ApplyViewer();
 	}
 
@@ -986,6 +1040,13 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ClearBindings()
 	{
+		ProfileEntry.Reset();
+		ProfileRevision.Reset();
+		ProfileStatus = FText::GetEmpty();
+		Profile = {};
+		StageCamera.ResetActorFrames();
+		SetWeapon(nullptr);
+		if (View) { View->SetBody(nullptr); }
 		Rig->Configure({}, {});
 		InsetHost->SetContent(SNullWidget::NullWidget);
 		Inset.Reset();
