@@ -29,6 +29,9 @@ public:
 	FExecutor MakeExecutor();
 
 	virtual FName Kind() const override { return TEXT("Minimal"); }
+#if WITH_EDITOR
+	virtual void DebugValues(TMap<FName, float>& Out, TArray<FName>& Tags) const override { Out = Resources; }
+#endif
 	virtual bool Equip(AActor* Owner, const UDreamSkillSet& Set, FString& Error) override;
 	virtual void Reset() override;
 	virtual FName Query(const FDreamSkillRequest& In) const override;

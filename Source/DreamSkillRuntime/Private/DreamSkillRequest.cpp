@@ -108,7 +108,11 @@ FName UDreamSkillComponent::Query(FName Slot, const FDreamSkillContext& Context)
 
 FDreamSkillReply UDreamSkillComponent::Request(FName Slot, const FDreamSkillContext& Context)
 {
-	return RequestAt(Slot, NAME_None, Context);
+	const auto Reply = RequestAt(Slot, NAME_None, Context);
+#if WITH_EDITOR
+	OnDebugEvent.Broadcast(TEXT("Request"), Slot, Reply.Reason);
+#endif
+	return Reply;
 }
 
 FDreamSkillReply UDreamSkillComponent::RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context)

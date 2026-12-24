@@ -72,6 +72,10 @@ public:
 	virtual void Stop(const FDreamSkillActionHandle& Handle, bool bCancelled) {}
 	virtual void Abort(const FGuid& RequestId) {}
 	virtual bool HasTag(FName Tag) const { return false; }
+#if WITH_EDITOR
+	/** Optional, read-only data for an attached local inspector. No ASC dependency in the runtime. */
+	virtual void DebugValues(TMap<FName, float>& Resources, TArray<FName>& Tags) const {}
+#endif
 
 	DECLARE_DELEGATE_TwoParams(FEnded, FDreamSkillActionHandle, bool);
 	FEnded OnEnded;

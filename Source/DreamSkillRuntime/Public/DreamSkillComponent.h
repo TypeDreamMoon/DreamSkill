@@ -94,6 +94,18 @@ public:
 	FMarker OnMarker;
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FDecision, FGuid, FDreamSkillActionHandle, FDreamSkillReply);
 	FDecision OnDecision;
+#if WITH_EDITOR
+	/** PIE observers must only copy data. Never call gameplay code from these callbacks. */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FDebugEvent, FName, FName, FName);
+	FDebugEvent OnDebugEvent;
+	/** Optional project-specific readout. Use weak captures. Invoked only by the inspector. */
+	TFunction<void(TMap<FName, float>&)> ReadDebugResources;
+	const UDreamSkillBackend* DebugBackend() const { return Backend; }
+	FName DebugSet() const { return SetId; }
+	const UDreamSkillAnimationDriver* DebugAnimation() const { return AnimationDriver; }
+	const UDreamSkillPresentationDriver* DebugPresentation() const { return Presentation; }
+	UActorComponent* DebugRouter() const { return ClockOwner.Get(); }
+#endif
 	/** With presentation bound, Execute receives only gameplay calls. False reports a post-commit fault. */
 	TFunction<bool(const FDreamSkillRequest&, const TArray<FString>&)> Execute;
 
