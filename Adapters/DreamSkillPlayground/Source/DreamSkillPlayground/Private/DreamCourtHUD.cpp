@@ -32,6 +32,20 @@ void ADreamCourtHUD::DrawHUD()
 	auto& Hero = *A->Hero;
 	auto& Boss = *A->Boss;
 	if (Hero.Show->IsViewing(A->PC) && (Hero.Move=="Ultimate" || Hero.Move=="Execute") && !Hero.bSkip) { return; }
+#if WITH_EDITOR
+	if (A->PreviewSet)
+	{
+		const auto Space = Hero.Show->SpaceStatus(A->PC);
+		const bool bPending = A->PreviewDelay >= 0;
+		const TCHAR* Result = bPending ? TEXT("PREPARING") : Hero.bSkip ? TEXT("SKIPPED") :
+			Space.bFallback ? TEXT("BATTLEFIELD FALLBACK") : Space.Shows > 0 ? TEXT("REALM") : TEXT("NO REALM FRAME");
+		DrawRect(Ink, 0, H - 68*S, W, 68*S);
+		Text(FString::Printf(TEXT("ZENITH   /   %s    %s     ENTER  REPLAY     X  SKIP     ESC  STOP PIE"),
+			Hero.bLance ? TEXT("SOL") : TEXT("LYRA"), Result), W*.5f, H - 47*S,
+			!bPending && !Space.Shows ? Gold : Aqua, 1.15f, true);
+		return;
+	}
+#endif
 	if (Hero.HitFlash>0) { DrawRect(FLinearColor(1,.045f,.01f,Hero.HitFlash*.37f),0,0,W,H); }
 	const float X = 46*S, Y = H-127*S;
 	Text(TEXT("GLASS  /  COURT"),X,31*S,Aqua,1.25f);
