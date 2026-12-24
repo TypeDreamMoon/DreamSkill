@@ -54,6 +54,14 @@ namespace UE::DreamSkill::Editor
 			ProfileStatus = INVTEXT("当前技能集尚未保存预览配置。");
 			return true;
 		}
+		if (!ApplyProfile(MoveTemp(Next), Error)) { return false; }
+		ProfileRevision = MoveTemp(Revision);
+		ProfileStatus = FText::FromString(TEXT("已载入  ") + FPaths::GetCleanFilename(FDskPreviewProfile::Path(ProfileEntry)));
+		return true;
+	}
+
+	bool SDskPreview::ApplyProfile(FDskPreviewProfile Next, FString& Error)
+	{
 		if (!FModuleManager::Get().IsModuleLoaded(TEXT("AnimationData")))
 		{
 			Error = TEXT("恢复预览配置需要启用 Animation Data 和 Control Rig。"); return false;
@@ -91,7 +99,6 @@ namespace UE::DreamSkill::Editor
 		}
 
 		Profile = MoveTemp(Next);
-		ProfileRevision = MoveTemp(Revision);
 		Resources = MoveTemp(Loaded);
 		StageCamera.SetMeshToActor(Profile.MeshToActor);
 		for (auto& P : Arena->Partners)
@@ -106,12 +113,12 @@ namespace UE::DreamSkill::Editor
 		SetWeapon(Weapon, false);
 		Sample(TimeMs);
 		Message = FText::GetEmpty();
-		ProfileStatus = FText::FromString(TEXT("已载入  ") + FPaths::GetCleanFilename(FDskPreviewProfile::Path(ProfileEntry)));
 		return true;
 	}
 
-	bool SDskPreview::SaveProfile(FString& Error)
+	bool SDskPreview::SnapshotProfile(FDskPreviewProfile& Next, FString& Error) const
 	{
+		Error.Reset();
 		auto* Body = PreviewBody();
 		auto* Mesh = Body ? Cast<USkeletalMesh>(Body->GetSkinnedAsset()) : nullptr;
 		if (!Mesh || !Mesh->GetSkeleton()) { Error = TEXT("请先选择带骨架的预览网格。"); return false; }
@@ -128,7 +135,7 @@ namespace UE::DreamSkill::Editor
 			Error = TEXT("对手和待机、受击序列的骨架不兼容。"); return false;
 		}
 
-		FDskPreviewProfile Next = Profile;
+		Next = Profile;
 		Next.Mesh = FSoftObjectPath(Mesh);
 		Next.Weapon = PreviewWeapon() ? FSoftObjectPath(PreviewWeapon()->GetStaticMesh().Get()) : FSoftObjectPath();
 		Next.Opponent = FSoftObjectPath(Target);
@@ -143,7 +150,53 @@ namespace UE::DreamSkill::Editor
 			}
 			Next.Resources.Add(Item.Key, FSoftObjectPath(Item.Value.Get()));
 		}
-		if (!Next.Write(ProfileEntry, ProfileRevision, Error)) { return false; }
+		return true;
+	}
+
+	bool SDskPreview::CreateSharedProfile(const FString& Id, FString& Error)
+	{
+		FDskPreviewProfile Snapshot;
+		if (!SnapshotProfile(Snapshot, Error) || !Snapshot.CreateShared(ProfileEntry, Id, Error)) { return false; }
+		ProfileStatus = FText::FromString(TEXT("已创建  ") + Id + TEXT(".preview.json    ·    在「公共配置」中选择后生效。"));
+		return true;
+	}
+
+	bool SDskPreview::InheritProfile(const FString& File, bool bKeepCurrent, FString& Error)
+	{
+		FDskPreviewProfile Next;
+		if (!FDskPreviewProfile::FromBase(ProfileEntry, File, Next, Error)) { return false; }
+		if (bKeepCurrent)
+		{
+			FDskPreviewProfile CurrentValues;
+			if (!SnapshotProfile(CurrentValues, Error)) { return false; }
+			CurrentValues.Ancestors = MoveTemp(Next.Ancestors);
+			CurrentValues.Dependencies = MoveTemp(Next.Dependencies);
+			Profile = MoveTemp(CurrentValues);
+		}
+		else if (!ApplyProfile(MoveTemp(Next), Error)) { return false; }
+		ProfileStatus = INVTEXT("已选择公共配置。保存预览配置后只写入差异。");
+		return true;
+	}
+
+	bool SDskPreview::ResetResource(FName Key, FGuid Id, FString& Error)
+	{
+		FDskPreviewProfile Base;
+		if (!FDskPreviewProfile::FromBase(ProfileEntry, Profile.BaseFile(), Base, Error)) { return false; }
+		if (!Profile.Ancestors.OrderIndependentCompareEqual(Base.Ancestors))
+		{
+			Error = TEXT("公共配置已变化，请重新载入。");
+			return false;
+		}
+		const FSoftObjectPath Path = Base.Resources.FindRef(Key);
+		UObject* Asset = ProfileAssets::Resolve(Path);
+		if (!Path.IsNull() && !Asset) { Error = TEXT("无法载入公共配置中的资源  ") + Key.ToString(); return false; }
+		return BindAsset(Id, Asset, Error);
+	}
+
+	bool SDskPreview::SaveProfile(FString& Error)
+	{
+		FDskPreviewProfile Next;
+		if (!SnapshotProfile(Next, Error) || !Next.Write(ProfileEntry, ProfileRevision, Error)) { return false; }
 		Profile = MoveTemp(Next);
 		StageCamera.SetMeshToActor(Profile.MeshToActor);
 		ProfileStatus = FText::FromString(Error.IsEmpty()

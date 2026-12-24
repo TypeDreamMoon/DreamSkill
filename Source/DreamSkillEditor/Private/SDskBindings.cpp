@@ -10,8 +10,13 @@
 #include "DreamSkillMontageBuilder.h"
 #include "NiagaraSystem.h"
 #include "PropertyCustomizationHelpers.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Sound/SoundBase.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -120,6 +125,75 @@ namespace UE::DreamSkill::Editor
 		return Studio::Surface(FStyleColors::Panel, BindingRows.ToSharedRef(), FMargin(10, 6));
 	}
 
+	TSharedRef<SWidget> SDskPreview::SharedProfileMenu()
+	{
+		FMenuBuilder Menu(true, nullptr);
+		const FString Here = FPaths::GetCleanFilename(FDskPreviewProfile::Path(ProfileEntry));
+		TArray<FString> Names;
+		IFileManager::Get().FindFiles(Names, *(FPaths::GetPath(ProfileEntry) / TEXT("*.preview.json")), true, false);
+		Names.RemoveAll([&Here](const FString& Name) { return Name.Equals(Here, ESearchCase::IgnoreCase); });
+		Names.Sort();
+		if (!Profile.BaseFile().IsEmpty())
+		{
+			Menu.AddMenuEntry(INVTEXT("取消继承，保留当前结果"), INVTEXT("下次保存会将完整的预览绑定写入当前技能集"), {},
+				FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this]
+				{
+					Profile.Detach();
+					ProfileStatus = INVTEXT("已取消继承。保存后生效。");
+				})));
+		}
+		for (bool bKeep : {false, true})
+		{
+			if (Names.IsEmpty() || (bKeep && !PreviewBody())) { break; }
+			Menu.BeginSection(bKeep ? TEXT("Keep") : TEXT("Use"), bKeep
+				? INVTEXT("以当前结果覆盖差异") : INVTEXT("载入并替换临时预览"));
+			for (const auto& Name : Names)
+			{
+				Menu.AddMenuEntry(FText::FromString(Name), bKeep
+					? INVTEXT("保留当前预览。保存时只写与所选配置不同的字段。")
+					: INVTEXT("使用所选配置的全部绑定，清除临时修改。保存前不会改写磁盘。"), {},
+					FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, Name, bKeep]
+					{
+						FString Error;
+						if (!InheritProfile(Name, bKeep, Error)) { ProfileStatus = FText::FromString(Error); }
+					})));
+			}
+			Menu.EndSection();
+		}
+		if (Names.IsEmpty())
+		{
+			Menu.AddWidget(Studio::Label(TEXT("同目录暂无其他配置，可先另存一份。")), FText::GetEmpty());
+		}
+		return Menu.MakeWidget();
+	}
+
+	TSharedRef<SWidget> SDskPreview::SharedProfileControls()
+	{
+		const auto CommonName = SNew(SEditableTextBox).HintText(INVTEXT("公共配置名称"));
+		const auto Create = Studio::Tool("Icons.Plus", TEXT("另存公共配置"), [this, CommonName]
+		{
+			FString Error;
+			if (!CreateSharedProfile(CommonName->GetText().ToString().TrimStartAndEnd(), Error)) { ProfileStatus = FText::FromString(Error); }
+		}, TEXT("将当前预览另存为同目录的独立 .preview.json，已有文件不会被覆盖。"));
+		Create->SetEnabled(TAttribute<bool>::CreateLambda([this] { return PreviewBody() && !ProfileEntry.IsEmpty(); }));
+
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(2, 2)
+			[
+				SNew(SComboButton).OnGetMenuContent(this, &SDskPreview::SharedProfileMenu)
+				.ButtonContent()
+				[
+					SNew(STextBlock).Font(Studio::Font(10)).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					.Text_Lambda([this] { return Profile.BaseFile().IsEmpty() ? INVTEXT("公共配置    ·    独立")
+						: FText::FromString(TEXT("继承自    ") + Profile.BaseFile()); })
+					.ToolTipText_Lambda([this] { return Profile.BaseFile().IsEmpty() ? INVTEXT("选择同目录预览配置")
+						: FText::FromString(FString::Join(Profile.Dependencies, TEXT("  ←  "))); })
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(2, 2)
+			[SNew(SHorizontalBox) + SHorizontalBox::Slot().FillWidth(1)[CommonName] + SHorizontalBox::Slot().AutoWidth()[Create]];
+	}
+
 	TSharedRef<SWidget> SDskPreview::ProfileControls()
 	{
 		auto Save = Studio::Tool("Icons.Save", TEXT("保存预览配置"), [this]
@@ -221,6 +295,7 @@ namespace UE::DreamSkill::Editor
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[Save] + SHorizontalBox::Slot().AutoWidth()[Reload]]
+			+ SVerticalBox::Slot().AutoHeight()[SharedProfileControls()]
 			+ SVerticalBox::Slot().AutoHeight().Padding(2, 4)
 			[SNew(STextBlock).AutoWrapText(true).Font(Studio::Font(9)).Text_Lambda([this] { return ProfileStatus; })]
 			+ SVerticalBox::Slot().AutoHeight()
@@ -252,6 +327,18 @@ namespace UE::DreamSkill::Editor
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().FillWidth(1)[Studio::Label(Channel + TEXT("   /   ") + Key.ToString(), Studio::Tint(Clip.Track), 9, true)]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SBox).Visibility_Lambda([this] { return Profile.BaseFile().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+						[
+							Studio::Tool("Icons.Refresh", TEXT("还原"), [this, Key, Id = Clip.StableId]
+							{
+								FString Error;
+								if (!ResetResource(Key, Id, Error)) { ProfileStatus = FText::FromString(Error); }
+								else { ProfileStatus = FText::FromString(TEXT("已还原公共绑定  ") + Key.ToString()); }
+							}, TEXT("恢复公共配置中的同名资源。公共配置未定义此项时移除本地绑定。"))
+						]
+					]
 					+ SHorizontalBox::Slot().AutoWidth()[Studio::Label(FString::Printf(TEXT("%d ms"), Clip.StartMs), FStyleColors::Foreground, 9)]
 				]
 				+ SVerticalBox::Slot().AutoHeight()

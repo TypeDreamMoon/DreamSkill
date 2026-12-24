@@ -59,6 +59,8 @@ namespace UE::DreamSkill::Editor
 		void ClearBindings();
 		bool SaveProfile(FString& Error);
 		bool RestoreProfile(FString& Error);
+		bool InheritProfile(const FString& File, bool bKeepCurrent, FString& Error);
+		bool CreateSharedProfile(const FString& Id, FString& Error);
 		const FDskPreviewProfile& PreviewProfile() const { return Profile; }
 		UPoseableMeshComponent* PreviewBody() const;
 		UStaticMeshComponent* PreviewWeapon() const;
@@ -96,6 +98,11 @@ namespace UE::DreamSkill::Editor
 		void SetMesh(USkeletalMesh* Mesh, bool bSample = true);
 		void RebuildBindings();
 		TSharedRef<SWidget> ProfileControls();
+		TSharedRef<SWidget> SharedProfileControls();
+		TSharedRef<SWidget> SharedProfileMenu();
+		bool ApplyProfile(FDskPreviewProfile Next, FString& Error);
+		bool SnapshotProfile(FDskPreviewProfile& Next, FString& Error) const;
+		bool ResetResource(FName Key, FGuid Id, FString& Error);
 		void SetWeapon(UStaticMesh* Asset, bool bSample = true);
 		FName PreviewSetId;
 		FDskPreviewProfile Profile;
