@@ -5,6 +5,9 @@
 #include "Algo/BinarySearch.h"
 #include "Algo/Unique.h"
 #include "Misc/Paths.h"
+#if DSK_WITH_STAGE
+#include "DreamStageText/StageLexer.h"
+#endif
 
 namespace UE::DreamSkill::Compiler::RefIndex
 {
@@ -79,6 +82,12 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		}
 	};
 
+	struct FStageSource
+	{
+		FSymbols Shots;
+		TArray<TPair<FString, FSite>> Roles;
+	};
+
 	struct FRouteSource
 	{
 		FRouteDocument Tree;
@@ -101,6 +110,7 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		TMap<FString, FSource> Sources;
 		FSymbols Roots;
 		TMap<FString, FRouteSource> Routes;
+		TMap<FString, FStageSource> Stages;
 
 		FBuilder(TArray<FSourceReference>& InRows, TMap<FString, TSet<FString>>& InImpacts)
 			: Rows(InRows), Impacts(InImpacts) {}
@@ -115,9 +125,65 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			if (!Name.IsEmpty() && !Use.File.IsEmpty()) { Rows.Add(FSourceReference{Kind, Name, Target, Use, Set, false}); }
 		}
 
+		void ReadStage(const FString& File, const FString& Body)
+		{
+#if DSK_WITH_STAGE
+			using namespace ::DreamStage::Syntax;
+			const FDnaSourceText Input(File, Body);
+			FDnaScanResult Scan;
+			FDnaDiagnosticSink Errors;
+			ScanDnaLines(Input, Scan, Errors);
+			auto& Stage = Stages.Add(File);
+			FString Group;
+			TArray<TPair<FString, FSite>> Cuts;
+			for (const auto& Line : Scan.Lines)
+			{
+				if (Line.IsFloating()) { continue; }
+				TArray<FDnaToken> Tokens;
+				TokenizeDnaSegment(Input, Line.Span.Offset, Line.Span.Length, Tokens, Errors);
+				if (Tokens.Num() < 2) { continue; }
+				auto At = [&](int32 I)
+				{
+					const auto& Span = Tokens[I].Span;
+					return FSite{File, Span.Line, Span.Column, Span.Length};
+				};
+				if (Line.IndentLevel == 0 && Tokens[0].IsWord(TEXT("stage")) && Tokens.Num() >= 3)
+				{
+					Roots.Add(File, At(1));
+					Declare(TEXT("Stage"), Tokens[1].Text, At(1));
+				}
+				if (Line.IndentLevel == 1) { Group = Tokens[0].Text; }
+				if (Line.IndentLevel != 2) { continue; }
+				if (Group == TEXT("shots"))
+				{
+					Stage.Shots.Add(Tokens[0].Text.ToLower(), At(0));
+					Declare(TEXT("Shot"), Tokens[0].Text, At(0));
+					for (int32 I = 1; I + 2 < Tokens.Num(); ++I)
+					{
+						if (Tokens[I].IsWord(TEXT("of")) || Tokens[I].IsWord(TEXT("look")))
+						{
+							Stage.Roles.Emplace(Tokens[I + 1].Text, At(I + 1));
+						}
+					}
+				}
+				else if (Group == TEXT("camera"))
+				{
+					for (int32 I = 1; I + 2 < Tokens.Num(); ++I)
+					{
+						if (Tokens[I].Is(EDnaTokenKind::Arrow)) { Cuts.Emplace(Tokens[I + 1].Text, At(I + 1)); }
+					}
+				}
+			}
+			for (const auto& Cut : Cuts) { Link(TEXT("Shot"), Cut.Key, Stage.Shots.FindRef(Cut.Key.ToLower()), Cut.Value); }
+#else
+			Roots.Add(File, FSite{File, 1, 1, 1});
+#endif
+		}
+
 		void Read(const FString& File, const FString& Body)
 		{
 			const FString Ext = FPaths::GetExtension(File).ToLower();
+			if (Ext == TEXT("dstage") || Ext == TEXT("stage")) { ReadStage(File, Body); return; }
 			if (Ext == TEXT("dtr"))
 			{
 				FRouteSource Parsed;
@@ -433,7 +499,8 @@ namespace UE::DreamSkill::Compiler::RefIndex
 
 		void ReadSkill(const FDocument& Doc, const FString& Slot, const FSetScope& Scope)
 		{
-			FSymbols Hits, Projectiles, Markers, Parameters;
+			FSymbols Hits, Projectiles, Markers, Parameters, LocalRoles;
+			TMap<FString, FString> ActionStages;
 			for (const auto& N : Doc.Nodes)
 			{
 				if (N.Kind == ENodeKind::Hit) { Hits.Add(N.Name.ToLower(), Map(Doc, N, N.NameSpan)); }
@@ -444,6 +511,23 @@ namespace UE::DreamSkill::Compiler::RefIndex
 					Parameters.Add(N.Name.ToLower(), Def);
 					Declare(TEXT("Parameter"), TEXT("Params.") + N.Name, Def);
 				}
+				if (N.Kind == ENodeKind::Field && Doc.Nodes[N.Parent].Name == TEXT("Roles"))
+				{
+					const auto Def = Map(Doc, N, N.NameSpan);
+					LocalRoles.Add((OwnerAction(Doc, N) + TEXT(".") + N.Name).ToLower(), Def);
+					Declare(TEXT("Role"), N.Name, Def);
+				}
+				if (N.Kind == ENodeKind::Field && N.Name == TEXT("Stage") && Doc.Nodes[N.Parent].Kind == ENodeKind::Action)
+				{
+					const auto Value = Doc.Slice(N.ValueSpan);
+					if (Value.Len() > 2)
+					{
+						const auto Target = InFolder(Doc.FilePath, Value.Mid(1, Value.Len() - 2));
+						Reach(Target, Scope.File);
+						ActionStages.Add(OwnerAction(Doc, N), Target);
+						Link(TEXT("Stage"), Target, Roots.FindRef(Target), Map(Doc, N, N.ValueSpan), Scope.File);
+					}
+				}
 				if (N.Kind == ENodeKind::Field && Doc.Nodes[N.Parent].Name == TEXT("Markers"))
 				{
 					const FString Id = OwnerAction(Doc, N) + TEXT(".") + N.Name;
@@ -452,11 +536,31 @@ namespace UE::DreamSkill::Compiler::RefIndex
 					Declare(TEXT("Marker"), Id, Def);
 				}
 			}
+			auto Role = [&](const FString& Action, const FString& Name)
+			{
+				const auto* Position = LocalRoles.Find((Action + TEXT(".") + Name).ToLower());
+				return Position ? *Position : Scope.Roles.FindRef(Name.ToLower());
+			};
+			for (const auto& Pair : ActionStages)
+			{
+				if (const auto* Stage = Stages.Find(Pair.Value))
+				{
+					for (const auto& Actor : Stage->Roles)
+					{
+						Link(TEXT("Role"), Actor.Key, Role(Pair.Key, Actor.Key), Actor.Value, Scope.File);
+					}
+				}
+			}
 			for (const auto& N : Doc.Nodes)
 			{
 				if (N.Parent == INDEX_NONE) { continue; }
 				const auto& Parent = Doc.Nodes[N.Parent];
 				const FString Action = OwnerAction(Doc, N);
+				if (N.Kind == ENodeKind::Field && N.Name == TEXT("Role"))
+				{
+					const FString Id = Doc.Slice(N.ValueSpan);
+					Link(TEXT("Role"), Id, Role(Action, Id), Map(Doc, N, N.ValueSpan), Scope.File);
+				}
 				if (N.Kind == ENodeKind::Field && N.Name == TEXT("Entry") && Parent.Kind == ENodeKind::Skill)
 				{
 					const auto Id = Slot + TEXT(".") + Doc.Slice(N.ValueSpan);
@@ -494,7 +598,13 @@ namespace UE::DreamSkill::Compiler::RefIndex
 				if (!Args.Tokens.Num()) { continue; }
 				const auto& Word = Args.Tokens[0]->Text;
 				const auto Position = Map(Doc, N, Args.Span(0));
-				if (Parent.Name == TEXT("hit") && N.Name == TEXT("detect"))
+				if (Parent.Name == TEXT("camera") && Args.At(0, TEXT("->")) && Args.Tokens.Num() > 1)
+				{
+					const auto* Stage = Stages.Find(ActionStages.FindRef(Action));
+					const auto& Shot = Args.Tokens[1]->Text;
+					Link(TEXT("Shot"), Shot, Stage ? Stage->Shots.FindRef(Shot.ToLower()) : FSite(), Map(Doc, N, Args.Span(1)), Scope.File);
+				}
+				else if (Parent.Name == TEXT("hit") && N.Name == TEXT("detect"))
 				{
 					Link(TEXT("Hit"), Word, Hits.FindRef(Word.ToLower()), Position, Scope.File);
 				}
