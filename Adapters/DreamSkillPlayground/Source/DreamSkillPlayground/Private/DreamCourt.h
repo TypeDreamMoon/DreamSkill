@@ -119,6 +119,14 @@ public:
 	UPROPERTY() TObjectPtr<UStaticMesh> Globe;
 	UPROPERTY() TObjectPtr<UMaterialInterface> Glow;
 	UPROPERTY() TObjectPtr<UMaterialInterface> Matte;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient) TObjectPtr<UDreamSkillSet> PreviewSet;
+#endif
+
+#if WITH_EDITOR
+	void TakeScenePreview();
+	float PreviewDelay = -1.f;
+#endif
 
 	FVector2D Axis = FVector2D::ZeroVector;
 	float Yaw = 0, Pitch = 15, Shake = 0, CaptionTime = 0, Think = 1, Charge = -1, Respawn = 0;

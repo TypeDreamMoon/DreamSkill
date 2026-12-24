@@ -46,7 +46,11 @@ ADreamCourtFighter::ADreamCourtFighter()
 bool ADreamCourtFighter::EquipCourt(ADreamCourtMode& Arena, bool Enemy, bool Polearm)
 {
 	const TCHAR* Id = Enemy ? TEXT("CourtRegent") : Polearm ? TEXT("CourtLance") : TEXT("CourtBlade");
-	auto* Content = LoadObject<UDreamSkillSet>(nullptr, *FString::Printf(TEXT("/Game/GlassCourt/%s.%s"), Id, Id));
+	UDreamSkillSet* Content = nullptr;
+#if WITH_EDITOR
+	if (!Enemy && Arena.PreviewSet && Arena.PreviewSet->SetId == Id) { Content = Arena.PreviewSet; }
+#endif
+	if (!Content) { Content = LoadObject<UDreamSkillSet>(nullptr, *FString::Printf(TEXT("/Game/GlassCourt/%s.%s"), Id, Id)); }
 	auto* Body = LoadObject<USkeletalMesh>(nullptr, Polearm ?
 		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple") :
 		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));

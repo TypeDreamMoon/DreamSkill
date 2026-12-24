@@ -2,6 +2,7 @@
 
 #include "DreamCourt.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillDefinition.h"
 #include "CourtAfterlight.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Engine/World.h"
@@ -15,6 +16,17 @@ void ADreamCourtMode::StartPlay()
 	bProbe = FParse::Param(FCommandLine::Get(),TEXT("DreamCourtProbe"));
 	bCinema = bProbe && FParse::Param(FCommandLine::Get(),TEXT("DreamCourtCinema"));
 #endif
+	bool bStartWithLance = false;
+#if WITH_EDITOR
+	TakeScenePreview();
+	if (PreviewSet)
+	{
+		bStartWithLance = PreviewSet->SetId == TEXT("CourtLance");
+		bAI = bHints = false;
+		PreviewDelay = .7f;
+		UE_LOG(LogTemp, Display, TEXT("DSKPREVIEW draft=%s fingerprint=%s"), *PreviewSet->SetId.ToString(), *PreviewSet->Fingerprint);
+	}
+#endif
 	PC = GetWorld()->GetFirstPlayerController();
 	Hero = PC ? Cast<ADreamCourtFighter>(PC->GetPawn()) : nullptr;
 	Boss = GetWorld()->SpawnActor<ADreamCourtFighter>(FVector(275,0,100),FRotator(0,180,0));
@@ -24,7 +36,7 @@ void ADreamCourtMode::StartPlay()
 		Boss->Partner = Hero;
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
-		bReady = Hero->EquipCourt(*this,false,false) && Boss->EquipCourt(*this,true,false);
+		bReady = Hero->EquipCourt(*this,false,bStartWithLance) && Boss->EquipCourt(*this,true,false);
 	}
 	if (!bReady)
 	{
@@ -124,6 +136,18 @@ void ADreamCourtController::PostProcessInput(const float DeltaTime, const bool b
 	Super::PostProcessInput(DeltaTime,bGamePaused);
 	auto* Arena = GetWorld()->GetAuthGameMode<ADreamCourtMode>();
 	if (!Arena || !Arena->bReady || bGamePaused) { return; }
+#if WITH_EDITOR
+	if (Arena->PreviewSet)
+	{
+		if (WasInputKeyJustPressed(EKeys::Enter))
+		{
+			Arena->ResetDuel();
+			Arena->PreviewDelay = .35f;
+		}
+		if (WasInputKeyJustPressed(EKeys::X)) { Arena->Hero->SkipPerformance(); }
+		return;
+	}
+#endif
 #if !UE_BUILD_SHIPPING
 	if (Arena->bProbe)
 	{
@@ -204,6 +228,20 @@ void ADreamCourtMode::Tick(float Delta)
 	CaptionTime = FMath::Max(0.f,CaptionTime-Delta);
 	Chain = FMath::Max(0.f,Chain-Delta);
 	if (Chain<=0) { Hits=0; }
+#if WITH_EDITOR
+	if (PreviewSet && PreviewDelay >= 0)
+	{
+		PreviewDelay -= Delta;
+		if (PreviewDelay <= 0)
+		{
+			PreviewDelay = -1.f;
+			if (!Hero->StartMove(TEXT("Ultimate")))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("DSKPREVIEW Zenith rejected. Check requirements and the draft."));
+			}
+		}
+	}
+#endif
 	if (bProbe)
 	{
 		if (bCinema) { ReviewCinema(Delta); } else { Probe(Delta); }

@@ -10,5 +10,9 @@ public class DreamSkillPlayground : ModuleRules
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillCore", "DreamSkillRuntime", "DreamSkillCombat",
 			"DreamSkillAnimation", "DreamAnim", "MotionWarping", "DreamSkillPresentation", "ProceduralMeshComponent", "AudioExtensions" });
+		if (Target.Type == TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillEditor", "DreamSkillRealm", "UnrealEd" });
+		}
 	}
 }
