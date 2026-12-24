@@ -122,8 +122,9 @@ namespace UE::DreamSkill::Compiler::Loadouts
 			for (const auto& Field : Object->Values)
 			{
 				bool bKnown = false;
-				for (const TCHAR* Key : Allowed) { if (Field.Key.Equals(Key)) { bKnown = true; break; } }
-				if (!bKnown) { return Error(TEXT("DSK8102"), Name + TEXT(": unknown field ") + Field.Key); }
+				const FString Label(*Field.Key);
+				for (const TCHAR* Key : Allowed) { if (Label.Equals(Key)) { bKnown = true; break; } }
+				if (!bKnown) { return Error(TEXT("DSK8102"), Name + TEXT(": unknown field ") + Label); }
 			}
 			return true;
 		}
@@ -138,11 +139,12 @@ namespace UE::DreamSkill::Compiler::Loadouts
 			}
 			for (const auto& Field : (*Object)->Values)
 			{
-				if (!Symbol(Field.Key) || Field.Value->Type != EJson::String || !Symbol(Field.Value->AsString()))
+				const FString Slot(*Field.Key);
+				if (!Symbol(Slot) || Field.Value->Type != EJson::String || !Symbol(Field.Value->AsString()))
 				{
-					return Error(TEXT("DSK8103"), Name + TEXT(".") + Key + TEXT(".") + Field.Key + TEXT(": expected slot and skill IDs."));
+					return Error(TEXT("DSK8103"), Name + TEXT(".") + Key + TEXT(".") + Slot + TEXT(": expected slot and skill IDs."));
 				}
-				Out.Add(Field.Key, Field.Value->AsString());
+				Out.Add(Slot, Field.Value->AsString());
 			}
 			return true;
 		}
@@ -151,14 +153,15 @@ namespace UE::DreamSkill::Compiler::Loadouts
 		{
 			for (const auto& Field : Group->Values)
 			{
-				const FString Name = (bCharacter ? TEXT("Characters.") : TEXT("Weapons.")) + Field.Key;
-				if (!Symbol(Field.Key) || Field.Value->Type != EJson::Object)
+				const FString Id(*Field.Key);
+				const FString Name = (bCharacter ? TEXT("Characters.") : TEXT("Weapons.")) + Id;
+				if (!Symbol(Id) || Field.Value->Type != EJson::Object)
 				{
 					return Error(TEXT("DSK8103"), Name + TEXT(": expected an identifier and an object."));
 				}
 				const FObject& Object = Field.Value->AsObject();
-				FKit& Kit = (bCharacter ? Characters : Weapons).Add(Field.Key);
-				Kit.Id = Field.Key;
+				FKit& Kit = (bCharacter ? Characters : Weapons).Add(Id);
+				Kit.Id = Id;
 				if (bCharacter)
 				{
 					if (!Schema(Name, Object, {TEXT("Base"), TEXT("Skills")})) { return false; }
@@ -357,7 +360,11 @@ namespace UE::DreamSkill::Compiler::Loadouts
 				return Error(TEXT("DSK8102"), TEXT("Expected Version 1 and Characters, Weapons, Loadouts objects."));
 			}
 			if (!Kits(Root->GetObjectField(TEXT("Characters")), true) || !Kits(Root->GetObjectField(TEXT("Weapons")), false)) { return false; }
-			const auto& Recipes = Root->GetObjectField(TEXT("Loadouts"))->Values;
+			TMap<FString, TSharedPtr<FJsonValue>> Recipes;
+			for (const auto& Field : Root->GetObjectField(TEXT("Loadouts"))->Values)
+			{
+				Recipes.Add(FString(*Field.Key), Field.Value);
+			}
 			if (Characters.IsEmpty() || Recipes.IsEmpty()) { return Error(TEXT("DSK8102"), TEXT("Declare at least one character and one loadout.")); }
 			for (const auto& Field : Characters)
 			{
