@@ -229,7 +229,7 @@ namespace UE::DreamSkill::Editor
 		if (Document->Valid())
 		{
 			const auto& Set = Document->Set();
-			Status = FString::Printf(TEXT("%s    /    %d 个文件    ·    %d 条路由    ·    %d 个资源待绑定"),
+			Status = FString::Printf(TEXT("%s    /    %d 个文件    ·    %d 条路由    ·    %d 个运行时资源引用"),
 				*Set.SetId.ToString(), Set.Dependencies.Num(), Set.Routes.Num(), Set.DeferredBindings.Num());
 			if (Selected.IsNone() || (!Document->FindAction(Selected) && !Set.Routes.ContainsByPredicate([this](const auto& R) { return R.From == Selected; })))
 			{
