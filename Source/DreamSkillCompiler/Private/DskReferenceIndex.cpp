@@ -79,12 +79,19 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		}
 	};
 
+	struct FRouteSource
+	{
+		FRouteDocument Tree;
+		TArray<FToken> Tokens;
+	};
+
 	struct FSetScope
 	{
 		FString File;
 		FSymbols Slots, Actions, Roles, Inputs, Channels, Windows, Edges;
 		TMap<FString, const FDocument*> Skills;
 		FString Tree;
+		TSet<FString> Replaced;
 	};
 
 	struct FBuilder
@@ -93,6 +100,7 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		TMap<FString, TSet<FString>>& Impacts;
 		TMap<FString, FSource> Sources;
 		FSymbols Roots;
+		TMap<FString, FRouteSource> Routes;
 
 		FBuilder(TArray<FSourceReference>& InRows, TMap<FString, TSet<FString>>& InImpacts)
 			: Rows(InRows), Impacts(InImpacts) {}
@@ -110,6 +118,23 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		void Read(const FString& File, const FString& Body)
 		{
 			const FString Ext = FPaths::GetExtension(File).ToLower();
+			if (Ext == TEXT("dtr"))
+			{
+				FRouteSource Parsed;
+				TArray<FDiagnostic> Errors;
+				if (!ParseRoutes(Body, Parsed.Tree, Errors) || !Tokenize(Body, Parsed.Tokens, Errors)) { return; }
+				for (const auto& Token : Parsed.Tokens)
+				{
+					if (Token.Is(ETokenKind::String))
+					{
+						Roots.Add(File, Site(File, Token.Span));
+						Declare(TEXT("Tree"), Parsed.Tree.Name, Roots.FindChecked(File));
+						break;
+					}
+				}
+				Routes.Add(File, MoveTemp(Parsed));
+				return;
+			}
 			if (Ext != TEXT("dsk") && Ext != TEXT("dsks") && Ext != TEXT("dskl")) { return; }
 			FSource Source;
 			TArray<FDiagnostic> Issues;
@@ -343,6 +368,69 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			}
 		}
 
+		using FLocate = TFunctionRef<FSite(FSpan)>;
+
+		void State(const FSetScope& Scope, const FString& Name, const FString& LocalSlot, const FWords& W, int32 I, FLocate Locate)
+		{
+			if (I < 0 || Name.IsEmpty() || Name == TEXT("End") || Name.EndsWith(TEXT(".*"))) { return; }
+			FString Slot, Action;
+			const bool bQualified = Name.Split(TEXT("."), &Slot, &Action);
+			if (bQualified)
+			{
+				Link(TEXT("Slot"), Slot, Scope.Slots.FindRef(Slot.ToLower()), Locate(W.Span(I)), Scope.File);
+			}
+			else if (LocalSlot.IsEmpty()) { return; } // Host state on an external route.
+			const auto Qualified = bQualified ? Name : LocalSlot + TEXT(".") + Name;
+			Link(TEXT("Action"), Qualified, Scope.Actions.FindRef(Qualified.ToLower()), Locate(W.Span(I + (bQualified ? 2 : 0))), Scope.File);
+		}
+
+		void Edge(const FSetScope& Scope, const FString& Slot, const FString& From, const FString& Destination,
+			const FString& Trigger, const FString& Window, const FString& Fallback, const FWords& W, int32 To, FLocate Locate)
+		{
+			if (To < 0) { return; }
+			State(Scope, Destination, Slot, W, To, Locate);
+			const int32 On = W.After(TEXT("on"), To + (Destination.Contains(TEXT(".")) ? 3 : 1));
+			if (On < 0) { return; }
+			int32 End = On + 1;
+			while (W.At(End, TEXT(".")) && W.Tokens.IsValidIndex(End + 1)) { End += 2; }
+			if (Trigger.StartsWith(TEXT("Input.")))
+			{
+				FString Input = Trigger;
+				Input.RemoveFromEnd(TEXT(".Released"));
+				Link(TEXT("Input"), Trigger, Scope.Inputs.FindRef(Input.ToLower()), Locate(W.Span(On, End - On)), Scope.File);
+			}
+			if (!Window.IsEmpty() && W.At(End, TEXT("within")))
+			{
+				const auto Id = From + TEXT(".") + Window;
+				Link(TEXT("Window"), Id, Scope.Windows.FindRef(Id.ToLower()), Locate(W.Span(End + 1)), Scope.File);
+			}
+			if (!Fallback.IsEmpty())
+			{
+				State(Scope, Fallback, Slot, W, W.Tokens.Num() - (Fallback.Contains(TEXT(".")) ? 3 : 1), Locate);
+			}
+		}
+
+		void BindRoutes(FSetScope& Scope)
+		{
+			const auto* Source = Routes.Find(Scope.Tree);
+			if (!Source) { return; }
+			auto Locate = [&](FSpan Span) { return Site(Scope.Tree, Span); };
+			for (const auto& Route : Source->Tree.Routes)
+			{
+				const FWords W(Source->Tokens, Route.Span);
+				const auto Id = Route.From + TEXT(".") + Route.Id;
+				if (Route.bOverride)
+				{
+					Scope.Replaced.Add(Id.ToLower());
+					Link(TEXT("OverrideRoute"), Id, Scope.Edges.FindRef(Id.ToLower()), Locate(W.Span(5)), Scope.File);
+				}
+				else { Declare(TEXT("Route"), Id, Locate(W.Span(0))); }
+				State(Scope, Route.From, {}, W, Route.bOverride ? 1 : 2, Locate);
+				Edge(Scope, {}, Route.From, Route.Destination, Route.Trigger, Route.Window, Route.Fallback, W,
+					W.After(TEXT("->")), Locate);
+			}
+		}
+
 		void ReadSkill(const FDocument& Doc, const FString& Slot, const FSetScope& Scope)
 		{
 			FSymbols Hits, Projectiles, Markers, Parameters;
@@ -377,6 +465,15 @@ namespace UE::DreamSkill::Compiler::RefIndex
 				if (N.Kind == ENodeKind::Field && (N.Name == TEXT("Effect") || N.Name == TEXT("Actor") || N.Name == TEXT("Ability")))
 				{
 					Link(TEXT("Binding"), Doc.Slice(N.ValueSpan), {}, Map(Doc, N, N.ValueSpan), Scope.File);
+				}
+				if (N.Kind == ENodeKind::Transition)
+				{
+					const FString From = Slot + TEXT(".") + Action;
+					if (!Scope.Replaced.Contains((From + TEXT(".") + N.Name).ToLower()))
+					{
+						Edge(Scope, Slot, From, N.Destination, N.Trigger, N.Window, N.Fallback, FWords(Doc.Tokens, N.ValueSpan), 0,
+							[&](FSpan Span) { return Map(Doc, N, Span); });
+					}
 				}
 				const FWords W(Doc.Tokens, N.HeaderSpan);
 				for (int32 I = 0; I < W.Tokens.Num(); ++I)
@@ -427,6 +524,7 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			if (File.EndsWith(TEXT(".dsks"))) { ReadSet(Doc, Scope); }
 			else { Scope.Skills.Add(Doc.Nodes[Doc.Root].Name, &Doc); }
 			for (const auto& P : Scope.Skills) { ReadStates(*P.Value, P.Key, Scope); }
+			BindRoutes(Scope);
 			for (const auto& P : Scope.Skills) { ReadSkill(*P.Value, P.Key, Scope); }
 		}
 
@@ -453,6 +551,15 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			for (const auto& Pair : Sources)
 			{
 				if (Pair.Key.EndsWith(TEXT(".dsk")) && !Impacts.Contains(Pair.Key)) { Bind(Pair.Key, Pair.Value.Expanded); }
+			}
+			for (const auto& Pair : Routes)
+			{
+				if (!Impacts.Contains(Pair.Key))
+				{
+					FSetScope Scope;
+					Scope.Tree = Pair.Key;
+					BindRoutes(Scope);
+				}
 			}
 		}
 	};
