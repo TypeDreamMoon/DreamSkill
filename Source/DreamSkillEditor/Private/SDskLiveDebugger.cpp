@@ -166,7 +166,7 @@ namespace UE::DreamSkill::Editor
 		const auto& History = Capture->History();
 		for (int32 Index = History.Num() - 1; Index >= 0; --Index)
 		{
-			if (Filter.IsEmpty() || History[Index].Line().Contains(Filter)) { Rows.Add(MakeShared<FLiveEvent>(History[Index])); }
+			if (Filter.IsEmpty() || History[Index]->Line().Contains(Filter)) { Rows.Add(History[Index]); }
 		}
 		HistoryList->RequestListRefresh();
 	}

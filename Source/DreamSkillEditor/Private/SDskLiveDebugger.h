@@ -23,7 +23,7 @@ namespace UE::DreamSkill::Editor
 		virtual void Tick(const FGeometry& Geo, double Now, float Delta) override;
 
 	private:
-		using FItem = TSharedPtr<FLiveEvent>;
+		using FItem = TSharedPtr<const FLiveEvent>;
 		TSharedPtr<FLiveCapture> Capture;
 		TWeakPtr<FWorkspace> Document;
 		TSharedPtr<SListView<FItem>> HistoryList;

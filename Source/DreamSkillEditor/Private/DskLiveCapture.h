@@ -34,7 +34,7 @@ namespace UE::DreamSkill::Editor
 		const FString& Label() const { return Identity; }
 		const FString& Fingerprint() const { return Revision; }
 		const FString& Readout() const { return Summary; }
-		const TArray<FLiveEvent>& History() const { return Events; }
+		const TArray<TSharedPtr<const FLiveEvent>>& History() const { return Events; }
 		uint64 Serial() const { return Changed; }
 		FString Replay() const;
 		FString Json() const;
@@ -58,7 +58,7 @@ namespace UE::DreamSkill::Editor
 		TWeakObjectPtr<UDreamSkillComponent> Host;
 		TWeakObjectPtr<UDreamSkillRouter> Router;
 		TWeakObjectPtr<UDreamSkillCombatComponent> Driver;
-		TArray<FLiveEvent> Events;
+		TArray<TSharedPtr<const FLiveEvent>> Events;
 		TArray<FString> Rounds;
 		TArray<TPair<int64, FName>> Queued;
 		FString Identity, Summary, Revision, Grants;

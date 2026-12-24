@@ -175,8 +175,9 @@ namespace UE::DreamSkill::Editor
 			Events.RemoveAt(0, 32, EAllowShrinking::No);
 			Dropped += 32;
 		}
-		Events.Add(FLiveEvent{ FMath::RoundToInt64(Host->GetWorld()->GetTimeSeconds() * 1000.0),
-			S.LocalMs, Live::State(S), MoveTemp(Kind), Detail.Left(4096), bWarning });
+		Detail.LeftInline(4096);
+		Events.Add(MakeShared<FLiveEvent>(FLiveEvent{ FMath::RoundToInt64(Host->GetWorld()->GetTimeSeconds() * 1000.0),
+			S.LocalMs, Live::State(S), MoveTemp(Kind), MoveTemp(Detail), bWarning }));
 		++Changed;
 	}
 
@@ -337,8 +338,9 @@ namespace UE::DreamSkill::Editor
 		Writer->WriteValue(TEXT("inputGapsOrRetiming"), bApproximate);
 		Writer->WriteValue(TEXT("inputScript"), Replay());
 		Writer->WriteArrayStart(TEXT("events"));
-		for (const auto& Event : Events)
+		for (const auto& Item : Events)
 		{
+			const auto& Event = *Item;
 			Writer->WriteObjectStart();
 			Writer->WriteValue(TEXT("gameMs"), Event.GameMs);
 			Writer->WriteValue(TEXT("localMs"), Event.LocalMs);
