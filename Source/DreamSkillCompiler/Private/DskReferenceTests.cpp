@@ -113,6 +113,98 @@ namespace UE::DreamSkill::Compiler::ReferenceTests
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReferenceCases, "DreamSkill.Compiler.References.RouteCases",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FReferenceCases::RunTest(const FString&)
+	{
+		TMap<FString, FString> Files;
+		Files.Add(TEXT("Pack/Hero.dsks"), TEXT(R"DSK(SkillSet Hero {
+    Skills { Fire = Shot }
+    Tree = "Open.dtr"
+    Inputs { IA_Fire = Input.Use }
+})DSK"));
+		Files.Add(TEXT("Pack/Heavy.dsks"), TEXT(R"DSK(SkillSet Heavy : Hero {
+    Override Skills { Fire = Charged }
+    Override Tree = "HeavyTree.dtr"
+    Override Inputs { IA_Fire = Input.Use }
+})DSK"));
+		Files.Add(TEXT("Pack/Shot.dsk"), TEXT(R"DSK(Skill Shot {
+    Entry = Cast
+    Action Cast {
+        Duration = 120ms
+        Transitions { Finish -> End on Completed }
+    }
+    Action Other {
+        Duration = 140ms
+        Transitions { Finish -> End on Completed }
+    }
+})DSK"));
+		Files.Add(TEXT("Pack/Charged.dsk"), TEXT(R"DSK(Skill Charged : Shot {
+    Override Action Cast {
+        Duration = 150ms
+        Transitions { Finish -> End on Completed }
+    }
+})DSK"));
+		Files.Add(TEXT("Pack/Open.dtr"), TEXT(R"DSK(StateTree(Name="A", Schema=SkillComponent) {
+    SkillRoutes { Begin from Idle -> Fire.Cast on Input.Use }
+})DSK"));
+		Files.Add(TEXT("Pack/HeavyTree.dtr"), TEXT(R"DSK(StateTree(Name="B", Schema=SkillComponent) {
+    SkillRoutes {
+        Begin from Idle -> Fire.Cast on Input.Use
+        Override Fire.Cast.Finish -> End on Completed
+    }
+})DSK"));
+		Files.Add(TEXT("Elsewhere/Missing.dsks"), TEXT("SkillSet Missing {}"));
+		const FString File = TEXT("Pack/Timing.cases.json");
+		Files.Add(File, TEXT(R"DSK({
+    "Sets": ["Hero", "Heavy", "Missing"],
+    "Version": 1,
+    "Cases": [{"Name":"A \"quoted\" path","Steps":[
+        {"Ms":0,"Commands":["IA_Fire"],"State":"Fire.Cast","Edge":"Begin"},
+        {"Edge":"Finish","State":"Idle","Ms":200}
+    ]},{"Name":"Second","Steps":[
+        {"Edge":"Begin","State":"Fire.Cast","Ms":0,"Commands":["Input.Use"]},
+        {"Ms":50,"State":"Fire.Cast","Edge":"None","Commands":["IA_Fire.Released"]}
+    ]}]
+})DSK"));
+		FReferenceIndex Index;
+		const FString Root = FPaths::ProjectSavedDir();
+		Index.Build(Root, Files);
+		const auto& Rows = Index.References;
+		TestTrue(TEXT("Suites resolve only loaded sibling targets"), Index.AffectedSets(File) ==
+			TArray<FString>{TEXT("Pack/Heavy.dsks"), TEXT("Pack/Hero.dsks")});
+		TestTrue(TEXT("Entry points back to the set"), Has(Rows, TEXT("CaseSet"), TEXT("Hero"), *File, TEXT("Pack/Hero.dsks"), TEXT("Pack/Hero.dsks")));
+		TestTrue(TEXT("Per-set physical and logical commands"),
+			Has(Rows, TEXT("CaseCommand"), TEXT("IA_Fire"), *File, TEXT("Pack/Hero.dsks"), TEXT("Pack/Hero.dsks"))
+			&& Has(Rows, TEXT("CaseCommand"), TEXT("Input.Use"), *File, TEXT("Pack/Heavy.dsks"), TEXT("Pack/Heavy.dsks"))
+			&& Has(Rows, TEXT("CaseCommand"), TEXT("IA_Fire.Released"), *File, TEXT("Pack/Heavy.dsks"), TEXT("Pack/Heavy.dsks")));
+		TestTrue(TEXT("Inherited state uses the active member"),
+			Has(Rows, TEXT("CaseState"), TEXT("Fire.Cast"), *File, TEXT("Pack/Shot.dsk"), TEXT("Pack/Hero.dsks"))
+			&& Has(Rows, TEXT("CaseState"), TEXT("Fire.Cast"), *File, TEXT("Pack/Charged.dsk"), TEXT("Pack/Heavy.dsks")));
+		TestTrue(TEXT("Override replaces the edge at this entry only"),
+			Has(Rows, TEXT("CaseEdge"), TEXT("Finish"), *File, TEXT("Pack/HeavyTree.dtr"), TEXT("Pack/Heavy.dsks"))
+			&& Rows.ContainsByPredicate([&](const auto& R)
+			{
+				return R.Kind == TEXT("CaseEdge") && R.Use.File == File && R.Use.Line == 6 && R.Use.Column == 18 &&
+					R.Definition.File == TEXT("Pack/Shot.dsk") && R.Definition.Line == 5;
+			}));
+		TestTrue(TEXT("Each scenario starts in Idle even when fields are reordered"),
+			Rows.FilterByPredicate([&](const auto& R) { return R.Kind == TEXT("CaseEdge") && R.Symbol == TEXT("Begin"); }).Num() == 4);
+		TestFalse(TEXT("None and host states have no source site"), Rows.ContainsByPredicate([&](const auto& R)
+		{
+			return R.Use.File == File && (R.Symbol == TEXT("None") || R.Symbol == TEXT("Idle") || R.Symbol == TEXT("Missing"));
+		}));
+		Files[TEXT("Pack/Hero.dsks")].ReplaceInline(TEXT("IA_Fire = Input.Use"), TEXT("IA_Fire = Input.Use\n IA_Other = Input.Use"));
+		Index.Build(Root, Files);
+		TestFalse(TEXT("Do not guess the logical command owner when aliases share a trigger"),
+			Has(Index.References, TEXT("CaseCommand"), TEXT("Input.Use"), *File, TEXT("Pack/Hero.dsks"), TEXT("Pack/Hero.dsks")));
+		Files[File].ReplaceInline(TEXT("\"Version\": 1"), TEXT("\"Version\": 99"));
+		Index.Build(Root, Files);
+		TestTrue(TEXT("No references or impacts from a rejected schema"), Index.Find({}, File).IsEmpty() && Index.AffectedSets(File).IsEmpty());
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReferenceRecipes, "DreamSkill.Compiler.References.LoadoutsAndPreviews",
 		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
