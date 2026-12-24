@@ -123,7 +123,7 @@ namespace UE::DreamSkill::Editor::Transfer
 				Part.EndsWith(TEXT(" ")) || Part != FPaths::MakeValidFileName(Part)) { return false; }
 		}
 		const auto Ext = FPaths::GetExtension(Relative).ToLower();
-		return Ext == TEXT("dsks") || Ext == TEXT("dsk") || Ext == TEXT("dskl") || Ext == TEXT("dtr") || Ext == TEXT("dstage");
+		return Ext == TEXT("dsks") || Ext == TEXT("dsk") || Ext == TEXT("dskl") || Ext == TEXT("dtr") || Ext == TEXT("dstage") || Ext == TEXT("stage");
 	}
 
 	// A managed set is one view of its manifest. Moving only the active set would orphan
@@ -292,6 +292,14 @@ namespace UE::DreamSkill::Editor::Transfer
 		for (const auto& Pair : Files)
 		{
 			FString Original;
+			const auto* Staged = Copy.Files.Find(Pair.Key);
+			// Wizard presets are outside the compiler's source set, so check them directly.
+			if (Staged ? *Staged != Pair.Value :
+				(!Pair.Key.EndsWith(TEXT(".dskbindings.json")) || !ReadSibling(Stage / Pair.Key, Original) || Original != Pair.Value))
+			{
+				Error = TEXT("暂存文件未写入或内容变化  ") + Pair.Key;
+				return false;
+			}
 			const bool bDraft = Doc.Set().Dependencies.Contains(Pair.Key);
 			if (bDraft ? !Doc.MatchesDisk(Pair.Key) :
 				(!ReadSibling(Doc.Root() / Pair.Key, Original) || Original != Pair.Value))
