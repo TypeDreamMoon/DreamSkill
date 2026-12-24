@@ -83,6 +83,9 @@ namespace UE::DreamSkill::Editor::Armory
 		Recipe->Bindings.Add(FBinding{TEXT("First"), TEXT("Slow")});
 		D.Changed();
 		if (!D.Preview(*Doc, Message)) { AddError(Message); return false; }
+		TestTrue(TEXT("Show before and after values for each changed output"),
+			D.Differences.FindRef(TEXT("PilotKit")).Contains(TEXT("-   First = Fast")) &&
+			D.Differences.FindRef(TEXT("PilotKit")).Contains(TEXT("+   First = Slow")));
 		Write(Late, Original + TEXT("\n"));
 		TestFalse(TEXT("Stale skill invalidates generation"), D.Commit(*Doc, Message));
 		TestTrue(TEXT("Rolling back preserves manifest and generated file"),

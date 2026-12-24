@@ -35,6 +35,7 @@ namespace UE::DreamSkill::Editor::Armory
 		bool bDirty = false;
 		bool bReady = false;
 		Compiler::FLoadoutPlan Plan;
+		TMap<FString, FString> Differences;
 
 		TSharedRef<FEntry> Add(EGroup Group, const FString& Suggestion = {});
 		void Changed();

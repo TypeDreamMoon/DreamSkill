@@ -138,6 +138,7 @@ namespace UE::DreamSkill::Editor::Armory
 		bDirty = true;
 		bReady = false;
 		Plan = {};
+		Differences.Reset();
 		Reviewed.Reset();
 	}
 

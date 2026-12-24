@@ -8,7 +8,7 @@
 #include "Misc/Paths.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Layout/SWrapBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
 
 namespace UE::DreamSkill::Editor
 {
@@ -174,9 +174,16 @@ namespace UE::DreamSkill::Editor
 			}
 			Group->AddSlot().AutoHeight().Padding(0, 0, 0, 2)
 				[Studio::Surface(FStyleColors::Header, Line, FMargin(6, 4))];
+			if (const auto* Diff = Draft.Differences.Find(Out.Id); Diff && !Diff->IsEmpty())
+			{
+				Group->AddSlot().AutoHeight().Padding(5, 2)
+				[SNew(SExpandableArea).InitiallyCollapsed(false).AllowAnimatedTransition(false)
+					.HeaderContent()[Studio::Label(TEXT("槽位与声明差异"), FStyleColors::ForegroundHeader, 9, true)]
+					.BodyContent()[SNew(STextBlock).Font(Studio::Font(9)).Text(FText::FromString(*Diff)).AutoWrapText(true)]];
+			}
 			if (!Draft.bReady || !Choice || (Choice->Group == EGroup::Loadout ? !Out.Id.Equals(Choice->Id) : Index++ > 0)) { continue; }
 			Group->AddSlot().AutoHeight().Padding(6, 4)
-				[Studio::Label(Out.Character + TEXT("   /   ") + Out.Base + TEXT("   +   ") + FString::Join(Out.Weapons, TEXT(", ")), FStyleColors::Foreground, 9)];
+				[Studio::Label(Out.Character + TEXT("   /   ") + Out.Base + (Out.Weapons.IsEmpty() ? FString() : TEXT("   +   ") + FString::Join(Out.Weapons, TEXT(", "))), FStyleColors::Foreground, 9)];
 			TArray<FString> Keys;
 			Out.Skills.GetKeys(Keys);
 			Keys.Sort();

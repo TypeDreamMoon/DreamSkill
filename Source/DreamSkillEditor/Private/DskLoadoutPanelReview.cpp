@@ -21,10 +21,43 @@ namespace UE::DreamSkill::Editor::Armory
 		return Lines.Num() ? FString::Join(Lines, TEXT("\n")) : FString(TEXT("清单预检失败。"));
 	}
 
+	// Managed outputs have an owner stamp and deterministic, unique member lines.
+	// Compare against the same snapshot used for compilation, never a later read.
+	static FString Difference(const FString& Before, const FString& After)
+	{
+		auto Lines = [](const FString& Source)
+		{
+			TArray<FString> Text;
+			Source.ParseIntoArrayLines(Text);
+			TSet<FString> Result;
+			for (auto& Row : Text)
+			{
+				Row.TrimStartAndEndInline();
+				if (!Row.IsEmpty() && !Row.StartsWith(TEXT("//"))) { Result.Add(MoveTemp(Row)); }
+			}
+			return Result;
+		};
+		const auto Old = Lines(Before);
+		const auto New = Lines(After);
+		TArray<FString> Changes;
+		auto Collect = [&Changes](const auto& A, const auto& B, const TCHAR* Prefix)
+		{
+			for (const auto& Line : A)
+			{
+				const auto* Found = B.Find(Line);
+				if (!Found || !Found->Equals(Line)) { Changes.Add(FString(Prefix) + Line); }
+			}
+		};
+		Collect(Old, New, TEXT("-   "));
+		Collect(New, Old, TEXT("+   "));
+		return FString::Join(Changes, TEXT("\n"));
+	}
+
 	bool FDraft::Preview(const FWorkspace& Doc, FString& Error)
 	{
 		bReady = false;
 		Plan = {};
+		Differences.Reset();
 		Error.Reset();
 		if (!Current(Doc, Error)) { return false; }
 		Reviewed = Encode();
@@ -33,10 +66,13 @@ namespace UE::DreamSkill::Editor::Armory
 			Error = TEXT("清单超过 1 MiB，请拆分为更小的清单。"); return false;
 		}
 		TArray<Compiler::FIssue> Issues;
-		if (!Compiler::PlanLoadoutsDraft(File, [this](const FString& Path, FString& Out)
+		TMap<FString, FString> Prior;
+		if (!Compiler::PlanLoadoutsDraft(File, [this, &Prior](const FString& Path, FString& Out)
 			{
 				if (Path == File) { Out = Reviewed; return true; }
-				return FFileHelper::LoadFileToString(Out, *Path);
+				if (!FFileHelper::LoadFileToString(Out, *Path)) { return false; }
+				if (Path.EndsWith(TEXT(".dsks"))) { Prior.Add(Path, Out); }
+				return true;
 			}, Plan, Issues))
 		{
 			Error = Describe(Issues);
@@ -44,6 +80,10 @@ namespace UE::DreamSkill::Editor::Armory
 		}
 		for (const auto& Out : Plan.Outputs)
 		{
+			if (Out.Status == Compiler::ELoadoutStatus::Update)
+			{
+				Differences.Add(Out.Id, Difference(Prior.FindRef(Out.Path), Out.Source));
+			}
 			if (Out.Status != Compiler::ELoadoutStatus::Current && Doc.Files().Contains(FPaths::GetCleanFilename(Out.Path)))
 			{
 				Error = TEXT("生成结果将替换工作区中打开的文件。请从基底技能集开始制作  ·  ") + Out.Base + TEXT(".dsks");
