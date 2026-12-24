@@ -122,8 +122,10 @@ namespace UE::DreamSkill::Editor
 		if (!TrackCounts.IsEmpty())
 		{
 			const auto& View = TrackView();
-			Label(103, 5, !View.Solo.IsNone() ? TEXT("独显 ▾") : !View.Hidden.IsEmpty() ? TEXT("已隐藏 ▾") : TEXT("轨道组 ▾"),
-				View.Solo.IsNone() && View.Hidden.IsEmpty() ? FStyleColors::AccentBlue : FStyleColors::AccentOrange);
+			const auto Tint = View.Solo.IsNone() && View.Hidden.IsEmpty() ? FStyleColors::AccentBlue : FStyleColors::AccentOrange;
+			Label(103, 5, !View.Solo.IsNone() ? TEXT("独显") : !View.Hidden.IsEmpty() ? TEXT("已隐藏") : TEXT("轨道组"), Tint);
+			FSlateDrawElement::MakeBox(Out, Layer + 5, Geo.ToPaintGeometry(FVector2f(12, 12),
+				FSlateLayoutTransform(FVector2f(142, 7))), FAppStyle::GetBrush("Icons.ChevronDown"), ESlateDrawEffect::None, Tint.GetColor(Style));
 		}
 		if (!MovingTrack.IsNone()) { Label(9, 23, TEXT("移动轨道组   /   ") + MovingTrack.ToString(), FStyleColors::AccentBlue); }
 		else if (!DropIssue.IsEmpty()) { Label(9, 23, DropIssue, FStyleColors::Warning); }
