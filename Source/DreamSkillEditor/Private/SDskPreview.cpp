@@ -12,6 +12,7 @@
 #include "SDskRigViewport.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "SDskTimeline.h"
+#include "Layout/ArrangedChildren.h"
 #endif
 #include "DskWorkspace.h"
 #include "NiagaraSystem.h"
@@ -818,7 +819,8 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ApplyViewer()
 	{
-		const auto Effective = Action.Space.bEnabled ? SpaceSample(TimeMs).LocalPolicy : Policy;
+		const auto Space = SpaceSample(TimeMs);
+		const auto Effective = Action.Space.bEnabled ? Space.LocalPolicy : Policy;
 		LocalView = FDreamSkillViewer::Evaluate(Action.View, Effective, TimeMs);
 		if (!View) { return; }
 		View->SetLocalRig(View->Mesh() && Action.View.bEnabled);
@@ -843,6 +845,16 @@ namespace UE::DreamSkill::Editor
 		View->SetExposure(View->Mesh() && (!Rig->Enabled() || bFollow) ? LocalView.Exposure : 0.f);
 		if (bFollow) { View->EvaluateCamera(StageCamera, TimeMs); }
 		else { View->ReleaseCamera(); }
+
+		// Match the requested render target, even when the dock is ultrawide or portrait.
+		// Keep the actual viewport and hit-test geometry together rather than masking a crop.
+		FOptionalSize Ratio;
+		if (View->bSampledCamera && !Profile.Mesh.IsNull() && Space.bInside && Space.Size.X > 0 && Space.Size.Y > 0)
+		{
+			Ratio = FOptionalSize(float(Space.Size.X) / Space.Size.Y);
+		}
+		Host->SetMinAspectRatio(Ratio);
+		Host->SetMaxAspectRatio(Ratio);
 	}
 
 	void SDskPreview::Sample(int32 AtMs)
@@ -1040,6 +1052,8 @@ namespace UE::DreamSkill::Editor
 
 	void SDskPreview::ClearBindings()
 	{
+		Host->SetMinAspectRatio(FOptionalSize());
+		Host->SetMaxAspectRatio(FOptionalSize());
 		ProfileEntry.Reset();
 		ProfileRevision.Reset();
 		ProfileStatus = FText::GetEmpty();
@@ -1064,6 +1078,47 @@ namespace UE::DreamSkill::Editor
 #if WITH_DEV_AUTOMATION_TESTS
 	namespace Tests
 	{
+#if DSK_WITH_STAGE
+		IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCourtFraming, "DreamSkill.Editor.Workspace.CourtFraming",
+			EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+		bool FCourtFraming::RunTest(const FString&)
+		{
+			const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+			FWorkspace Document;
+			FString Error;
+			if (!TestTrue(TEXT("Compile the blade loadout"), Plugin && Document.Open(
+				Plugin->GetBaseDir() / TEXT("Examples/Playground/CourtBlade.dsks"), Error) && Document.Valid())) { return false; }
+			const auto Panel = SNew(SDskPreview);
+			Panel->Configure(Document, TEXT("Ultimate.Cast"));
+			Panel->Sample(1450);
+			if (!TestTrue(TEXT("Profiled follow viewport"), Panel->PreviewBody() && Panel->ViewerCamera())) { return false; }
+			const auto Client = Panel->View->GetViewportClient();
+			const FTransform Actor = Panel->Shots().ActorFrame(Panel->PreviewBody());
+			TestTrue(TEXT("Visor is framed at actor height after applying the authored hero transform"),
+				Actor.InverseTransformPosition(Client->GetViewLocation()).Equals(FVector(149, -49, 86), .01)
+				&& Client->ViewFOV == 39.f);
+			auto CheckArea = [&](const TCHAR* Label, FVector2f Size, FVector2f Expected)
+			{
+				FArrangedChildren Items(EVisibility::Visible);
+				Panel->Host->ArrangeChildren(FGeometry::MakeRoot(Size, FSlateLayoutTransform()), Items);
+				TestTrue(Label, Items.Num() == 1 && FVector2f(Items[0].Geometry.GetLocalSize()).Equals(Expected, .1f));
+			};
+			const FVector2f Wide(1800, 540);
+			CheckArea(TEXT("Wide dock pillarboxes to Prism"), Wide, FVector2f(960, 540));
+			CheckArea(TEXT("Tall dock letterboxes to Prism"), FVector2f(720, 800), FVector2f(720, 405));
+			Panel->FollowCamera(false);
+			CheckArea(TEXT("Free view fills its dock"), Wide, Wide);
+			Panel->FollowCamera(true);
+			Panel->SetSpaceReady(false);
+			CheckArea(TEXT("Fallback releases the output constraint"), Wide, Wide);
+			Panel->SetSpaceReady(true);
+			Panel->SetViewPolicy(EDreamSkillViewPolicy::LowBudget);
+			CheckArea(TEXT("Low-budget resolution preserves framing"), Wide, FVector2f(960, 540));
+			Panel->Sample(2610);
+			CheckArea(TEXT("Return is half-open"), Wide, Wide);
+			return !HasAnyErrors();
+		}
+#endif
 		IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigViewportTest, "DreamSkill.Editor.Workspace.CameraRigViewport",
 			EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		bool FRigViewportTest::RunTest(const FString&)

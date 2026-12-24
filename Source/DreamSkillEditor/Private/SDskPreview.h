@@ -25,7 +25,7 @@ namespace UE::DreamSkill::Editor
 	class SDskPreviewViewport;
 	class SDskRigViewport;
 	class FDskRigViewport;
-	namespace Tests { class FStarfallPreview; class FRigViewportTest; class FStarfallSpace; }
+	namespace Tests { class FStarfallPreview; class FRigViewportTest; class FStarfallSpace; class FCourtFraming; }
 
 	class SDskPreview final : public SCompoundWidget
 	{
@@ -83,6 +83,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FStarfallPreview;
 		friend class Tests::FStarfallSpace;
 		friend class Tests::FRigViewportTest;
+		friend class Tests::FCourtFraming;
 		friend class SDskPreviewViewport;
 		TSharedRef<SWidget> RigOverlay();
 		float InsetWidth() const;
