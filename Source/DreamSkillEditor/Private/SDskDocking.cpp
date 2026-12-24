@@ -4,6 +4,7 @@
 #include "DskSlate.h"
 #include "SDskBatch.h"
 #include "SDskDiagnostics.h"
+#include "SDskLiveDebugger.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
 #include "SDskRoles.h"
@@ -69,7 +70,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Sandbox", TEXT("战斗沙盒"), "Duel" },
 			{ "DreamSkill.RegisteredTracks", TEXT("注册轨道"), "Timeline" },
 			{ "DreamSkill.Batch", TEXT("批量编辑"), "Details" },
-			{ "DreamSkill.Diagnostics", TEXT("诊断中心"), "Source" }
+			{ "DreamSkill.Diagnostics", TEXT("诊断中心"), "Source" },
+			{ "DreamSkill.LiveDebugger", TEXT("PIE 调试"), "Replay" }
 		};
 	}
 
@@ -118,6 +120,7 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Registered)] = SAssignNew(Registered, SDskRegisteredTracks, SharedThis(this));
 		PaneContent[int32(EPane::Batch)] = BatchPane();
 		PaneContent[int32(EPane::Diagnostics)] = DiagnosticsPane();
+		PaneContent[int32(EPane::LiveDebugger)] = SNew(SDskLiveDebugger).Workspace(Document);
 		PaneContent[int32(EPane::Rig)] = RigPane();
 		PaneContent[int32(EPane::Sandbox)] = SAssignNew(Battle, SDskSandbox, Document);
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
@@ -254,6 +257,10 @@ namespace UE::DreamSkill::Editor
 				FTabManager::FTab(FTabId("DreamSkill.Rig"), ETabState::OpenedTab));
 			Layout->ProcessExtensions(Extender);
 		}
+		FLayoutExtender DebugTabs;
+		DebugTabs.ExtendLayout(FTabId("DreamSkill.Diagnostics"), ELayoutExtensionPosition::After,
+			FTabManager::FTab(FTabId("DreamSkill.LiveDebugger"), ETabState::ClosedTab));
+		Layout->ProcessExtensions(DebugTabs);
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
 		if (!Content && Layout != Default) { Content = PaneManager->RestoreFrom(Default, nullptr); }
 		if (Content)

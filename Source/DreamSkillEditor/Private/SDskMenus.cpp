@@ -154,6 +154,7 @@ namespace UE::DreamSkill::Editor
 		AddStudioEntry(Menu, EStudioCommand::Forward, "Icons.ArrowRight", INVTEXT("向后逐帧查看"));
 		Menu.EndSection();
 		Menu.BeginSection("Run", INVTEXT("运行"));
+		Menu.AddMenuEntry(INVTEXT("PIE 调试"), INVTEXT("选择运行中的角色，冻结、导出或模拟捕获的输入。"), Icons::Get("Replay"), PaneAction(EPane::LiveDebugger));
 		Menu.AddMenuEntry(INVTEXT("输入回放"), {}, Icons::Get("Replay"), PaneAction(EPane::Replay));
 		Menu.AddMenuEntry(INVTEXT("战斗沙盒"), INVTEXT("在独立世界中测试当前草稿"), Icons::Get("Duel"), PaneAction(EPane::Sandbox));
 		Menu.AddMenuEntry(INVTEXT("独立演出 PIE"), INVTEXT("在新 PIE 窗口预览当前草稿。需要项目演出提供者，如 Glass Court 的 Zenith。"),
