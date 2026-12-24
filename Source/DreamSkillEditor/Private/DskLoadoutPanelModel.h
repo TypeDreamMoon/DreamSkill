@@ -49,6 +49,7 @@ namespace UE::DreamSkill::Editor::Armory
 		bool Decode(const FString& Source, FString& Error);
 		FString Encode() const;
 		bool Unmodified() const;
+		bool Matches(const FString& Path, const FString& Expected) const;
 		FString Original, Reviewed;
 		bool bExisting = false, bBom = false;
 	};

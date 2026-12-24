@@ -7,8 +7,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 namespace UE::DreamSkill::Editor::Armory
 {
@@ -16,37 +15,6 @@ namespace UE::DreamSkill::Editor::Armory
 	{
 		if (Type == EGroup::Character) { return TEXT("Characters"); }
 		return Type == EGroup::Weapon ? TEXT("Weapons") : TEXT("Loadouts");
-	}
-
-	// FJsonObject's map drops duplicate properties. Check before converting to editable rows.
-	static bool UniqueKeys(const FString& Source)
-	{
-		TArray<TSet<FString>> Stack;
-		auto Reader = TJsonReaderFactory<>::Create(Source);
-		EJsonNotation Token;
-		while (Reader->ReadNext(Token))
-		{
-			if (Token == EJsonNotation::Error) { return false; }
-			if (Token == EJsonNotation::ObjectEnd || Token == EJsonNotation::ArrayEnd)
-			{
-				if (Stack.IsEmpty()) { return false; }
-				Stack.Pop();
-				continue;
-			}
-			const FString& Key = Reader->GetIdentifier();
-			if (!Stack.IsEmpty() && !Key.IsEmpty())
-			{
-				bool bDuplicate = false;
-				Stack.Last().Add(Key.ToLower(), &bDuplicate);
-				if (bDuplicate) { return false; }
-			}
-			if (Token == EJsonNotation::ObjectStart || Token == EJsonNotation::ArrayStart)
-			{
-				if (Stack.Num() > 8) { return false; }
-				Stack.AddDefaulted();
-			}
-		}
-		return Stack.IsEmpty();
 	}
 
 	static bool ReadManifest(const FString& Path, FString& Source, bool& bBom)
@@ -70,9 +38,16 @@ namespace UE::DreamSkill::Editor::Armory
 	{
 		Error = TEXT("仅支持版本 1 的完整套装清单。请检查字段、重复名称和类型，原文件未更改。");
 		TSharedPtr<FJsonObject> Root;
-		if (!UniqueKeys(Source) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Root)
-			|| !Root || Root->Values.Num() != 4 || !Root->HasTypedField<EJson::Number>(TEXT("Version"))
+		FString JsonError;
+		if (!Compiler::ParseLoadoutManifest(Source, Root, JsonError)) { Error = MoveTemp(JsonError); return false; }
+		if (!Root || Root->Values.Num() != 4 || !Root->HasTypedField<EJson::Number>(TEXT("Version"))
 			|| Root->GetNumberField(TEXT("Version")) != 1.) { return false; }
+		for (const auto& Pair : Root->Values)
+		{
+			const FString Name(*Pair.Key);
+			if (!Name.Equals(TEXT("Version")) && !Name.Equals(TEXT("Characters"))
+				&& !Name.Equals(TEXT("Weapons")) && !Name.Equals(TEXT("Loadouts"))) { return false; }
+		}
 		for (EGroup Group : {EGroup::Character, EGroup::Weapon, EGroup::Loadout})
 		{
 			const TSharedPtr<FJsonObject>* Items = nullptr;
@@ -83,20 +58,20 @@ namespace UE::DreamSkill::Editor::Armory
 				const auto Object = Pair.Value->AsObject();
 				const auto Entry = MakeShared<FEntry>();
 				Entry->Group = Group;
-				Entry->Id = Pair.Key;
+				Entry->Id = FString(*Pair.Key);
 				const TCHAR* Bindings = Group == EGroup::Loadout ? TEXT("Overrides") : TEXT("Skills");
 				for (const auto& Member : Object->Values)
 				{
-					const FString& Key = Member.Key;
-					if (Key == Bindings && Member.Value->Type == EJson::Object)
+					const FString Key(*Member.Key);
+					if (Key.Equals(Bindings) && Member.Value->Type == EJson::Object)
 					{
 						for (const auto& Slot : Member.Value->AsObject()->Values)
 						{
 							if (Slot.Key.IsEmpty() || Slot.Value->Type != EJson::String) { return false; }
-							Entry->Bindings.Add(FBinding{Slot.Key, Slot.Value->AsString()});
+							Entry->Bindings.Add(FBinding{FString(*Slot.Key), Slot.Value->AsString()});
 						}
 					}
-					else if (Group == EGroup::Loadout && Key == TEXT("Weapons") && Member.Value->Type == EJson::Array)
+					else if (Group == EGroup::Loadout && Key.Equals(TEXT("Weapons")) && Member.Value->Type == EJson::Array)
 					{
 						for (const auto& Weapon : Member.Value->AsArray())
 						{
@@ -105,9 +80,9 @@ namespace UE::DreamSkill::Editor::Armory
 						}
 					}
 					else if (Member.Value->Type != EJson::String) { return false; }
-					else if (Group == EGroup::Character && Key == TEXT("Base")) { Entry->Base = Member.Value->AsString(); }
-					else if (Group == EGroup::Loadout && Key == TEXT("Character")) { Entry->Character = Member.Value->AsString(); }
-					else if (Group == EGroup::Loadout && Key == TEXT("Tree")) { Entry->Tree = Member.Value->AsString(); }
+					else if (Group == EGroup::Character && Key.Equals(TEXT("Base"))) { Entry->Base = Member.Value->AsString(); }
+					else if (Group == EGroup::Loadout && Key.Equals(TEXT("Character"))) { Entry->Character = Member.Value->AsString(); }
+					else if (Group == EGroup::Loadout && Key.Equals(TEXT("Tree"))) { Entry->Tree = Member.Value->AsString(); }
 					else { return false; }
 				}
 				Entries.Add(Entry);
@@ -224,9 +199,14 @@ namespace UE::DreamSkill::Editor::Armory
 	bool FDraft::Unmodified() const
 	{
 		if (!bExisting) { return !FPaths::FileExists(File); }
+		return Matches(File, Original);
+	}
+
+	bool FDraft::Matches(const FString& Path, const FString& Expected) const
+	{
 		FString Disk;
 		bool bPrefix = false;
-		return ReadManifest(File, Disk, bPrefix) && bPrefix == bBom && Disk.Equals(Original, ESearchCase::CaseSensitive);
+		return ReadManifest(Path, Disk, bPrefix) && bPrefix == bBom && Disk.Equals(Expected, ESearchCase::CaseSensitive);
 	}
 
 	bool FDraft::Current(const FWorkspace& Doc, FString& Error) const
