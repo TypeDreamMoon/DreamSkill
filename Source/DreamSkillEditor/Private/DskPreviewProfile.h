@@ -20,5 +20,6 @@ namespace UE::DreamSkill::Editor
 		/** Missing sidecars are normal. A non-empty revision is the validated previous file text. */
 		static bool Read(const FString& Entry, FDskPreviewProfile& Out, FString& Revision, FString& Error);
 		bool Write(const FString& Entry, FString& Revision, FString& Error) const;
+		bool CreateShared(const FString& Entry, const FString& Id, FString& Error) const;
 	};
 }

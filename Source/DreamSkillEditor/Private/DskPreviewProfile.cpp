@@ -143,6 +143,50 @@ namespace UE::DreamSkill::Editor
 			&& ProfileFile::Resolve(Path(Entry), Text, Out, Error);
 	}
 
+	bool FDskPreviewProfile::CreateShared(const FString& Entry, const FString& Id, FString& Error) const
+	{
+		Error.Reset();
+		if (Id.IsEmpty() || Id.Len() > 96 || !Entry.EndsWith(TEXT(".dsks")) || !FPaths::FileExists(Entry))
+		{
+			Error = TEXT("请输入 1 到 96 个字符的公共配置名称。");
+			return false;
+		}
+		for (TCHAR C : Id)
+		{
+			if (C != TEXT('_') && !FChar::IsAlnum(C))
+			{
+				Error = TEXT("公共配置名称只允许字母、数字和下划线。");
+				return false;
+			}
+		}
+		const FString Stem = FPaths::GetPath(Entry) / Id;
+		const FString File = Stem + TEXT(".preview.json");
+		auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		if (!ProfileFile::Plain(File) || Disk.FileExists(*File) || Disk.FileExists(*(Stem + TEXT(".dsks"))))
+		{
+			Error = TEXT("该名称已被同目录技能集或预览配置占用，或目标目录包含链接。");
+			return false;
+		}
+		FDskPreviewProfile Standalone = *this, Verify;
+		Standalone.Detach();
+		FString Text;
+		if (!ProfileFile::Serialize(Standalone, Text, Error) || !ProfileFile::Resolve(File, Text, Verify, Error)) { return false; }
+		const FString Temp = File + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		if (!FFileHelper::SaveStringToFile(Text, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+			&IFileManager::Get(), FILEWRITE_NoReplaceExisting))
+		{
+			Error = TEXT("无法写入暂存文件。");
+			return false;
+		}
+		if (Disk.FileExists(*File) || Disk.FileExists(*(Stem + TEXT(".dsks"))) || !Disk.MoveFile(*File, *Temp))
+		{
+			Disk.DeleteFile(*Temp);
+			Error = TEXT("无法创建公共配置，原有文件保持不变。");
+			return false;
+		}
+		return true;
+	}
+
 	bool FDskPreviewProfile::Write(const FString& Entry, FString& Revision, FString& Error) const
 	{
 		if (!Entry.EndsWith(TEXT(".dsks")) || !FPaths::FileExists(Entry))
