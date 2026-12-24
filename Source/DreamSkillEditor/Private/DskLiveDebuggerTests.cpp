@@ -163,6 +163,15 @@ namespace UE::DreamSkill::Editor::Tests
 			Capture->Freeze(false);
 			Host->Request(TEXT("Unknown"));
 			Test->TestTrue(TEXT("Direct request refusal visible"), Capture->Json().Contains(TEXT("UnknownSlot")));
+			FString File, Saved;
+			const bool bWritten = Capture->Export(File);
+			TSharedPtr<FJsonObject> Report;
+			Test->TestTrue(TEXT("Exported trace can be read back with its input and refusal"),
+				bWritten && FFileHelper::LoadFileToString(Saved, *File)
+				&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Saved), Report) && Report.IsValid()
+				&& Report->GetStringField(TEXT("inputScript")) == Capture->Replay()
+				&& Saved.Contains(TEXT("UnknownSlot")) && Saved.Contains(TEXT("opens in 80ms")));
+			if (bWritten) { Test->AddInfo(TEXT("PIE capture: ") + File); }
 			for (int32 I = 0; I < 520; ++I) { Host->Request(TEXT("Unknown")); }
 			Test->TestTrue(TEXT("Bounded history"), Capture->History().Num() <= 512 && Capture->History().Num() >= 480);
 			Capture->Detach();
