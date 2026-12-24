@@ -31,6 +31,18 @@ namespace UE::DreamSkill::Editor
 		Tools->AddSlot()[Studio::Tool("Icons.Plus", TEXT("从当前集新建"), [this] { Start(); }, TEXT("基底目录中新建同名清单草稿"))];
 		Tools->AddSlot()[SNew(SComboButton).OnGetMenuContent(this, &SDskLoadoutPanel::Manifests)
 			.ButtonContent()[Studio::Label(TEXT("打开清单"))]];
+		Tools->AddSlot()[Studio::Tool("Icons.Refresh", TEXT("还原"), [this]
+		{
+			if (Draft.File.IsEmpty() || !CanDiscard()) { return; }
+			const FString Target = Draft.File;
+			FDraft Loaded;
+			if (FPaths::FileExists(Target) && !Loaded.Load(*Document, Target, Notice)) { bError = true; return; }
+			Draft = MoveTemp(Loaded);
+			Choice.Reset();
+			bError = false;
+			Notice = Draft.File.IsEmpty() ? TEXT("已放弃清单草稿。") : TEXT("已从磁盘还原清单。");
+			Rebuild();
+		}, TEXT("放弃表单更改并重新读取清单，保留已生成的文件"))];
 		Tools->AddSlot()[Studio::Tool("Icons.Check", TEXT("预检"), [this] { Review(); }, TEXT("编译全部输出并检查当前磁盘版本"))];
 		Tools->AddSlot()[SNew(SButton).Tag(TEXT("Loadouts.Generate"))
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
@@ -59,6 +71,19 @@ namespace UE::DreamSkill::Editor
 		{
 			Actions->AddSlot()[Studio::Tool("Icons.Plus", GroupTitle(Group), [this, Group] { Add(Group); })];
 		}
+		Actions->AddSlot()[Studio::Tool("Icons.Duplicate", TEXT("复制条目"), [this]
+		{
+			if (!Choice) { return; }
+			const auto Copy = Draft.Add(Choice->Group, Choice->Id + TEXT("Variant"));
+			Copy->Base = Choice->Base;
+			Copy->Character = Choice->Character;
+			Copy->Tree = Choice->Tree;
+			Copy->Weapons = Choice->Weapons;
+			Copy->Bindings = Choice->Bindings;
+			Choice = Copy;
+			Edit();
+			Rebuild();
+		}, TEXT("复制当前套装后可直接调整技能覆盖。复制角色时需指定匹配的基底。"))];
 		Actions->AddSlot()[Studio::Tool("Icons.Delete", TEXT("移除所选"), [this]
 		{
 			if (!Choice) { return; }

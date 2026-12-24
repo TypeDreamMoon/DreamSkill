@@ -78,13 +78,14 @@ namespace UE::DreamSkill::Editor::Armory
 			Error = Describe(Issues);
 			return false;
 		}
+		const auto WorkspaceFiles = Doc.Files();
 		for (const auto& Out : Plan.Outputs)
 		{
 			if (Out.Status == Compiler::ELoadoutStatus::Update)
 			{
 				Differences.Add(Out.Id, Difference(Prior.FindRef(Out.Path), Out.Source));
 			}
-			if (Out.Status != Compiler::ELoadoutStatus::Current && Doc.Files().Contains(FPaths::GetCleanFilename(Out.Path)))
+			if (Out.Status != Compiler::ELoadoutStatus::Current && WorkspaceFiles.Contains(FPaths::GetCleanFilename(Out.Path)))
 			{
 				Error = TEXT("生成结果将替换工作区中打开的文件。请从基底技能集开始制作  ·  ") + Out.Base + TEXT(".dsks");
 				return false;
