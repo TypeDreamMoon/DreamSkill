@@ -5,6 +5,7 @@
 #include "DskExpand.h"
 #include "DskLoadouts.h"
 #include "DskProfile.h"
+#include "DskRouteCases.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/Paths.h"
 
@@ -110,6 +111,26 @@ namespace UE::DreamSkill::Compiler
 		TMap<FString, FResolvedProfile> Bindings;
 		TSet<FString> Linked;
 		TArray<FIssue> Issues;
+		TMap<FString, TArray<FString>> Cases;
+		for (const FString& File : Ordered)
+		{
+			if (!File.EndsWith(TEXT(".cases.json"))) { continue; }
+			CaseFiles.Add(File);
+			Issues.Reset();
+			TArray<FString> Sets;
+			if (!ReadRouteCaseSets(File, Snapshot.Files.FindChecked(File), Sets, Issues))
+			{
+				for (const auto& Issue : Issues) { Append(Issue, File); }
+				continue;
+			}
+			for (const auto& Id : Sets)
+			{
+				const FString Directory = FPaths::GetPath(File);
+				const FString Key = (Directory.IsEmpty() ? Id : Directory / Id) + TEXT(".dsks");
+				if (!Snapshot.Files.Contains(Key)) { Note(File, TEXT("DSK8221"), TEXT("Missing replay entry: ") + Key); }
+				else { Cases.FindOrAdd(Key).Add(File); }
+			}
+		}
 		for (const FString& File : Ordered)
 		{
 			if (Continue && !Continue(File)) { bCancelled = true; return; }
@@ -191,6 +212,22 @@ namespace UE::DreamSkill::Compiler
 			for (const auto& Slot : Set.Slots) { Row.Actions += Slot.Value.Actions.Num(); }
 			Row.Routes = Set.Routes.Num();
 			Row.Bindings = Set.DeferredBindings;
+			if (const auto* Scripts = Cases.Find(File))
+			{
+				for (const auto& CaseFile : *Scripts)
+				{
+					Row.Sources.AddUnique(CaseFile);
+					int32 Count = 0;
+					Issues.Reset();
+					if (!VerifyRouteCases(Set, CaseFile, Snapshot.Files.FindChecked(CaseFile), Issues, Count) && Issues.IsEmpty())
+					{
+						Note(CaseFile, TEXT("DSK8222"), TEXT("Cannot simulate ") + File);
+					}
+					PassedCases += Count;
+					Row.PassedCases += Count;
+					for (const auto& Issue : Issues) { Append(Issue, File); }
+				}
+			}
 			if (const auto* Previous = Ids.Find(Row.Set.ToLower()))
 			{
 				Note(File, TEXT("DSK8219"), TEXT("Same set ID as ") + *Previous + TEXT(". Use separate publish directories."), true);

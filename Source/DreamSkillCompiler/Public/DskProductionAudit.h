@@ -11,7 +11,7 @@ namespace UE::DreamSkill::Compiler
 	{
 		FString File, Set, Character, Backend, Fingerprint;
 		TArray<FString> Sources, Bindings;
-		int32 Slots = 0, Actions = 0, Routes = 0;
+		int32 Slots = 0, Actions = 0, Routes = 0, PassedCases = 0;
 		bool bValid = false;
 	};
 
@@ -29,7 +29,8 @@ namespace UE::DreamSkill::Compiler
 		TArray<FAuditRow> Entries;
 		TArray<FAuditProblem> Problems;
 		FReferenceIndex Index;
-		TArray<FString> Manifests, Profiles;
+		TArray<FString> Manifests, Profiles, CaseFiles;
+		int32 PassedCases = 0;
 		bool bAssetsChecked = false;
 		bool bCancelled = false;
 

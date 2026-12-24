@@ -57,7 +57,7 @@ namespace UE::DreamSkill::Editor
 				auto Item = MakeShared<FItem>();
 				Item->Caption = Set.bValid ? Set.Set + TEXT("    ·    ") + Set.Character + TEXT("    /    ") + Set.Backend : Set.File;
 				Item->Description = Set.bValid
-					? FString::Printf(TEXT("%d 槽位    %d 动作    %d 路由    %d 份来源"), Set.Slots, Set.Actions, Set.Routes, Set.Sources.Num())
+					? FString::Printf(TEXT("%d 槽位    %d 动作    %d 路由    %d 例通过    %d 份来源"), Set.Slots, Set.Actions, Set.Routes, Set.PassedCases, Set.Sources.Num())
 					: FString(TEXT("编译失败，查看问题列表"));
 				Item->Entry = Set.File;
 				Item->Source.File = Set.File;

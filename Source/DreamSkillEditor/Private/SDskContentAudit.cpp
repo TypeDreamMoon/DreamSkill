@@ -128,8 +128,8 @@ namespace UE::DreamSkill::Editor
 			Task.EnterProgressFrame(1.f, FText::FromString(File));
 			return !Task.ShouldCancel();
 		});
-		Summary = FString::Printf(TEXT("%s    ·    %d 套    %d 份清单    %d 错误    %d 警告    %d 份草稿    ·    %s"),
-			*FPaths::GetCleanFilename(Directory), Audit.Entries.Num(), Audit.Manifests.Num(), Audit.Errors(),
+		Summary = FString::Printf(TEXT("%s    ·    %d 套    %d 份清单    %d 例通过    %d 错误    %d 警告    %d 份草稿    ·    %s"),
+			*FPaths::GetCleanFilename(Directory), Audit.Entries.Num(), Audit.Manifests.Num(), Audit.PassedCases, Audit.Errors(),
 			Audit.Problems.Num() - Audit.Errors(), Snapshot.Drafts.Num(),
 			Audit.bCancelled ? TEXT("已取消") : Audit.bAssetsChecked ? TEXT("含本地资产") : TEXT("仅源码"));
 		Switch(Audit.Problems.IsEmpty() ? EMode::Sets : EMode::Issues);

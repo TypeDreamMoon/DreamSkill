@@ -40,6 +40,8 @@ namespace UE::DreamSkill::Compiler
 		Strings(TEXT("unsaved"), DraftFiles);
 		Strings(TEXT("manifests"), Manifests);
 		Strings(TEXT("profiles"), Profiles);
+		Strings(TEXT("caseFiles"), CaseFiles);
+		Writer->WriteValue(TEXT("passedCases"), PassedCases);
 		if (!ImpactFile.IsEmpty())
 		{
 			Writer->WriteValue(TEXT("changed"), ImpactFile);
@@ -58,6 +60,7 @@ namespace UE::DreamSkill::Compiler
 			Writer->WriteValue(TEXT("slots"), Entry.Slots);
 			Writer->WriteValue(TEXT("actions"), Entry.Actions);
 			Writer->WriteValue(TEXT("routes"), Entry.Routes);
+			Writer->WriteValue(TEXT("passedCases"), Entry.PassedCases);
 			Strings(TEXT("sources"), Entry.Sources);
 			Strings(TEXT("runtimeBindings"), Entry.Bindings);
 			Writer->WriteObjectEnd();

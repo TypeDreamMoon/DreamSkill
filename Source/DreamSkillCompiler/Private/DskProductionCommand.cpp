@@ -122,9 +122,9 @@ namespace UE::DreamSkill::Compiler::Command
 			}
 		}
 		const bool bPassed = Audit.Passed() && (!Has(TEXT("strict")) || Audit.Problems.IsEmpty());
-		UE_LOG(LogSkillProduction, Display, TEXT("SkillAudit %s files=%d sets=%d manifests=%d profiles=%d errors=%d warnings=%d"),
+		UE_LOG(LogSkillProduction, Display, TEXT("SkillAudit %s files=%d sets=%d manifests=%d profiles=%d passedCases=%d errors=%d warnings=%d"),
 			bPassed ? TEXT("PASS") : TEXT("FAIL"), Snapshot.Files.Num(), Audit.Entries.Num(), Audit.Manifests.Num(),
-			Audit.Profiles.Num(), Audit.Errors(), Audit.Problems.Num() - Audit.Errors());
+			Audit.Profiles.Num(), Audit.PassedCases, Audit.Errors(), Audit.Problems.Num() - Audit.Errors());
 		return bPassed ? 0 : 1;
 	}
 }

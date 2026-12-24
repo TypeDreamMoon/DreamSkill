@@ -40,7 +40,7 @@ namespace UE::DreamSkill::Compiler
 	{
 		return File.EndsWith(TEXT(".dsks")) || File.EndsWith(TEXT(".dsk")) || File.EndsWith(TEXT(".dskl"))
 			|| File.EndsWith(TEXT(".dtr")) || File.EndsWith(TEXT(".dstage")) || File.EndsWith(TEXT(".stage"))
-			|| File.EndsWith(TEXT(".loadouts.json")) || File.EndsWith(TEXT(".preview.json"));
+			|| File.EndsWith(TEXT(".cases.json")) || File.EndsWith(TEXT(".loadouts.json")) || File.EndsWith(TEXT(".preview.json"));
 	}
 
 	TArray<FString> FSourceCollection::OrderedFiles() const
