@@ -42,6 +42,8 @@ namespace UE::DreamSkill::Editor
 	class SDskPair;
 	class SDskRigPanel;
 	class SDskSandbox;
+	class SDskVariantPanel;
+	class SDskLoadoutPanel;
 	namespace Tests { class FRigWorkflow; }
 	namespace Tests { class FPairWorkspace; class FStarfallPreview; class FEffectsWorkspace; }
 
@@ -84,7 +86,11 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, LiveDebugger, Compiled, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, LiveDebugger, Compiled, Loadouts, Variant, Count };
+		TSharedPtr<SDskVariantPanel> Variants;
+		TSharedPtr<SDskLoadoutPanel> LoadoutPanel;
+		bool ProductionPending() const;
+		void ProductionMenu(FMenuBuilder& Menu);
 		FStudioPreferences Preferences;
 		FRecentSets Recent;
 		void RememberSelection();

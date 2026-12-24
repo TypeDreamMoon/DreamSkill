@@ -37,6 +37,7 @@ namespace UE::DreamSkill::Editor
 		FString SetPath;
 		FName State;
 		if (Registered->Pending()) { Status = TEXT("请先应用或重载注册轨道属性。"); FocusPane(EPane::Registered); return; }
+		if (ProductionPending()) { Status = TEXT("请先完成或还原套装清单和变体草稿。"); return; }
 		if (PendingProperties()) { Status = TEXT("请先应用或重载待处理的技能属性。"); InspectSkill(true); return; }
 		if (!ShowSkillWizard(*Document, Append, SetPath, State) || !Open(SetPath)) { return; }
 		Visit(State);

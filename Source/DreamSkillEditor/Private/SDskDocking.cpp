@@ -5,6 +5,8 @@
 #include "SDskBatch.h"
 #include "SDskDiagnostics.h"
 #include "SDskLiveDebugger.h"
+#include "SDskVariantPanel.h"
+#include "SDskLoadoutPanel.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
 #include "SDskRoles.h"
@@ -72,7 +74,9 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Batch", TEXT("批量编辑"), "Details" },
 			{ "DreamSkill.Diagnostics", TEXT("诊断中心"), "Source" },
 			{ "DreamSkill.LiveDebugger", TEXT("PIE 调试"), "Replay" },
-			{ "DreamSkill.Compiled", TEXT("编译结果"), "Details" }
+			{ "DreamSkill.Compiled", TEXT("编译结果"), "Details" },
+			{ "DreamSkill.Loadouts", TEXT("角色与武器"), "Skills" },
+			{ "DreamSkill.Variant", TEXT("技能变体"), "Action" }
 		};
 	}
 
@@ -123,6 +127,23 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Diagnostics)] = DiagnosticsPane();
 		PaneContent[int32(EPane::LiveDebugger)] = SNew(SDskLiveDebugger).Workspace(Document);
 		PaneContent[int32(EPane::Compiled)] = CompiledPane();
+		PaneContent[int32(EPane::Variant)] = SAssignNew(Variants, SDskVariantPanel)
+			.Workspace(Document).Selection_Lambda([this] { return Selected; })
+			.CanCreate_Lambda([this]
+			{
+				return !PendingProperties() && !RigPending() && !Registered->Pending() && (!LoadoutPanel || !LoadoutPanel->Pending());
+			})
+			.OnCreated_Lambda([this](const FString& Path, FName State)
+			{
+				if (ConfirmDiscard() && Open(Path) && Document->Valid()) { Select(State, 0); FocusPane(EPane::Preview); }
+			});
+		PaneContent[int32(EPane::Loadouts)] = SAssignNew(LoadoutPanel, SDskLoadoutPanel)
+			.Workspace(Document)
+			.CanEdit_Lambda([this] { return !PendingProperties() && !RigPending() && !Registered->Pending() && !Variants->HasPending(); })
+			.OnOpen_Lambda([this](const FString& Path)
+			{
+				if (ConfirmDiscard() && Open(Path) && Document->Valid()) { FocusPane(EPane::Preview); }
+			});
 		PaneContent[int32(EPane::Rig)] = RigPane();
 		PaneContent[int32(EPane::Sandbox)] = SAssignNew(Battle, SDskSandbox, Document);
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
@@ -264,6 +285,11 @@ namespace UE::DreamSkill::Editor
 			FTabManager::FTab(FTabId("DreamSkill.LiveDebugger"), ETabState::ClosedTab));
 		DebugTabs.ExtendLayout(FTabId("DreamSkill.Details"), ELayoutExtensionPosition::After,
 			FTabManager::FTab(FTabId("DreamSkill.Compiled"), ETabState::ClosedTab));
+		for (const TCHAR* Tab : { TEXT("DreamSkill.Loadouts"), TEXT("DreamSkill.Variant") })
+		{
+			DebugTabs.ExtendLayout(FTabId("DreamSkill.Source"), ELayoutExtensionPosition::After,
+				FTabManager::FTab(FTabId(Tab), ETabState::ClosedTab));
+		}
 		Layout->ProcessExtensions(DebugTabs);
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
 		if (!Content && Layout != Default) { Content = PaneManager->RestoreFrom(Default, nullptr); }

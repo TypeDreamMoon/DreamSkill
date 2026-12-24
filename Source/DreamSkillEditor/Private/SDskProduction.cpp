@@ -63,9 +63,9 @@ namespace UE::DreamSkill::Editor
 			{
 				const auto W = Owner.Pin();
 				if (!W) { Error = TEXT("请从工作区重新打开模板库。"); return false; }
-				if (W->Document->Dirty() || W->PendingProperties() || W->RigPending() || W->Registered->Pending())
+				if (W->Document->Dirty() || W->ProductionPending() || W->PendingProperties() || W->RigPending() || W->Registered->Pending())
 				{
-					Error = TEXT("工作区仍有修改。请先应用属性并保存，再回来创建。");
+					Error = TEXT("工作区仍有修改。请先应用属性并处理套装、变体与源码草稿。");
 					return false;
 				}
 				return true;

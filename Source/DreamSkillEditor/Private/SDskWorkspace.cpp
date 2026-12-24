@@ -2,6 +2,8 @@
 
 #include "SDskWorkspace.h"
 #include "SDskRigPanel.h"
+#include "SDskLoadoutPanel.h"
+#include "SDskVariantPanel.h"
 #include "SDskSandbox.h"
 #include "DskSlate.h"
 #include "DskLaneEdit.h"
@@ -137,10 +139,15 @@ namespace UE::DreamSkill::Editor
 		if (bPersistPanes && Recent.bResume && Recent.Entries.Num()) { OpenBookmark(Recent.Entries[0]); }
 	}
 
+	bool SDskWorkspace::ProductionPending() const
+	{
+		return (LoadoutPanel && LoadoutPanel->Pending()) || (Variants && Variants->HasPending());
+	}
+
 	bool SDskWorkspace::ConfirmDiscard() const
 	{
-		return (!Document->Dirty() && !PendingProperties() && !RigPending() && !Registered->Pending()) || FMessageDialog::Open(EAppMsgType::YesNo,
-			INVTEXT("放弃未保存的源码和未应用的技能、注册轨道和摄影机属性？")) == EAppReturnType::Yes;
+		return (!Document->Dirty() && !PendingProperties() && !RigPending() && !Registered->Pending() && !ProductionPending()) || FMessageDialog::Open(EAppMsgType::YesNo,
+			INVTEXT("放弃未保存的源码、套装清单、变体草稿及尚未应用的属性？")) == EAppReturnType::Yes;
 	}
 
 	void SDskWorkspace::Browse()
@@ -158,6 +165,7 @@ namespace UE::DreamSkill::Editor
 	{
 		RememberSelection();
 		if (!Document->Open(Path, Status)) { return false; }
+		Variants->ResetDraft();
 		Battle->ChangeDocument();
 		TemplateReferences.Reset();
 		Properties.Reset();

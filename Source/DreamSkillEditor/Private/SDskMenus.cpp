@@ -97,6 +97,7 @@ namespace UE::DreamSkill::Editor
 		};
 		Group(INVTEXT("文件"), &SDskWorkspace::FileMenu);
 		Group(INVTEXT("编辑"), &SDskWorkspace::EditMenu);
+		Group(INVTEXT("制作"), &SDskWorkspace::ProductionMenu);
 		Group(INVTEXT("调试"), &SDskWorkspace::DebugMenu);
 		Group(INVTEXT("窗口"), &SDskWorkspace::WindowMenu);
 		Group(INVTEXT("工具"), &SDskWorkspace::ToolsMenu);
@@ -170,6 +171,15 @@ namespace UE::DreamSkill::Editor
 			Icons::Get("Preview"), SceneAction());
 		Menu.AddMenuEntry(INVTEXT("应用到 PIE"), INVTEXT("将草稿应用到独立 PIE 的选定角色，不保存文件。"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"), PreviewAction());
+		Menu.EndSection();
+	}
+
+	void SDskWorkspace::ProductionMenu(FMenuBuilder& Menu)
+	{
+		Menu.BeginSection("Authoring", INVTEXT("装配"));
+		Menu.AddMenuEntry(INVTEXT("角色与武器套装"), INVTEXT("复用角色和武器槽位，检查差异后生成技能集。"), Icons::Get("Skills"), PaneAction(EPane::Loadouts));
+		Menu.AddMenuEntry(INVTEXT("派生技能变体"), INVTEXT("选择继承成员，预览覆盖差异，再创建新的技能和套装。"), Icons::Get("Action"), PaneAction(EPane::Variant));
+		Menu.AddMenuEntry(INVTEXT("预览资源与公共配置"), INVTEXT("载入、保存或继承角色预览配置。"), Icons::Get("Bindings"), PaneAction(EPane::Bindings));
 		Menu.EndSection();
 	}
 
