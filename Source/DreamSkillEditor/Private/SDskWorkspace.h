@@ -14,6 +14,7 @@ struct FAssetData;
 class UDreamSkillSet;
 struct FUIAction;
 class FMenuBuilder;
+class FUICommandList;
 class IStructureDetailsView;
 class SBox;
 class SDockTab;
@@ -114,6 +115,8 @@ namespace UE::DreamSkill::Editor
 		void ToolsMenu(FMenuBuilder& Menu);
 		void ExamplesMenu(FMenuBuilder& Menu);
 		FUIAction StudioAction(EStudioCommand Command);
+		void InitCommands();
+		TSharedPtr<FUICommandList> Commands;
 		FUIAction HistoryAction(bool Redo);
 		FUIAction PaneAction(EPane Pane);
 		FUIAction PreviewAction();

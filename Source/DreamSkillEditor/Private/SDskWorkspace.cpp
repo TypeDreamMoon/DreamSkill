@@ -52,6 +52,7 @@ namespace UE::DreamSkill::Editor
 	{
 		Status = TEXT("打开 .dsks 技能集，或从「示例」菜单选择一个项目");
 		InitPanes(Args._OwnerTab);
+		InitCommands();
 		ChildSlot
 		[
 			Studio::Surface(FStyleColors::Background, SNew(SVerticalBox)

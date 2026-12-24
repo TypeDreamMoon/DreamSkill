@@ -6,6 +6,8 @@
 #include "SDskRegisteredTracks.h"
 #include "Editor.h"
 #include "DskSlate.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -45,7 +47,7 @@ namespace UE::DreamSkill::Editor
 		return FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this, Redo]
 		{
 			if (Document->Undo(Redo)) { Refresh(); }
-		}), FCanExecuteAction::CreateSPLambda(SharedThis(this), [this, Redo] { return Document->CanUndo(Redo); }));
+		}), FCanExecuteAction::CreateSPLambda(SharedThis(this), [this, Redo] { return Document->CanUndo(Redo) && !PendingProperties() && !RigPending() && !Registered->Pending(); }));
 	}
 
 	FUIAction SDskWorkspace::PaneAction(EPane Pane)
@@ -79,9 +81,16 @@ namespace UE::DreamSkill::Editor
 			FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return Document->Valid(); }));
 	}
 
+	void SDskWorkspace::InitCommands()
+	{
+		Commands = MakeShared<FUICommandList>();
+		Commands->MapAction(FGenericCommands::Get().Undo, HistoryAction(false));
+		Commands->MapAction(FGenericCommands::Get().Redo, HistoryAction(true));
+	}
+
 	TSharedRef<SWidget> SDskWorkspace::MenuBar()
 	{
-		FMenuBarBuilder Bar(nullptr, nullptr, &FAppStyle::Get());
+		FMenuBarBuilder Bar(Commands, nullptr, &FAppStyle::Get());
 		auto Group = [this, &Bar](const FText& Name, void (SDskWorkspace::*Fill)(FMenuBuilder&))
 		{
 			Bar.AddPullDownMenu(Name, {}, FNewMenuDelegate::CreateSP(SharedThis(this), Fill));
@@ -177,7 +186,7 @@ namespace UE::DreamSkill::Editor
 	// share the command gates and shortcuts used by the pull-down menus.
 	TSharedRef<SWidget> SDskWorkspace::HeaderBar()
 	{
-		FSlimHorizontalToolBarBuilder Tools(nullptr, FMultiBoxCustomization::None);
+		FSlimHorizontalToolBarBuilder Tools(Commands, FMultiBoxCustomization::None);
 		Tools.SetStyle(&FAppStyle::Get(), "AssetEditorToolbar");
 		const auto Add = [this, &Tools](EStudioCommand Command, FName Icon, const FText& Title)
 		{
@@ -190,6 +199,8 @@ namespace UE::DreamSkill::Editor
 		};
 		Add(EStudioCommand::Save, "Icons.Save", INVTEXT("保存"));
 		Add(EStudioCommand::SaveAll, "Icons.SaveModified", INVTEXT("全部保存"));
+		Tools.AddToolBarButton(FGenericCommands::Get().Undo);
+		Tools.AddToolBarButton(FGenericCommands::Get().Redo);
 		Tools.SetLabelVisibility(EVisibility::Visible);
 		Tools.AddSeparator();
 		Tools.AddToolBarButton(FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::OpenTemplates)),

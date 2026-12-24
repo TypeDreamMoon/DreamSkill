@@ -2,6 +2,8 @@
 
 #include "SDskWorkspace.h"
 #include "Framework/Commands/UIAction.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/UICommandList.h"
 #include "DskSlate.h"
 #include "SDskGraph.h"
 #include "SDskRegisteredTracks.h"
@@ -66,7 +68,8 @@ namespace UE::DreamSkill::Editor
 			{
 				return OnTimeline ? FReply::Handled() : FReply::Unhandled();
 			}
-			HistoryAction(Key == EKeys::Y || Input.bShift).Execute();
+			const auto& Native = FGenericCommands::Get();
+			Commands->TryExecuteAction((Key == EKeys::Y || Input.bShift ? Native.Redo : Native.Undo).ToSharedRef());
 			return FReply::Handled();
 		}
 
