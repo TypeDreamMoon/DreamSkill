@@ -82,8 +82,19 @@ namespace UE::DreamSkill::Editor
 			[
 				SAssignNew(List, SListView<FRow>).ListItemsSource(&Rows)
 					.OnGenerateRow(this, &SDskContentAudit::Row)
+					.OnSelectionChanged_Lambda([this](FRow Item, ESelectInfo::Type)
+					{
+						if (Item) { ShowExcerpt(Item->Source); }
+						else if (Excerpt) { Excerpt->SetVisibility(EVisibility::Collapsed); }
+					})
 					.OnMouseButtonDoubleClick(this, &SDskContentAudit::OpenRow)
 					.SelectionMode(ESelectionMode::Single)
+			]
+			+ SVerticalBox::Slot().AutoHeight().MaxHeight(96).Padding(0, 0, 0, 3)
+			[
+				SAssignNew(Excerpt, SMultiLineEditableTextBox)
+				.Visibility(EVisibility::Collapsed).IsReadOnly(true)
+				.Font(FCoreStyle::GetDefaultFontStyle("Mono", 9)).AutoWrapText(false)
 			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
@@ -119,6 +130,7 @@ namespace UE::DreamSkill::Editor
 			const auto Full = Doc->Root() / File;
 			if (Doc->Dirty(File) && FPaths::IsUnderDirectory(Full, Directory)) { Drafts.Add(Full, Doc->Draft(File)); }
 		}
+		Excerpt->SetVisibility(EVisibility::Collapsed);
 		ImpactFile.Reset();
 		Snapshot.Scan(Directory, Drafts);
 		FScopedSlowTask Task(float(Snapshot.Files.Num() + 1), INVTEXT("检查技能引用与装配"));

@@ -5,6 +5,7 @@
 #include "SDskLoadoutPanel.h"
 #include "DskSlate.h"
 #include "Misc/Paths.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 
 namespace UE::DreamSkill::Editor
 {
@@ -107,6 +108,31 @@ namespace UE::DreamSkill::Editor
 		return SNew(STableRow<FRow>, Parent).Padding(FMargin(6, 5))[Line];
 	}
 
+	void SDskContentAudit::ShowExcerpt(const Compiler::FReferenceSite& Site)
+	{
+		const auto* Value = Snapshot.Files.Find(Site.File);
+		if (!Value || Site.Line < 1) { Excerpt->SetVisibility(EVisibility::Collapsed); return; }
+		FString Text;
+		int32 Line = 1;
+		int32 Start = 0;
+		for (int32 I = 0; I <= Value->Len() && Line <= Site.Line + 1; ++I)
+		{
+			if (I < Value->Len() && (*Value)[I] != '\r' && (*Value)[I] != '\n') { continue; }
+			if (Line >= Site.Line - 1)
+			{
+				const int32 Offset = Line == Site.Line ? FMath::Clamp(Site.Column - 100, 0, I - Start) : 0;
+				Text += FString::Printf(TEXT("%s %4d   %s%s\n"), Line == Site.Line ? TEXT(">") : TEXT(" "), Line,
+					Offset ? TEXT("...") : TEXT(""), *Value->Mid(Start + Offset, FMath::Min(I - Start - Offset, 512)));
+			}
+			if (I + 1 < Value->Len() && (*Value)[I] == '\r' && (*Value)[I + 1] == '\n') { ++I; }
+			++Line;
+			Start = I + 1;
+		}
+		Excerpt->SetText(FText::FromString(Text.TrimEnd()));
+		Excerpt->SetVisibility(Text.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
+		Status = FString::Printf(TEXT("%s    ·    第 %d 行，第 %d 列    ·    检查时的源码快照"), *Site.File, Site.Line, Site.Column);
+	}
+
 	void SDskContentAudit::OpenRow(FRow Item)
 	{
 		if (Item) { Navigate(Item->Source, Item->Entry); }
@@ -120,6 +146,8 @@ namespace UE::DreamSkill::Editor
 		const auto& Doc = *Panel->Document;
 		const FString* Content = Snapshot.Files.Find(Site.File);
 		if (!Content) { Status = TEXT("该文件缺失，请修复来源后重新检查。"); return; }
+		ShowExcerpt(Site);
+		if (Site.File.EndsWith(TEXT(".cases.json"))) { return; }
 		const FString Absolute = Snapshot.Root / Site.File;
 		const bool bManifest = Site.File.EndsWith(TEXT(".loadouts.json"));
 		const bool bProfile = Site.File.EndsWith(TEXT(".preview.json"));

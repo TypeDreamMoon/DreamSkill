@@ -7,6 +7,7 @@
 #include "Widgets/Views/SListView.h"
 
 class SSearchBox;
+class SMultiLineEditableTextBox;
 
 namespace UE::DreamSkill::Editor
 {
@@ -33,6 +34,8 @@ namespace UE::DreamSkill::Editor
 		using FRow = TSharedPtr<FItem>;
 		TWeakPtr<SDskWorkspace> Owner;
 		TSharedPtr<SSearchBox> Search;
+		TSharedPtr<SMultiLineEditableTextBox> Excerpt;
+		void ShowExcerpt(const Compiler::FReferenceSite& Site);
 		TSharedPtr<SListView<FRow>> List;
 		TArray<FRow> Rows;
 		Compiler::FSourceCollection Snapshot;
