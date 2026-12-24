@@ -168,6 +168,43 @@ namespace UE::DreamSkill::Compiler::RefIndex
 						}
 					}
 				}
+				else if (Group == TEXT("anim") || Group == TEXT("audio") || Group == TEXT("vfx")
+					|| Group == TEXT("sequence") || Group == TEXT("blocking"))
+				{
+					// Skip the time/range prefix; only inspect roles and assets in track argument positions.
+					int32 Verb = 0;
+					while (Verb < Tokens.Num() && !Tokens[Verb].Is(EDnaTokenKind::Identifier)) { ++Verb; }
+					if (Verb + 2 >= Tokens.Num()) { continue; }
+					const auto& Op = Tokens[Verb];
+					int32 I = Verb + 1;
+					if (Group == TEXT("blocking"))
+					{
+						if (Op.IsWord(TEXT("move")) || Op.IsWord(TEXT("look")) || Op.IsWord(TEXT("face")))
+						{
+							Stage.Roles.Emplace(Tokens[I].Text, At(I));
+							if (I + 3 < Tokens.Num() && !Op.IsWord(TEXT("move"))) { Stage.Roles.Emplace(Tokens[I + 2].Text, At(I + 2)); }
+						}
+						continue;
+					}
+					if (!Op.IsWord(TEXT("montage")) && !Op.IsWord(TEXT("play")) && !Op.IsWord(TEXT("sound"))
+						&& !Op.IsWord(TEXT("music")) && !Op.IsWord(TEXT("spawn"))) { continue; }
+					auto Asset = At(I);
+					auto Range = Tokens[I].Span;
+					const bool bPath = Tokens[I++].Is(EDnaTokenKind::Slash);
+					while (bPath && I + 1 < Tokens.Num() && Tokens[I].Span.Offset == Range.End())
+					{
+						Range.Length += Tokens[I++].Span.Length;
+					}
+					Asset.Length = Range.Length;
+					Link(bPath ? TEXT("Asset") : TEXT("Binding"), Input.Slice(Range), {}, Asset);
+					for (; I + 2 < Tokens.Num(); ++I)
+					{
+						if (Tokens[I].IsWord(TEXT("at")) || Tokens[I].IsWord(TEXT("actor")))
+						{
+							Stage.Roles.Emplace(Tokens[I + 1].Text, At(I + 1));
+						}
+					}
+				}
 				else if (Group == TEXT("camera"))
 				{
 					for (int32 I = 1; I + 2 < Tokens.Num(); ++I)
@@ -642,10 +679,22 @@ namespace UE::DreamSkill::Compiler::RefIndex
 				}
 				else if (Parent.Name == TEXT("anim") || Parent.Name == TEXT("vfx") || Parent.Name == TEXT("audio") || Parent.Name == TEXT("sequence"))
 				{
-					int32 End = 1;
+					int32 Begin = Args.At(0, TEXT("Montage")) && Args.At(1, TEXT("(")) && Args.Tokens.IsValidIndex(2) ? 2 : 0;
+					int32 End = Begin + 1;
+					if (Args.At(Begin, TEXT("/")))
+					{
+						while (End < Args.Tokens.Num() && Args.Tokens[End - 1]->Span.End() == Args.Tokens[End]->Span.Offset) { ++End; }
+					}
 					while (Args.At(End, TEXT(".")) && Args.Tokens.IsValidIndex(End + 1)) { End += 2; }
-					const auto Span = Args.Span(0, End);
-					Link(TEXT("Binding"), Doc.Slice(Span), {}, Map(Doc, N, Span), Scope.File);
+					const auto Span = Args.Span(Begin, End - Begin);
+					const FString Raw = Args.Tokens[Begin]->Is(ETokenKind::String) ? Args.Tokens[Begin]->Text : Doc.Slice(Span);
+					Link(Raw.StartsWith(TEXT("/")) ? TEXT("Asset") : TEXT("Binding"), Raw, {}, Map(Doc, N, Span), Scope.File);
+					const int32 Anchor = Args.After(TEXT("at"), End);
+					if (Args.Tokens.IsValidIndex(Anchor))
+					{
+						const auto& Id = Args.Tokens[Anchor]->Text;
+						Link(TEXT("Role"), Id, Role(Action, Id), Map(Doc, N, Args.Span(Anchor)), Scope.File);
+					}
 					const int32 On = Args.After(TEXT("on"));
 					if (Parent.Name == TEXT("anim") && Args.Tokens.IsValidIndex(On))
 					{

@@ -58,7 +58,7 @@ namespace UE::DreamSkill::Compiler::ReferenceTests
     }
     Action Ender { Duration = 100ms }
 })DSK"));
-		Files.Add(TEXT("A/Focus.dstage"), TEXT("stage Focus\n  duration 0.24s\n  shots\n    Head local (0,0,0) rot (0,0,0) of Hero fov 45\n  camera\n    0s cut -> Head hard"));
+		Files.Add(TEXT("A/Focus.dstage"), TEXT("stage Focus\n  duration 0.24s\n  shots\n    Head local (0,0,0) rot (0,0,0) of Hero fov 45\n  camera\n    0s cut -> Head hard\n  audio\n    0s sound /Game/Cast.Cast at Hero // no phantom references"));
 		Files.Add(TEXT("A/Frost.dsk"), TEXT("\uFEFFuse \"Lib.dskl\" as L\r\nSkill Frost : Base {\r\n")
 			TEXT("    Override Hit Strike = L.Hammer(L.Amount)\r\n    // L.Amount Attack.Cast\n}"));
 		Files.Add(TEXT("A/Lib.dskl"), TEXT("Library Lib {\n    Const Float Amount = 1.0\n    Const Float value = 9.0\n    Template Hit Hammer(Float value) { Power = value }\n}"));
@@ -88,6 +88,7 @@ namespace UE::DreamSkill::Compiler::ReferenceTests
 		TestTrue(TEXT("Stage dependencies propagate to both sets"), Index.AffectedSets(TEXT("A/Focus.dstage")).Num() == 2);
 #if DSK_WITH_STAGE
 		TestTrue(TEXT("Camera cut to shot"), Has(Rows, TEXT("Shot"), TEXT("Head"), TEXT("A/Focus.dstage"), TEXT("A/Focus.dstage")));
+		TestTrue(TEXT("External stage asset path"), Has(Rows, TEXT("Asset"), TEXT("/Game/Cast.Cast"), TEXT("A/Focus.dstage"), TEXT("")));
 		TestTrue(TEXT("Shot to actor"), Has(Rows, TEXT("Role"), TEXT("Hero"), TEXT("A/Focus.dstage"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks")));
 #endif
 		TestTrue(TEXT("Library definition finds the import alias"), Has(Index.Find(TEXT("Lib.Amount"), TEXT("A/Lib.dskl")),
