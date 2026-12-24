@@ -114,6 +114,7 @@ namespace UE::DreamSkill::Editor
 		FUIAction HistoryAction(bool Redo);
 		FUIAction PaneAction(EPane Pane);
 		FUIAction PreviewAction();
+		FUIAction SceneAction();
 		TSharedRef<SWidget> Browser(bool bSources);
 		TSharedRef<SWidget> SourcePane();
 		TSharedRef<SWidget> GraphPane();

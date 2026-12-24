@@ -2,6 +2,9 @@
 
 #include "SDskWorkspace.h"
 #include "DskLivePreview.h"
+#include "DreamSkillScenePreview.h"
+#include "SDskRegisteredTracks.h"
+#include "Editor.h"
 #include "DskSlate.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
@@ -49,6 +52,25 @@ namespace UE::DreamSkill::Editor
 	{
 		return FUIAction(FExecuteAction::CreateSP(SharedThis(this), &SDskWorkspace::FocusPane, Pane),
 			FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return bPanesReady && !bRestoring; }));
+	}
+
+	FUIAction SDskWorkspace::SceneAction()
+	{
+		return FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this]
+		{
+			if (RigPending() || PendingProperties() || Registered->Pending())
+			{
+				Status = TEXT("请先应用或还原未提交的属性、镜头或轨道修改。");
+				return;
+			}
+			bPlaying = false;
+			CheckSet();
+			if (Document->Valid()) { LaunchScenePreview(Document->Set(), Selected, Status); }
+		}), FCanExecuteAction::CreateSPLambda(SharedThis(this), [this]
+		{
+			return Document->Valid() && GEditor && !GEditor->PlayWorld && !GEditor->IsPlaySessionInProgress()
+				&& SupportsScenePreview(Document->Set().SetId, Selected);
+		}));
 	}
 
 	FUIAction SDskWorkspace::PreviewAction()
@@ -134,6 +156,8 @@ namespace UE::DreamSkill::Editor
 		Menu.BeginSection("Run", INVTEXT("运行"));
 		Menu.AddMenuEntry(INVTEXT("输入回放"), {}, Icons::Get("Replay"), PaneAction(EPane::Replay));
 		Menu.AddMenuEntry(INVTEXT("战斗沙盒"), INVTEXT("在独立世界中测试当前草稿"), Icons::Get("Duel"), PaneAction(EPane::Sandbox));
+		Menu.AddMenuEntry(INVTEXT("独立演出 PIE"), INVTEXT("在新 PIE 窗口预览当前草稿。需要项目演出提供者，如 Glass Court 的 Zenith。"),
+			Icons::Get("Preview"), SceneAction());
 		Menu.AddMenuEntry(INVTEXT("应用到 PIE"), INVTEXT("将草稿应用到独立 PIE 的选定角色，不保存文件。"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"), PreviewAction());
 		Menu.EndSection();
@@ -175,6 +199,8 @@ namespace UE::DreamSkill::Editor
 		Add(EStudioCommand::Validate, "Icons.Check", INVTEXT("校验"));
 		Tools.AddToolBarButton(PaneAction(EPane::Diagnostics), NAME_None, INVTEXT("诊断"), INVTEXT("定位并检查问题"), Icons::Get("Source"));
 		Tools.AddToolBarButton(PaneAction(EPane::Sandbox), NAME_None, INVTEXT("沙盒"), INVTEXT("在独立世界中实战测试当前草稿"), Icons::Get("Duel"));
+		Tools.AddToolBarButton(SceneAction(), NAME_None, INVTEXT("独立演出 PIE"),
+			INVTEXT("打开 Glass Court 的 Zenith 或项目支持的动作，在新 PIE 窗口演出当前草稿。"), Icons::Get("Preview"));
 		Tools.AddToolBarButton(PreviewAction(), NAME_None, INVTEXT("应用到 PIE"), INVTEXT("将草稿应用到独立 PIE 的选定角色，不保存文件。"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Play"));
 		return SNew(SHorizontalBox)
