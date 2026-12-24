@@ -7,7 +7,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
-#include "DskSkillTransfer.h"
+#include "HAL/PlatformFileManager.h"
 #include "DskWorkspace.h"
 #include "Interfaces/IPluginManager.h"
 #include "SDskPreview.h"
@@ -55,6 +55,15 @@ namespace UE::DreamSkill::Editor::Tests
 		TestFalse(TEXT("No script classes"), Data.Write(Entry, Revision, Error));
 		TestTrue(TEXT("Failed writes preserve disk state"), FDskPreviewProfile::Read(Entry, Copy, Old, Error)
 			&& Copy.Socket == TEXT("hand_l") && Old == Revision);
+		auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		if (Disk.SetReadOnly(*File, true))
+		{
+			ON_SCOPE_EXIT { Disk.SetReadOnly(*File, false); };
+			Copy.Socket = TEXT("other");
+			TestFalse(TEXT("Read-only profile cannot be replaced"), Copy.Write(Entry, Old, Error));
+			TestTrue(TEXT("Read-only file still present"), FDskPreviewProfile::Read(Entry, Copy, Old, Error)
+				&& Copy.Socket == TEXT("hand_l") && Old == Revision);
+		}
 		return true;
 	}
 

@@ -144,7 +144,8 @@ namespace UE::DreamSkill::Editor
 		if (!Next.Write(ProfileEntry, ProfileRevision, Error)) { return false; }
 		Profile = MoveTemp(Next);
 		StageCamera.SetMeshToActor(Profile.MeshToActor);
-		ProfileStatus = FText::FromString(TEXT("已保存  ") + FPaths::GetCleanFilename(FDskPreviewProfile::Path(ProfileEntry)));
+		ProfileStatus = FText::FromString(Error.IsEmpty()
+			? TEXT("已保存  ") + FPaths::GetCleanFilename(FDskPreviewProfile::Path(ProfileEntry)) : Error);
 		return true;
 	}
 }

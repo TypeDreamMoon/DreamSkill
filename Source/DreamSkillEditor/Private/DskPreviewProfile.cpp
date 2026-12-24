@@ -160,13 +160,30 @@ namespace UE::DreamSkill::Editor
 			Error = TEXT("无法写入临时预览配置。");
 			return false;
 		}
-		if (!Files.Move(*File, *Temp, !Revision.IsEmpty(), false, false, true))
+		// IFileManager::Move with replacement deletes the old file before attempting
+		// the rename. Keep it alongside the staged profile until installation succeeds.
+		auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		const FString Original = Temp + TEXT(".original");
+		const bool bReplacing = !Revision.IsEmpty();
+		if (bReplacing && (Disk.IsReadOnly(*File) || !Disk.MoveFile(*Original, *File)))
 		{
-			Files.Delete(*Temp);
+			Disk.DeleteFile(*Temp);
 			Error = TEXT("无法保存预览配置，请检查写入权限。");
 			return false;
 		}
+		if ((bReplacing && (!FFileHelper::LoadFileToString(Actual, *Original) || Actual != Revision)) ||
+			Disk.FileExists(*File) || !Disk.MoveFile(*File, *Temp))
+		{
+			Disk.DeleteFile(*Temp);
+			Error = TEXT("预览配置已变化或无法替换。");
+			if (bReplacing && (Disk.FileExists(*File) || !Disk.MoveFile(*File, *Original)))
+			{
+				Error += TEXT("原文件保留在  ") + Original;
+			}
+			return false;
+		}
 		Revision = MoveTemp(Text);
+		if (bReplacing && !Disk.DeleteFile(*Original)) { Error = TEXT("已保存，备份保留在  ") + Original; }
 		return true;
 	}
 }
