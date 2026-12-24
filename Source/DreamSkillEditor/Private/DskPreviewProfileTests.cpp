@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskPreviewProfile.h"
+#include "DreamSkillScenePreview.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -100,6 +101,13 @@ namespace UE::DreamSkill::Editor::Tests
 			TestTrue(TEXT("Ready for sparring"), Panel->Arena->DefaultMesh() && Panel->Arena->DefaultIdle() && Panel->Arena->DefaultFlinch());
 			TestEqual(TEXT("All animation slots"), Panel->PreviewProfile().Resources.Num(), 12);
 			TestTrue(TEXT("Movement is owned by the game"), Panel->PreviewProfile().bLockRootMotion);
+			const bool bDressed = !OutfitOpponent(Doc.Set().SetId).IsNone();
+			const int32 Plates = Body->GetAttachChildren().Num();
+			TestTrue(TEXT("Preview component ownership stays independent of gameplay actors"),
+				Body->GetOwner() == nullptr && Weapon->GetOwner() == nullptr);
+			TestTrue(TEXT("Unique scene provider dresses the preview, absent provider retains the static proxy"),
+				bDressed ? (Plates > 0 && Weapon->GetAttachChildren().Num() == 1) :
+					(Plates == 0 && Weapon->GetAttachChildren().IsEmpty() && Weapon->bRenderInMainPass));
 			Panel->Configure(Doc, TEXT("Ultimate.Cast"));
 			Panel->Sample(1450);
 			const FTransform First = Weapon->GetComponentTransform();
@@ -109,8 +117,31 @@ namespace UE::DreamSkill::Editor::Tests
 			TestFalse(TEXT("Pose drives the weapon"), Weapon->GetComponentTransform().Equals(First, 1.e-3));
 			Panel->Sample(1450);
 			TestTrue(TEXT("Seeking is repeatable"), Weapon->GetComponentTransform().Equals(First, 1.e-3));
+			TestEqual(TEXT("Scrubbing never duplicates armor"), Body->GetAttachChildren().Num(), Plates);
+			if (bDressed)
+			{
+				Panel->UpdatePartners(3, true, false);
+				auto* Left = Panel->Arena->PartnerBody(0);
+				auto* Right = Panel->Arena->PartnerBody(2);
+				if (!TestTrue(TEXT("Separate dressed opponent rigs"), Left && Right && Left != Right &&
+					!Left->GetAttachChildren().IsEmpty() && !Right->GetAttachChildren().IsEmpty())) { return false; }
+				Panel->UpdatePartners(1, false, false);
+				TestTrue(TEXT("Reducing opponent count releases only removed outfits"),
+					!Left->GetAttachChildren().IsEmpty() && Right->GetAttachChildren().IsEmpty());
+				Panel->UpdatePartners(0, false, false);
+				TestTrue(TEXT("Solo mode releases opponent outfits"), Left->GetAttachChildren().IsEmpty());
+				if (!TestTrue(TEXT("Only the procedurally forged surface is rendered"),
+					Weapon->GetAttachChildren().Num() == 1 && !Weapon->bRenderInMainPass && !Weapon->bRenderInDepthPass)) { return false; }
+				TWeakObjectPtr<USceneComponent> Previous = Weapon->GetAttachChildren()[0].Get();
+				if (!Panel->RestoreProfile(Error)) { AddError(Error); return false; }
+				TestTrue(TEXT("Reload rebuilds the outfit exactly once"),
+					Body->GetAttachChildren().Num() == Plates && Weapon->GetAttachChildren().Num() == 1 &&
+					(!Previous.IsValid() || !Previous->IsRegistered()));
+			}
 			TestTrue(TEXT("Document remains unchanged"), !Doc.Dirty() && Fingerprint == Doc.Set().Fingerprint);
 			Panel->ClearBindings();
+			TestTrue(TEXT("Clear removes attachments and restores the original render pass"),
+				Body->GetAttachChildren().IsEmpty() && Weapon->GetAttachChildren().IsEmpty() && Weapon->bRenderInMainPass);
 			TestTrue(TEXT("No cross-document actors"), !Panel->PreviewBody() && !Panel->PreviewWeapon() && !Panel->Arena->DefaultMesh());
 		}
 		return true;
