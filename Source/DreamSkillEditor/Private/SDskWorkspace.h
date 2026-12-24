@@ -22,7 +22,7 @@ class SWindow;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FCourtWorkspace; class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FRoleDiagnostics; }
+	namespace Tests { class FCourtWorkspace; class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FTimelineLensTest; class FRoleDiagnostics; }
 	enum class EInsertClip : uint8;
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
@@ -67,6 +67,7 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FDockingWorkflow;
 		friend class Tests::FAuthoringFlow;
 		friend class Tests::FTimelineSelectionTest;
+		friend class Tests::FTimelineLensTest;
 		friend class Tests::FRoleDiagnostics;
 		friend class Tests::FPairWorkspace;
 		friend class Tests::FStarfallPreview;
