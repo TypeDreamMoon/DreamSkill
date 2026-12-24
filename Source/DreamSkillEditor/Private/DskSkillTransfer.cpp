@@ -3,6 +3,9 @@
 #include "DskSkillTransfer.h"
 #include "DskPreviewProfile.h"
 #include "DskWorkspace.h"
+#include "DskLoadouts.h"
+#include "DskProductionAudit.h"
+#include "DskRouteCases.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
@@ -123,6 +126,183 @@ namespace UE::DreamSkill::Editor::Transfer
 		return Ext == TEXT("dsks") || Ext == TEXT("dsk") || Ext == TEXT("dskl") || Ext == TEXT("dtr") || Ext == TEXT("dstage");
 	}
 
+	// A managed set is one view of its manifest. Moving only the active set would orphan
+	// the generated file and could silently drop shared routes or the other weapon's tests.
+	static bool ReadSibling(const FString& Path, FString& Text)
+	{
+		if (!PlainPath(Path)) { return false; }
+		const int64 Size = IFileManager::Get().FileSize(*Path);
+		if (Size < 0 || Size > 16 * 1024 * 1024) { return false; }
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *Path) || Bytes.Contains(uint8(0))) { return false; }
+		const int32 Prefix = Bytes.Num() >= 3 && Bytes[0] == 0xef && Bytes[1] == 0xbb && Bytes[2] == 0xbf ? 3 : 0;
+		const int32 Length = Bytes.Num() - Prefix;
+		if (!Length) { Text.Reset(); return true; }
+		const FUTF8ToTCHAR Source(reinterpret_cast<const ANSICHAR*>(Bytes.GetData() + Prefix), Length);
+		Text = FString(Source.Length(), Source.Get());
+		const FTCHARToUTF8 Back(*Text);
+		return Back.Length() == Length && !FMemory::Memcmp(Bytes.GetData() + Prefix, Back.Get(), Length);
+	}
+
+	static bool GatherGroup(const FWorkspace& Doc, TMap<FString, FString>& Snapshot, bool& bManaged, FString& Error)
+	{
+		using namespace Compiler;
+		auto Reject = [&Error](FString Text) { Error = MoveTemp(Text); return false; };
+		const FString Marker = TEXT("// DreamSkill.Loadout/1 ");
+		TArray<FString> Sets;
+		for (const auto& Pair : Snapshot)
+		{
+			if (!Pair.Key.EndsWith(TEXT(".dsks"))) { continue; }
+			Sets.Add(Pair.Key);
+			if (Pair.Value.StartsWith(Marker)) { bManaged = true; }
+		}
+
+		// Look up owners by their recipe IDs too. A user may have edited away the generated header.
+		TArray<FString> Manifests;
+		IFileManager::Get().FindFiles(Manifests, *(Doc.Root() / TEXT("*.loadouts.json")), true, false);
+		Manifests.Sort();
+		TMap<FString, TArray<FString>> Owners;
+		for (const auto& Name : Manifests)
+		{
+			FString Text, Why;
+			TSharedPtr<FJsonObject> Root;
+			const TSharedPtr<FJsonObject>* Recipes = nullptr;
+			if (!ReadSibling(Doc.Root() / Name, Text) || !ParseLoadoutManifest(Text, Root, Why) ||
+				!Root || !Root->TryGetObjectField(TEXT("Loadouts"), Recipes) || !Recipes || !*Recipes) { continue; }
+			for (const auto& Item : (*Recipes)->Values)
+			{
+				Owners.FindOrAdd((FString(*Item.Key) + TEXT(".dsks")).ToLower()).Add(Name);
+			}
+		}
+		for (const auto& File : Sets) { bManaged |= Owners.Contains(File.ToLower()); }
+		if (!bManaged) { return true; }
+
+		auto Fetch = [&](const FString& Absolute, FString& Text)
+		{
+			FString Relative = Absolute;
+			if (!FPaths::IsUnderDirectory(Absolute, Doc.Root()) ||
+				!FPaths::MakePathRelativeTo(Relative, *(Doc.Root() + TEXT("/")))) { return false; }
+			if (const auto* Existing = Snapshot.Find(Relative)) { Text = *Existing; return true; }
+			if ((!SafeSource(Relative) && !Manifests.Contains(Relative)) || !ReadSibling(Absolute, Text)) { return false; }
+			Snapshot.Add(Relative, Text);
+			if (Relative.EndsWith(TEXT(".dsks"))) { Sets.AddUnique(Relative); }
+			return true;
+		};
+
+		TSet<FString> Included;
+		for (int32 I = 0; I < Sets.Num(); ++I)
+		{
+			// Both the planner and the compiler may append to Sets during this iteration.
+			const FString File = Sets[I];
+			const auto* Candidates = Owners.Find(File.ToLower());
+			if (!Candidates && Snapshot.FindChecked(File).StartsWith(Marker))
+			{
+				return Reject(TEXT("找不到有效的生成清单，请恢复清单并重新生成套装  ") + File);
+			}
+			if (Candidates && Candidates->Num() != 1)
+			{
+				return Reject(TEXT("多个清单声明了同名套装，请先消除冲突  ") + File);
+			}
+			TArray<FIssue> Issues;
+			if (Candidates && !Included.Contains((*Candidates)[0]))
+			{
+				const FString Manifest = (*Candidates)[0];
+				Included.Add(Manifest);
+				FLoadoutPlan Plan;
+				if (!PlanLoadoutsDraft(Doc.Root() / Manifest, Fetch, Plan, Issues))
+				{
+					return Reject(TEXT("无法迁移套装，请检查生成冲突和依赖  ") + Manifest +
+						(Issues.Num() ? TEXT("  ·  ") + Issues[0].Diagnostic.Message : FString()));
+				}
+				for (const auto& Output : Plan.Outputs)
+				{
+					if (Output.Status != ELoadoutStatus::Current)
+					{
+						return Reject(TEXT("请先生成全部套装并确认清单与文件一致  ") + Output.Id);
+					}
+				}
+			}
+			FCompiledSet Set;
+			Issues.Reset();
+			if (!CompileDraft(Doc.Root() / File, Fetch, Set, Issues))
+			{
+				return Reject(TEXT("套装依赖复编失败  ") + File +
+					(Issues.Num() ? TEXT("  ·  ") + Issues[0].Diagnostic.Message : FString()));
+			}
+			if (File == Doc.EntryFile()) { continue; }
+			FDskPreviewProfile Profile;
+			FString ProfileText;
+			if (!FDskPreviewProfile::Read(Doc.Root() / File, Profile, ProfileText, Error)) { return false; }
+			if (!ProfileText.IsEmpty())
+			{
+				Snapshot.Add(FDskPreviewProfile::Path(File), ProfileText);
+				Snapshot.Append(Profile.Ancestors);
+			}
+			const FString Preset = Sidecar(File);
+			if (FPaths::FileExists(Doc.Root() / Preset))
+			{
+				FBindings Data;
+				FString Text, Slot, Action;
+				if (!Read(Doc.Root() / File, Data, Error)) { return false; }
+				const bool bNamed = Data.State.ToString().Split(TEXT("."), &Slot, &Action);
+				const auto* Skill = Set.Slots.Find(FName(*Slot));
+				if ((Data.References.Num() && (!bNamed || !Skill || !Skill->FindAction(FName(*Action)))) ||
+					!ReadSibling(Doc.Root() / Preset, Text)) { return Reject(TEXT("同组预览资源清单无效  ") + Preset); }
+				Snapshot.Add(Preset, Text);
+			}
+		}
+
+		TArray<FString> Suites;
+		IFileManager::Get().FindFiles(Suites, *(Doc.Root() / TEXT("*.cases.json")), true, false);
+		Suites.Sort();
+		for (const auto& File : Suites)
+		{
+			FString Text;
+			TArray<FString> Ids;
+			TArray<FIssue> Issues;
+			if (!ReadSibling(Doc.Root() / File, Text) || !ReadRouteCaseSets(File, Text, Ids, Issues))
+			{
+				return Reject(TEXT("无法确定该回放用例覆盖的技能集，请修正后再迁移  ") + File);
+			}
+			int32 Hits = 0;
+			for (const auto& Id : Ids) { Hits += Sets.Contains(Id + TEXT(".dsks")); }
+			if (!Hits) { continue; }
+			if (Hits != Ids.Num())
+			{
+				return Reject(TEXT("用例同时引用组外技能集，请按套装拆分用例后再迁移  ") + File);
+			}
+			Snapshot.Add(File, MoveTemp(Text));
+		}
+		return true;
+	}
+
+	static bool ValidateGroup(const FWorkspace& Doc, const FString& Stage, const TMap<FString, FString>& Files, FString& Error)
+	{
+		Compiler::FSourceCollection Copy;
+		Copy.Scan(Stage);
+		Compiler::FProductionAudit Audit;
+		Audit.Run(Copy);
+		if (!Audit.Passed())
+		{
+			const auto* Problem = Audit.Problems.FindByPredicate([](const auto& P) { return !P.bWarning; });
+			Error = TEXT("套装迁移副本校验失败");
+			if (Problem) { Error += TEXT("  ") + Problem->File + TEXT("  ") + Problem->Message; }
+			return false;
+		}
+		for (const auto& Pair : Files)
+		{
+			FString Original;
+			const bool bDraft = Doc.Set().Dependencies.Contains(Pair.Key);
+			if (bDraft ? !Doc.MatchesDisk(Pair.Key) :
+				(!ReadSibling(Doc.Root() / Pair.Key, Original) || Original != Pair.Value))
+			{
+				Error = TEXT("迁移过程中源文件已更改，请重新校验  ") + Pair.Key;
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool Export(const FWorkspace& Doc, const FString& Parent, FString& OutSetPath, FString& Error)
 	{
 		OutSetPath.Reset();
@@ -146,6 +326,8 @@ namespace UE::DreamSkill::Editor::Transfer
 			Snapshot.Add(Source, Doc.Draft(Source));
 		}
 		if (!Snapshot.Contains(Doc.EntryFile())) { Error = TEXT("技能集入口不在依赖列表中。"); return false; }
+		bool bManaged = false;
+		if (!GatherGroup(Doc, Snapshot, bManaged, Error)) { return false; }
 		FBindings Assets;
 		if (!Read(Doc.Root() / Doc.EntryFile(), Assets, Error)) { return false; }
 		FDskPreviewProfile Profile;
@@ -192,7 +374,8 @@ namespace UE::DreamSkill::Editor::Transfer
 				Read(Entry, RoundTrip, Error) && RoundTrip.State == Assets.State &&
 				FDskPreviewProfile::Read(Entry, CopyProfile, CopyRevision, Error) && CopyRevision == ProfileText &&
 				CopyProfile.Ancestors.OrderIndependentCompareEqual(Profile.Ancestors) &&
-				RoundTrip.References.OrderIndependentCompareEqual(Assets.References) && Available() && Disk.MoveFile(*Target, *Stage))
+				RoundTrip.References.OrderIndependentCompareEqual(Assets.References) &&
+				(!bManaged || ValidateGroup(Doc, Stage, Snapshot, Error)) && Available() && Disk.MoveFile(*Target, *Stage))
 			{
 				OutSetPath = Target / Doc.EntryFile();
 				return true;
