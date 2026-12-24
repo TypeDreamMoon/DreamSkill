@@ -364,6 +364,8 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::ExamplesMenu(FMenuBuilder& Menu)
 	{
+		Menu.AddMenuEntry(INVTEXT("角色与武器套装示例"), INVTEXT("对比共用角色、武器槽位与不同攻击版本。"), Icons::Get("Skills"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenProductionExample(); })));
 		Menu.BeginSection("Court", INVTEXT("Glass Court  ·  大招与处决"));
 		Menu.AddMenuEntry(INVTEXT("剑士 Lyra"), INVTEXT("打开 CourtBlade，定位 Zenith 蓄力镜头"), Icons::Get("Skills"),
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenCourt(false); })));

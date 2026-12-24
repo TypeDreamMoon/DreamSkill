@@ -166,6 +166,7 @@ namespace UE::DreamSkill::Editor
 		bool OpenPaired();
 		bool OpenStarfall();
 		bool OpenCourt(bool bLance);
+		bool OpenProductionExample();
 		bool OpenCameraRig();
 		TSharedRef<SWidget> RigPane();
 		void JumpToRigKey(FName Id, int32 TimeMs);

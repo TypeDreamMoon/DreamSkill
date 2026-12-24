@@ -4,6 +4,7 @@
 #include "DskSlate.h"
 #include "DskSkillWizard.h"
 #include "SDskDiagnostics.h"
+#include "SDskLoadoutPanel.h"
 #include "NiagaraSystem.h"
 #include "Misc/PackageName.h"
 #include "DskSourceText.h"
@@ -47,6 +48,26 @@ namespace UE::DreamSkill::Editor
 			Replay->LoadExample(FName(*(TEXT("IA_") + Slot)));
 		}
 		Status = TEXT("已创建并校验  ") + State.ToString() + TEXT("    ·    在输入回放中运行新技能");
+	}
+
+	bool SDskWorkspace::OpenProductionExample()
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		if (!Plugin || !ConfirmDiscard()) { return false; }
+		const FString Folder = Plugin->GetBaseDir() / TEXT("Examples/Production");
+		if (!Open(Folder / TEXT("ScoutQuick.dsks")) || !Document->Valid()) { return false; }
+		Select(TEXT("Primary.Jab"), 120);
+		FocusPane(EPane::Skills);
+		FocusPane(EPane::Timeline);
+		FocusPane(EPane::Loadouts);
+		if (!LoadoutPanel->OpenManifest(FPaths::ConvertRelativePathToFull(Folder / TEXT("Scout.loadouts.json")))
+			|| !LoadoutPanel->Review())
+		{
+			Status = TEXT("套装预检有问题，参见角色与武器。");
+			return false;
+		}
+		Status = TEXT("两套武器共用角色与路由。制作菜单可派生技能或批量校验。");
+		return true;
 	}
 
 	bool SDskWorkspace::OpenCourt(bool bLance)
