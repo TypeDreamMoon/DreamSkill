@@ -7,6 +7,12 @@
 #include "DskProfile.h"
 #include "DskRouteCases.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Sound/SoundBase.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 
 #if DSK_WITH_STAGE
@@ -20,6 +26,49 @@ namespace UE::DreamSkill::Compiler
 		static FString Sibling(const FString& File, const TCHAR* Suffix)
 		{
 			return File.LeftChop(FPaths::GetExtension(File, true).Len()) + Suffix;
+		}
+
+		// Use registry metadata, without loading meshes or running any asset code.
+		// Unsupported skeleton metadata is left for the preview's compatibility checks.
+		static void CheckProfileAssets(const FString& File, const FResolvedProfile& Profile,
+			TFunctionRef<void(const FString&, const TCHAR*, const FString&, bool)> Note)
+		{
+			auto& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+			auto Check = [&](FString Key, const FSoftObjectPath& Asset, UClass* Expected, const FString& Skeleton)
+			{
+				if (Asset.IsNull()) { return FString(); }
+				const FAssetData Data = Registry.GetAssetByObjectPath(Asset);
+				const auto Detail = Key + TEXT("  ") + Asset.ToString();
+				if (!Data.IsValid())
+				{
+					Note(File, TEXT("DSK8214"), TEXT("Preview asset unavailable in this project: ") + Detail, false);
+					return FString();
+				}
+				const bool bSequence = Data.IsInstanceOf<UAnimSequence>() || Data.IsInstanceOf<UAnimMontage>();
+				if (Expected ? !Data.IsInstanceOf(Expected) : !bSequence && !Data.IsInstanceOf<USoundBase>() &&
+					Data.AssetClassPath != FTopLevelAssetPath(TEXT("/Script/Niagara.NiagaraSystem")))
+				{
+					Note(File, TEXT("DSK8223"), TEXT("Incompatible preview asset class: ") + Detail, false);
+					return FString();
+				}
+				FString Value;
+				if ((bSequence || Data.IsInstanceOf<USkeletalMesh>()) && Data.GetTagValue(TEXT("Skeleton"), Value))
+				{
+					Value = FPackageName::ExportTextPathToObjectPath(Value);
+					if (bSequence && !Skeleton.IsEmpty() && !Value.IsEmpty() && Value != Skeleton)
+					{
+						Note(File, TEXT("DSK8224"), TEXT("Preview animation and mesh have different skeletons: ") + Detail, false);
+					}
+				}
+				return Value;
+			};
+			const auto Hero = Check(TEXT("Mesh"), Profile.Mesh, USkeletalMesh::StaticClass(), {});
+			const auto Other = Check(TEXT("Opponent"), Profile.Opponent, USkeletalMesh::StaticClass(), {});
+			Check(TEXT("Weapon"), Profile.Weapon, UStaticMesh::StaticClass(), {});
+			Check(TEXT("ReferencePose"), Profile.ReferencePose, UAnimSequence::StaticClass(), Hero);
+			Check(TEXT("Idle"), Profile.Idle, UAnimSequence::StaticClass(), Profile.Opponent.IsNull() ? Hero : Other);
+			Check(TEXT("Flinch"), Profile.Flinch, UAnimSequence::StaticClass(), Profile.Opponent.IsNull() ? Hero : Other);
+			for (const auto& Pair : Profile.Resources) { Check(Pair.Key.ToString(), Pair.Value, nullptr, Hero); }
 		}
 
 		static void CheckUnlinked(const FString& File, const FSourceCollection& Snapshot, TArray<FIssue>& Issues)
@@ -148,19 +197,7 @@ namespace UE::DreamSkill::Compiler
 					Note(File, TEXT("DSK8213"), Error);
 					continue;
 				}
-				if (bCheckAssets)
-				{
-					auto& Assets = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-					TArray<FSoftObjectPath> Paths{ Profile.Mesh, Profile.Weapon, Profile.Opponent, Profile.Idle, Profile.Flinch };
-					for (const auto& Pair : Profile.Resources) { Paths.AddUnique(Pair.Value); }
-					for (const auto& Asset : Paths)
-					{
-						if (!Asset.IsNull() && !Assets.GetAssetByObjectPath(Asset).IsValid())
-						{
-							Note(File, TEXT("DSK8214"), TEXT("Preview asset unavailable in this project: ") + Asset.ToString());
-						}
-					}
-				}
+				if (bCheckAssets) { CheckProfileAssets(File, Profile, Note); }
 				Bindings.Add(File, MoveTemp(Profile));
 				continue;
 			}

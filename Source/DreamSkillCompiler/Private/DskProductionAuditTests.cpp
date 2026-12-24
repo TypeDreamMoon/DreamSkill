@@ -102,6 +102,10 @@ namespace UE::DreamSkill::Compiler::ProductionTests
 		Audit.Run(Sources);
 		TestTrue(TEXT("Profile roots affect their entry without loading the mesh"), Audit.Passed() &&
 			Audit.AffectedSets(TEXT("Rig.preview.json")).Contains(TEXT("Base.dsks")));
+		Sources.Files.Add(TEXT("Rig.preview.json"), TEXT(R"({"Version":1,"Mesh":"/Engine/BasicShapes/Cube.Cube","Resources":{}})"));
+		Audit.Run(Sources, true);
+		TestTrue(TEXT("A present static mesh cannot serve as a preview character"), Audit.Problems.ContainsByPredicate(
+			[](const auto& P) { return P.Code == TEXT("DSK8223"); }));
 		Sources.Files.Add(TEXT("Base.preview.json"), TEXT(R"({"Version":2,"Base":"Missing.preview.json"})"));
 		Audit.Run(Sources);
 		TestTrue(TEXT("Missing preview parent reported"), !Audit.Passed() && Audit.Problems.ContainsByPredicate(

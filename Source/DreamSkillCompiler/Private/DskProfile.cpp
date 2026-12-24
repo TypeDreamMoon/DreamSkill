@@ -81,10 +81,11 @@ namespace UE::DreamSkill::Compiler
 				if (!Pair.Value) { return Bad(Key); }
 				const auto& Json = *Pair.Value;
 				if (Key == TEXT("Version") || Key == TEXT("Base")) { continue; }
-				if (Key == TEXT("Mesh") || Key == TEXT("Weapon") || Key == TEXT("Opponent") || Key == TEXT("Idle") || Key == TEXT("Flinch"))
+				if (Key == TEXT("Mesh") || Key == TEXT("Weapon") || Key == TEXT("Opponent") || Key == TEXT("Idle") || Key == TEXT("Flinch") || Key == TEXT("ReferencePose"))
 				{
 					auto& Target = Key == TEXT("Mesh") ? Result.Mesh : Key == TEXT("Weapon") ? Result.Weapon :
-						Key == TEXT("Opponent") ? Result.Opponent : Key == TEXT("Idle") ? Result.Idle : Result.Flinch;
+						Key == TEXT("Opponent") ? Result.Opponent : Key == TEXT("Idle") ? Result.Idle :
+						Key == TEXT("Flinch") ? Result.Flinch : Result.ReferencePose;
 					if (!Asset(Json, Target)) { return Bad(Key); }
 				}
 				else if (Key == TEXT("Socket"))

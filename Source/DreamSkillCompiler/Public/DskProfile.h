@@ -13,7 +13,7 @@ namespace UE::DreamSkill::Compiler
 		static constexpr int32 MaxBytes = 256 * 1024;
 		static constexpr int32 MaxResources = 512;
 
-		FSoftObjectPath Mesh, Weapon, Opponent, Idle, Flinch;
+		FSoftObjectPath Mesh, Weapon, Opponent, Idle, Flinch, ReferencePose;
 		FName Socket = TEXT("hand_r");
 		FTransform Grip = FTransform::Identity;
 		FTransform MeshToActor = FTransform::Identity;
