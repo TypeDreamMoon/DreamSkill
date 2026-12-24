@@ -71,7 +71,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.RegisteredTracks", TEXT("注册轨道"), "Timeline" },
 			{ "DreamSkill.Batch", TEXT("批量编辑"), "Details" },
 			{ "DreamSkill.Diagnostics", TEXT("诊断中心"), "Source" },
-			{ "DreamSkill.LiveDebugger", TEXT("PIE 调试"), "Replay" }
+			{ "DreamSkill.LiveDebugger", TEXT("PIE 调试"), "Replay" },
+			{ "DreamSkill.Compiled", TEXT("编译结果"), "Details" }
 		};
 	}
 
@@ -121,6 +122,7 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Batch)] = BatchPane();
 		PaneContent[int32(EPane::Diagnostics)] = DiagnosticsPane();
 		PaneContent[int32(EPane::LiveDebugger)] = SNew(SDskLiveDebugger).Workspace(Document);
+		PaneContent[int32(EPane::Compiled)] = CompiledPane();
 		PaneContent[int32(EPane::Rig)] = RigPane();
 		PaneContent[int32(EPane::Sandbox)] = SAssignNew(Battle, SDskSandbox, Document);
 		PaneContent[int32(EPane::Pair)] = SAssignNew(Paired, SDskPair);
@@ -260,6 +262,8 @@ namespace UE::DreamSkill::Editor
 		FLayoutExtender DebugTabs;
 		DebugTabs.ExtendLayout(FTabId("DreamSkill.Diagnostics"), ELayoutExtensionPosition::After,
 			FTabManager::FTab(FTabId("DreamSkill.LiveDebugger"), ETabState::ClosedTab));
+		DebugTabs.ExtendLayout(FTabId("DreamSkill.Details"), ELayoutExtensionPosition::After,
+			FTabManager::FTab(FTabId("DreamSkill.Compiled"), ETabState::ClosedTab));
 		Layout->ProcessExtensions(DebugTabs);
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
 		if (!Content && Layout != Default) { Content = PaneManager->RestoreFrom(Default, nullptr); }
@@ -274,6 +278,7 @@ namespace UE::DreamSkill::Editor
 	{
 		switch (Pane)
 		{
+		case EPane::Compiled: InspectCompiledAction(); break;
 		case EPane::Sandbox: bPlaying = false; break;
 		case EPane::Registered: Registered->Poll(); break;
 		case EPane::Batch: BatchPanel->Refresh(Document, Selected); break;

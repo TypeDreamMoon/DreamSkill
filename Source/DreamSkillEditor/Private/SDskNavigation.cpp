@@ -193,6 +193,7 @@ namespace UE::DreamSkill::Editor
 		Clip.Invalidate();
 		FString Slot, Action;
 		if (State.ToString().Split(TEXT("."), &Slot, &Action)) { Expanded.Add(FName(*Slot)); }
+		if (CompiledDetails || PaneManager->FindExistingLiveTab(FTabId("DreamSkill.Compiled"))) { InspectCompiledAction(); }
 		Preview->Configure(*Document, State);
 		Roles->Configure(Document->Set(), Document->FindAction(State), State);
 		Timeline->Populate(Document->FindAction(State), Document->Set().FrameRate, Preview->Shots().Markers(), Document->Set().Channels);

@@ -169,6 +169,7 @@ namespace UE::DreamSkill::Editor
 		AddStudioEntry(Menu, EStudioCommand::Validate, "Icons.Check", INVTEXT("校验整个技能集并定位问题"));
 		Menu.AddMenuEntry(INVTEXT("诊断中心"), INVTEXT("检查资源、源码与执行后端"), Icons::Get("Source"), PaneAction(EPane::Diagnostics));
 		Menu.AddMenuEntry(INVTEXT("资源绑定"), INVTEXT("查看预览资源"), Icons::Get("Bindings"), PaneAction(EPane::Bindings));
+		Menu.AddMenuEntry(INVTEXT("编译结果"), INVTEXT("使用 UE 细节面板检查当前动作的编译值，包括引用和展开后的片段。"), Icons::Get("Details"), PaneAction(EPane::Compiled));
 		Menu.AddMenuEntry(INVTEXT("注册轨道"), {}, Icons::Get("Timeline"), PaneAction(EPane::Registered));
 	}
 
