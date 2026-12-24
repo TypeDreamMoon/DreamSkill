@@ -88,6 +88,8 @@ namespace UE::DreamSkill::Editor::Tests
 		F.Request.Replacements.Add(TEXT("Cast"), Action->Value.Replace(TEXT("180ms"), TEXT("500ms")));
 		F.Request.Replacements.Add(TEXT("Edge"), Hit->Value.Replace(TEXT("20cm"), TEXT("45cm")));
 		if (!F.Plan.Prepare(*F.Doc, F.Catalog, F.Request, F.Error)) { AddError(F.Error); return false; }
+		TestTrue(TEXT("Review identifies original declaration and displayed timing change"),
+			F.Plan.Review().Contains(TEXT("Basic.dsk:")) && F.Plan.Review().Contains(TEXT("180ms")) && F.Plan.Review().Contains(TEXT("500ms")));
 		TestTrue(TEXT("Preview is a minimal child and has no disk effects"), F.Plan.SkillSource().Contains(TEXT("Skill Cold : Shot")) &&
 			F.Plan.SkillSource().Contains(TEXT("Override Action Cast")) && F.Plan.SkillSource().Contains(TEXT("Override Hit Edge")) &&
 			!F.Plan.SkillSource().Contains(TEXT("Override Name")) && !FPaths::FileExists(F.Root / TEXT("Cold.dsk")) &&

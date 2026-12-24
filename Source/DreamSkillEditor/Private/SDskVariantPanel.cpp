@@ -120,7 +120,7 @@ namespace UE::DreamSkill::Editor
 						+ SVerticalBox::Slot().AutoHeight().Padding(2, 3)
 						[SNew(STextBlock).Font(Studio::Font(9, true)).Text_Lambda([this]
 						{
-							return Plan.Ready() ? INVTEXT("预检通过    ·    待创建文件") : INVTEXT("母版展开值    ·    只读");
+							return Plan.Ready() ? INVTEXT("预检通过    ·    修改对照与待创建文件") : INVTEXT("母版展开值    ·    只读");
 						})]
 						+ SVerticalBox::Slot().FillHeight(1)
 						[SAssignNew(Comparison, SMultiLineEditableTextBox).Font(Font).IsReadOnly(true).AutoWrapText(false)]
@@ -339,7 +339,7 @@ namespace UE::DreamSkill::Editor
 		bSuccess = Plan.Prepare(*Doc, Base, Request, Message);
 		if (!bSuccess) { SelectMember(Current); return; }
 		Message = FString::Printf(TEXT("即将新增 %d 个文件，覆盖 %d 个成员。"), Plan.PreviewSource().IsEmpty() ? 2 : 3, Request.Replacements.Num());
-		FString Report = Request.SkillId + TEXT(".dsk\n") + Plan.SkillSource() + TEXT("\n") + Request.SetId + TEXT(".dsks\n") + Plan.SetSource();
+		FString Report = Plan.Review() + TEXT("\n") + Request.SkillId + TEXT(".dsk\n") + Plan.SkillSource() + TEXT("\n") + Request.SetId + TEXT(".dsks\n") + Plan.SetSource();
 		if (!Plan.PreviewSource().IsEmpty()) { Report += TEXT("\n") + Request.SetId + TEXT(".preview.json\n") + Plan.PreviewSource(); }
 		Comparison->SetText(FText::FromString(Report));
 	}

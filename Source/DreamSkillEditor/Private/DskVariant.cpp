@@ -4,7 +4,6 @@
 
 #include "DskExpand.h"
 #include "Algo/AnyOf.h"
-#include "DskProfile.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -200,6 +199,31 @@ namespace UE::DreamSkill::Editor::Variants
 		return true;
 	}
 
+	static FString DescribeOverride(const FMember& Member, const FString& Block)
+	{
+		FString Review = TEXT("\n") + Member.Label + TEXT("    ·    ") + Member.Source + TEXT("\n");
+		TArray<FString> Old, New;
+		Member.Value.ParseIntoArrayLines(Old, false);
+		Block.ParseIntoArrayLines(New, false);
+		int32 First = 0, LastA = Old.Num(), LastB = New.Num();
+		while (First < LastA && First < LastB && Old[First].Equals(New[First], ESearchCase::CaseSensitive)) { ++First; }
+		while (LastA > First && LastB > First && Old[LastA - 1].Equals(New[LastB - 1], ESearchCase::CaseSensitive))
+		{
+			--LastA;
+			--LastB;
+		}
+		if (LastA == First && LastB == First) { return Review + TEXT("  当前值相同。创建后此成员将独立于母版。\n"); }
+		// Keep large replacements bounded here. The complete generated source follows the summary.
+		auto Append = [&](const TArray<FString>& Lines, int32 Last, const TCHAR* Prefix)
+		{
+			for (int32 I = First; I < FMath::Min(Last, First + 4); ++I) { Review += Prefix + Lines[I].Left(180) + TEXT("\n"); }
+			if (Last > First + 4) { Review += FString::Printf(TEXT("  … 另有 %d 行\n"), Last - First - 4); }
+		};
+		Append(Old, LastA, TEXT("- "));
+		Append(New, LastB, TEXT("+ "));
+		return Review;
+	}
+
 	bool FPlan::Prepare(const FWorkspace& Doc, const FCatalog& Base, const FRequest& Options, FString& Error)
 	{
 		*this = {};
@@ -211,6 +235,7 @@ namespace UE::DreamSkill::Editor::Variants
 		SkillFile = Options.SkillId + TEXT(".dsk");
 		SetFile = Options.SetId + TEXT(".dsks");
 		Skill = TEXT("Skill ") + Options.SkillId + TEXT(" : ") + Base.Parent + TEXT("\n{\n");
+		Summary = Base.Slot.ToString() + TEXT("    ·    ") + Base.Parent + TEXT("  →  ") + Options.SkillId + TEXT("\n");
 		TArray<const FMember*> Edited;
 		for (const auto& Member : Base.Members)
 		{
@@ -218,6 +243,7 @@ namespace UE::DreamSkill::Editor::Variants
 			{
 				const FString Block = Edit->TrimStartAndEnd().Replace(TEXT("\r\n"), TEXT("\n")).Replace(TEXT("\r"), TEXT("\n"));
 				Skill += TEXT("    Override ") + Block.Replace(TEXT("\n"), TEXT("\n    ")) + TEXT("\n");
+				Summary += DescribeOverride(Member, Block);
 				Edited.Add(&Member);
 			}
 		}
@@ -268,15 +294,9 @@ namespace UE::DreamSkill::Editor::Variants
 			if (!ProfileRevision.IsEmpty())
 			{
 				Preview = TEXT("{\n    \"Version\": 2,\n    \"Base\": \"") + FPaths::GetCleanFilename(FDskPreviewProfile::Path(Parent)) + TEXT("\"\n}\n");
-				const FString File = FDskPreviewProfile::Path(SetFile);
-				Compiler::FResolvedProfile Resolved;
-				if (!Compiler::ResolveProfile(File, [&](const FString& Relative, FString& Text)
-				{
-					if (Relative == File) { Text = Preview; return true; }
-					const FString Path = Doc.Root() / Relative;
-					return Plain(Path) && IFileManager::Get().FileSize(*Path) <= Compiler::FResolvedProfile::MaxBytes &&
-						FFileHelper::LoadFileToString(Text, *Path);
-				}, Resolved, Error)) { return false; }
+				FDskPreviewProfile Resolved;
+				if (!FDskPreviewProfile::FromBase(Doc.Root() / SetFile, FPaths::GetCleanFilename(FDskPreviewProfile::Path(Parent)),
+					Resolved, Error)) { return false; }
 			}
 		}
 		Compiler::FCompiledSet Compiled;

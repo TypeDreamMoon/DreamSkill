@@ -40,11 +40,12 @@ namespace UE::DreamSkill::Editor::Variants
 		const FString& SkillSource() const { return Skill; }
 		const FString& SetSource() const { return Set; }
 		const FString& PreviewSource() const { return Preview; }
+		const FString& Review() const { return Summary; }
 		bool Install(const FWorkspace& Doc, FString& Path, FString& Error) const;
 
 	private:
 		FGuid Session;
-		FString BaseRevision, ProfileRevision, Skill, Set, Preview, SkillFile, SetFile, Fingerprint;
+		FString BaseRevision, ProfileRevision, Skill, Set, Preview, SkillFile, SetFile, Fingerprint, Summary;
 		TMap<FString, FString> Ancestors;
 		bool bCheckProfile = false;
 
