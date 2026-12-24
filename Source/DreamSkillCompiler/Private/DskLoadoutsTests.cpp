@@ -66,10 +66,10 @@ namespace UE::DreamSkill::Compiler::LoadoutTests
 		}
 	};
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProduction, "DreamSkill.Compiler.Loadouts.Production",
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskLoadoutProduction, "DreamSkill.Compiler.Loadouts.Production",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	bool FProduction::RunTest(const FString&)
+	bool FDskLoadoutProduction::RunTest(const FString&)
 	{
 		FFixture F;
 		if (!F.Preview())
@@ -105,10 +105,10 @@ namespace UE::DreamSkill::Compiler::LoadoutTests
 		return !HasAnyErrors();
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReject, "DreamSkill.Compiler.Loadouts.Reject",
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskLoadoutReject, "DreamSkill.Compiler.Loadouts.Reject",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	bool FReject::RunTest(const FString&)
+	bool FDskLoadoutReject::RunTest(const FString&)
 	{
 		auto Reject = [this](const TCHAR* Find, const TCHAR* Replace, const TCHAR* Code)
 		{

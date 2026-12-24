@@ -224,10 +224,10 @@ namespace UE::DreamSkill::Compiler
 
 namespace UE::DreamSkill::Compiler::LoadoutTests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTransactions, "DreamSkill.Compiler.Loadouts.Transactions",
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskLoadoutTransactions, "DreamSkill.Compiler.Loadouts.Transactions",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	bool FTransactions::RunTest(const FString&)
+	bool FDskLoadoutTransactions::RunTest(const FString&)
 	{
 		auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
 		const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".tmp") /
