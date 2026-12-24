@@ -66,6 +66,8 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		TMap<FString, FString> Imports;
 		FString Parent;
 
+		const FDocument& Effective() const { return Expanded.Root == INDEX_NONE ? Text : Expanded; }
+
 		const FNode* Original(FSpan Span) const
 		{
 			const int32 I = Algo::LowerBoundBy(Text.Nodes, Span.Offset, [](const FNode& N) { return N.Span.Offset; });
@@ -258,9 +260,21 @@ namespace UE::DreamSkill::Compiler::RefIndex
 				const FWords W(Doc.Tokens, Header.HeaderSpan);
 				Link(TEXT("Base"), Header.Base, Roots.FindRef(Source.Parent), Site(Doc.FilePath, W.Span(W.After(TEXT(":")))));
 			}
+			TMap<int32, FSymbols> TemplateParameters;
 			for (int32 I : Header.Children)
 			{
 				const auto& N = Doc.Nodes[I];
+				if (N.Kind == ENodeKind::Template)
+				{
+					const FWords Args(Doc.Tokens, N.ValueSpan);
+					for (int32 K = 1; K < Args.Tokens.Num(); K += 3)
+					{
+						const auto& Arg = *Args.Tokens[K];
+						const auto Position = Site(Doc.FilePath, Arg.Span);
+						TemplateParameters.FindOrAdd(I).Add(Arg.Text, Position);
+						Declare(TEXT("Argument"), N.Name + TEXT(".") + Arg.Text, Position);
+					}
+				}
 				const FSite Here = Site(Doc.FilePath, N.NameSpan);
 				const TCHAR* Type = N.Kind == ENodeKind::Template ? TEXT("Template") :
 					N.Kind == ENodeKind::Constant ? TEXT("Constant") : *N.Keyword;
@@ -284,11 +298,22 @@ namespace UE::DreamSkill::Compiler::RefIndex
 				if (N.Kind == ENodeKind::Import || N.Kind == ENodeKind::Template) { continue; }
 				const FSpan Range = N.Kind == ENodeKind::Transition ? N.GuardSpan : N.ValueSpan;
 				if (!Range.Length) { continue; }
+				const FSymbols* Arguments = nullptr;
+				for (int32 Parent = N.Parent; Parent != INDEX_NONE; Parent = Doc.Nodes[Parent].Parent)
+				{
+					Arguments = TemplateParameters.Find(Parent);
+					if (Arguments) { break; }
+				}
 				const FWords W(Doc.Tokens, Range);
 				for (int32 I = 0; I < W.Tokens.Num(); ++I)
 				{
 					const auto& Token = *W.Tokens[I];
 					if (!Token.Is(ETokenKind::Identifier) || W.At(I - 1, TEXT(".")) || W.At(I - 1, TEXT("@")) || W.At(I + 1, TEXT("="))) { continue; }
+					if (!W.At(I + 1, TEXT("(")) && Arguments && Arguments->Contains(Token.Text))
+					{
+						Link(TEXT("Argument"), Token.Text, Arguments->FindChecked(Token.Text), Site(Doc.FilePath, Token.Span));
+						continue;
+					}
 					const auto* Alias = Source.Imports.Find(Token.Text);
 					const bool bQualified = W.At(I + 1, TEXT(".")) && W.Tokens.IsValidIndex(I + 2);
 					if (bQualified != (Alias != nullptr)) { continue; }
@@ -298,6 +323,7 @@ namespace UE::DreamSkill::Compiler::RefIndex
 					const FNode* Decl = Owner && Owner->Text.Nodes[Owner->Text.Root].Kind == ENodeKind::Library ? Owner->Member(Key) : nullptr;
 					const bool bTemplate = W.At(Last + 1, TEXT("(")) && I == 0 && (N.Kind == ENodeKind::Action ||
 						N.Kind == ENodeKind::Hit || N.Kind == ENodeKind::Projectile || N.Kind == ENodeKind::Include);
+					if (!bTemplate && W.At(Last + 1, TEXT("("))) { continue; }
 					if ((!Decl && !Alias) || (Decl && Decl->Kind != (bTemplate ? ENodeKind::Template : ENodeKind::Constant))) { continue; }
 					Link(bTemplate ? TEXT("Template") : TEXT("Constant"), bQualified ? Token.Text + TEXT(".") + Key : Key,
 						Decl ? Site(Owner->Text.FilePath, Decl->NameSpan) : FSite(), Site(Doc.FilePath, W.Span(I, Last - I + 1)));
@@ -379,13 +405,15 @@ namespace UE::DreamSkill::Compiler::RefIndex
 					Scope.Slots.Add(Node.Name.ToLower(), Field);
 					Reach(File, Scope.File);
 					Link(TEXT("Skill"), Value, Roots.FindRef(File), Map(Doc, Node, Node.ValueSpan), Scope.File);
-					if (const auto* Source = Sources.Find(File)) { Scope.Skills.Add(Node.Name, &Source->Expanded); }
+					if (const auto* Source = Sources.Find(File)) { Scope.Skills.Add(Node.Name, &Source->Effective()); }
 				}
 				else if (Parent.Kind == ENodeKind::Group && Group == TEXT("Inputs"))
 				{
 					const auto Position = Map(Doc, Node, Node.ValueSpan);
 					Declare(TEXT("Input"), Value, Position);
-					Scope.Inputs.Add(Value.ToLower(), Position);
+					// Multiple physical inputs may share a trigger. Do not pick a declaration arbitrarily.
+					const FString Key = Value.ToLower();
+					Scope.Inputs.Add(Key, Scope.Inputs.Contains(Key) ? FSite() : Position);
 					Link(TEXT("Binding"), Node.Name, {}, Field, Scope.File);
 				}
 				else if (Parent.Kind == ENodeKind::Group && Group == TEXT("Channels"))
@@ -643,24 +671,25 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			for (auto& Pair : Sources)
 			{
 				Symbols(Pair.Value);
-				if (Pair.Key.EndsWith(TEXT(".dskl"))) { continue; }
+				if (Pair.Key.EndsWith(TEXT(".dsks"))) { Reach(Pair.Key, Pair.Key); }
+				// A plain source has no rewrites. In large folders keep one token/AST copy per such file.
+				if (Pair.Key.EndsWith(TEXT(".dskl")) || (Pair.Value.Parent.IsEmpty() && Pair.Value.Imports.IsEmpty())) { continue; }
 				TMap<FString, FDocument> Docs;
 				Gather(Pair.Key, Docs);
 				TArray<FIssue> Issues;
 				if (!Expand(Docs, Pair.Key, Pair.Value.Expanded, Issues))
 				{
 					// Keep direct source navigation usable for syntactically valid drafts.
-					Pair.Value.Expanded = Pair.Value.Text;
+					Pair.Value.Expanded = FDocument();
 				}
-				if (Pair.Key.EndsWith(TEXT(".dsks"))) { Reach(Pair.Key, Pair.Key); }
 			}
 			for (const auto& Pair : Sources)
 			{
-				if (Pair.Key.EndsWith(TEXT(".dsks"))) { Bind(Pair.Key, Pair.Value.Expanded); }
+				if (Pair.Key.EndsWith(TEXT(".dsks"))) { Bind(Pair.Key, Pair.Value.Effective()); }
 			}
 			for (const auto& Pair : Sources)
 			{
-				if (Pair.Key.EndsWith(TEXT(".dsk")) && !Impacts.Contains(Pair.Key)) { Bind(Pair.Key, Pair.Value.Expanded); }
+				if (Pair.Key.EndsWith(TEXT(".dsk")) && !Impacts.Contains(Pair.Key)) { Bind(Pair.Key, Pair.Value.Effective()); }
 			}
 			for (const auto& Pair : Routes)
 			{

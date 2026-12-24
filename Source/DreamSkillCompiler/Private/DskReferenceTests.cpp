@@ -61,7 +61,7 @@ namespace UE::DreamSkill::Compiler::ReferenceTests
 		Files.Add(TEXT("A/Focus.dstage"), TEXT("stage Focus\n  duration 0.24s\n  shots\n    Head local (0,0,0) rot (0,0,0) of Hero fov 45\n  camera\n    0s cut -> Head hard"));
 		Files.Add(TEXT("A/Frost.dsk"), TEXT("\uFEFFuse \"Lib.dskl\" as L\r\nSkill Frost : Base {\r\n")
 			TEXT("    Override Hit Strike = L.Hammer(L.Amount)\r\n    // L.Amount Attack.Cast\n}"));
-		Files.Add(TEXT("A/Lib.dskl"), TEXT("Library Lib {\n    Const Float Amount = 1.0\n    Template Hit Hammer(Float value) { Power = value }\n}"));
+		Files.Add(TEXT("A/Lib.dskl"), TEXT("Library Lib {\n    Const Float Amount = 1.0\n    Const Float value = 9.0\n    Template Hit Hammer(Float value) { Power = value }\n}"));
 		Files.Add(TEXT("B/Base.dsk"), TEXT("Skill Base { Action Cast { Duration = 90ms } }"));
 		Files.Add(TEXT("B/Core.dsks"), TEXT("SkillSet Core { Skills { Attack = Base } }"));
 		Files.Add(TEXT("../Base.dsk"), TEXT("Skill Base {}"));
@@ -76,6 +76,8 @@ namespace UE::DreamSkill::Compiler::ReferenceTests
 		TestTrue(TEXT("Reject foreign relative path"), Index.Find({}, TEXT("../Base.dsk")).IsEmpty());
 		TestTrue(TEXT("Alias-qualified callee"), Has(Rows, TEXT("Template"), TEXT("L.Hammer"), TEXT("A/Frost.dsk"), TEXT("A/Lib.dskl")));
 		TestTrue(TEXT("Alias-qualified argument"), Has(Rows, TEXT("Constant"), TEXT("L.Amount"), TEXT("A/Frost.dsk"), TEXT("A/Lib.dskl")));
+		TestTrue(TEXT("Template argument shadows the library constant"), Has(Rows, TEXT("Argument"), TEXT("value"), TEXT("A/Lib.dskl"), TEXT("A/Lib.dskl"))
+			&& !Has(Rows, TEXT("Constant"), TEXT("value"), TEXT("A/Lib.dskl"), TEXT("A/Lib.dskl")));
 		TestTrue(TEXT("Comments are not references"), Index.Find({}, TEXT("A/Frost.dsk"), 4).IsEmpty());
 		TestTrue(TEXT("Derived hit replaces only one binding"), Has(Rows, TEXT("Hit"), TEXT("Strike"), TEXT("A/Base.dsk"), TEXT("A/Frost.dsk"), TEXT("A/Ice.dsks"))
 			&& Has(Rows, TEXT("Hit"), TEXT("Strike"), TEXT("A/Base.dsk"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks")));
