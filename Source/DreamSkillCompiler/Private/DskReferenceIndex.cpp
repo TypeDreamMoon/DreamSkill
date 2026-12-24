@@ -96,6 +96,22 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		TArray<FToken> Tokens;
 	};
 
+	void ReadCaseSites(const FString& File, const FString& Text,
+		TFunctionRef<void(const TCHAR*, const FString&, const FReferenceSite&, const FString&)> Visit);
+
+	struct FCaseUse
+	{
+		FString Kind, Value;
+		FSite Position;
+		FString From;
+	};
+
+	struct FCaseSuite
+	{
+		FSymbols Sets;
+		TArray<FCaseUse> Uses;
+	};
+
 	struct FSetScope
 	{
 		FString File;
@@ -113,6 +129,7 @@ namespace UE::DreamSkill::Compiler::RefIndex
 		FSymbols Roots;
 		TMap<FString, FRouteSource> Routes;
 		TMap<FString, FStageSource> Stages;
+		TMap<FString, TArray<TSharedRef<FCaseSuite>>> Cases;
 
 		FBuilder(TArray<FSourceReference>& InRows, TMap<FString, TSet<FString>>& InImpacts)
 			: Rows(InRows), Impacts(InImpacts) {}
@@ -221,6 +238,22 @@ namespace UE::DreamSkill::Compiler::RefIndex
 
 		void Read(const FString& File, const FString& Body)
 		{
+			if (File.EndsWith(TEXT(".cases.json")))
+			{
+				// Keep one copy of the script even when it exercises dozens of weapon kits.
+				const auto Suite = MakeShared<FCaseSuite>();
+				ReadCaseSites(File, Body, [&](const TCHAR* Kind, const FString& Value, const FSite& Here, const FString& From)
+				{
+					if (FCString::Strcmp(Kind, TEXT("CaseSet")) == 0)
+					{
+						const auto Key = InFolder(File, Value + TEXT(".dsks"));
+						Suite->Sets.Add(Key, Here);
+						Cases.FindOrAdd(Key).Add(Suite);
+					}
+					else { Suite->Uses.Add(FCaseUse{Kind, Value, Here, From}); }
+				});
+				return;
+			}
 			const FString Ext = FPaths::GetExtension(File).ToLower();
 			if (Ext == TEXT("dstage") || Ext == TEXT("stage")) { ReadStage(File, Body); return; }
 			if (Ext == TEXT("dtr"))
@@ -705,6 +738,106 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			}
 		}
 
+		void BindCases(const FSetScope& Scope, const FDocument& Doc)
+		{
+			const auto* Suites = Cases.Find(Scope.File);
+			if (!Suites || Scope.File.IsEmpty()) { return; }
+
+			// Retain ambiguity rather than taking whichever edge or alias happened to be visited last.
+			FSymbols Aliases, Signals, Edges;
+			TSet<FString> Active;
+			auto AddUnique = [](FSymbols& Items, const FString& Key, const FSite& Position)
+			{
+				if (Items.Contains(Key)) { Items[Key] = FSite(); }
+				else { Items.Add(Key, Position); }
+			};
+			for (const auto& N : Doc.Nodes)
+			{
+				if (N.Kind == ENodeKind::Field && Doc.Nodes[N.Parent].Name == TEXT("Inputs"))
+				{
+					AddUnique(Aliases, N.Name.ToLower(), Map(Doc, N, N.NameSpan));
+				}
+			}
+			for (const auto& Pair : Scope.Skills)
+			{
+				const FDocument& Skill = *Pair.Value;
+				const bool bPassive = Skill.Nodes.ContainsByPredicate([&](const auto& N)
+				{
+					return N.Parent == Skill.Root && N.Name == TEXT("Type") && Skill.Slice(N.ValueSpan) == TEXT("Passive");
+				});
+				if (bPassive) { continue; }
+				for (const auto& N : Skill.Nodes)
+				{
+					if (N.Kind == ENodeKind::Action) { Active.Add(Pair.Key + TEXT(".") + N.Name); }
+					if (N.Kind != ENodeKind::Transition) { continue; }
+					const FString Id = Pair.Key + TEXT(".") + OwnerAction(Skill, N) + TEXT(".") + N.Name;
+					if (Scope.Replaced.Contains(Id.ToLower())) { continue; }
+					const auto Position = Map(Skill, N, N.NameSpan);
+					AddUnique(Edges, Id, Position);
+					if (N.Trigger != TEXT("Completed")) { AddUnique(Signals, N.Trigger.ToLower(), Position); }
+				}
+			}
+			if (const auto* Source = Routes.Find(Scope.Tree))
+			{
+				for (const auto& Route : Source->Tree.Routes)
+				{
+					const auto Id = Route.From + TEXT(".") + Route.Id;
+					if (Route.bOverride && !Scope.Edges.Contains(Id.ToLower())) { continue; }
+					const FWords W(Source->Tokens, Route.Span);
+					const auto Position = Site(Scope.Tree, W.Span(Route.bOverride ? 5 : 0));
+					AddUnique(Edges, Id, Position);
+					if (Route.Trigger != TEXT("Completed")) { AddUnique(Signals, Route.Trigger.ToLower(), Position); }
+				}
+			}
+
+			auto Resolve = [&](const FCaseUse& Use) -> FSite
+			{
+				if (Use.Kind == TEXT("CaseCommand"))
+				{
+					FString Input = Use.Value.ToLower();
+					Input.RemoveFromEnd(TEXT(".released"));
+					if (const auto* Alias = Aliases.Find(Input)) { return *Alias; }
+					if (const auto* Trigger = Scope.Inputs.Find(Input)) { return *Trigger; }
+					return Signals.FindRef(Use.Value.ToLower());
+				}
+				if (Use.Kind == TEXT("CaseState"))
+				{
+					return Active.Contains(Use.Value) ? Scope.Actions.FindRef(Use.Value.ToLower()) : FSite();
+				}
+				const bool bAction = Active.Contains(Use.From);
+				if (!bAction && Use.From != TEXT("Idle") && Use.From != TEXT("Hit") && Use.From != TEXT("Recover")) { return {}; }
+				const auto Suffix = TEXT(".") + Use.Value;
+				const auto* Match = Edges.Find(Use.From + Suffix);
+				// Group sources are expanded by the linker. Multiple matches are invalid even when IDs agree.
+				if (const auto* All = Edges.Find(TEXT("Alive.*") + Suffix))
+				{
+					if (Match) { return {}; }
+					Match = All;
+				}
+				if (bAction)
+				{
+					if (const auto* All = Edges.Find(TEXT("Active.*") + Suffix))
+					{
+						if (Match) { return {}; }
+						Match = All;
+					}
+				}
+				return Match ? *Match : FSite();
+			};
+			for (const auto& Suite : *Suites)
+			{
+				const auto& Here = Suite->Sets.FindChecked(Scope.File);
+				// These are consumers of a loaded set only. Never claim a missing or pending output.
+				Impacts.FindOrAdd(Here.File).Add(Scope.File);
+				Link(TEXT("CaseSet"), Doc.Nodes[Doc.Root].Name, Roots.FindRef(Scope.File), Here, Scope.File);
+				for (const auto& Use : Suite->Uses)
+				{
+					const auto Target = Resolve(Use);
+					if (!Target.File.IsEmpty()) { Link(*Use.Kind, Use.Value, Target, Use.Position, Scope.File); }
+				}
+			}
+		}
+
 		void Bind(const FString& File, const FDocument& Doc)
 		{
 			FSetScope Scope;
@@ -712,6 +845,7 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			else { Scope.Skills.Add(Doc.Nodes[Doc.Root].Name, &Doc); }
 			for (const auto& P : Scope.Skills) { ReadStates(*P.Value, P.Key, Scope); }
 			BindRoutes(Scope);
+			BindCases(Scope, Doc);
 			for (const auto& P : Scope.Skills) { ReadSkill(*P.Value, P.Key, Scope); }
 		}
 

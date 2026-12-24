@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskReferenceIndex.h"
+#include "DskRouteCases.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 
@@ -50,7 +51,7 @@ namespace UE::DreamSkill::Compiler::RefIndex
 				continue;
 			}
 			const FString& Id = Reader->GetIdentifier();
-			if (Owners.Num() && Owners.Last() != TEXT("WeaponsArray") && Id.IsEmpty()) { return false; }
+			if (Owners.Num() && !Owners.Last().EndsWith(TEXT("Array")) && Id.IsEmpty()) { return false; }
 			auto& Property = Out.AddDefaulted_GetRef();
 			Property.Type = Type;
 			Property.Key = Id;
@@ -67,6 +68,54 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			}
 		}
 		return Reader->GetErrorMessage().IsEmpty() && Owners.IsEmpty();
+	}
+
+	// Parse against the same strict schema as batch verification. No transient publication or
+	// simulation is necessary to navigate authored expectations in an unsaved text snapshot.
+	void ReadCaseSites(const FString& File, const FString& Text,
+		TFunctionRef<void(const TCHAR*, const FString&, const FReferenceSite&, const FString&)> Visit)
+	{
+		TArray<FString> Sets;
+		TArray<FIssue> Issues;
+		TArray<FSidecarField> Fields;
+		if (!ReadRouteCaseSets(File, Text, Sets, Issues) || !Properties(File, Text, Fields)) { return; }
+		FString Previous, Next;
+		for (const auto& Field : Fields)
+		{
+			const auto& Path = Field.Owners;
+			if (Path.Num() == 2 && Path[1] == TEXT("SetsArray"))
+			{
+				Visit(TEXT("CaseSet"), Field.Value, Field.Content, {});
+				continue;
+			}
+			if (Path.Num() < 2 || Path[1] != TEXT("CasesArray")) { continue; }
+			if (Path.Num() == 2 && Field.Type == EJsonNotation::ObjectStart)
+			{
+				Next = TEXT("Idle");
+				continue;
+			}
+			if (Path.Num() < 4 || Path[3] != TEXT("StepsArray")) { continue; }
+			if (Path.Num() == 4 && Field.Type == EJsonNotation::ObjectStart)
+			{
+				// An edge originates at the previous step's post-state, independent of JSON field order.
+				Previous = Next;
+				continue;
+			}
+			if (Field.Type != EJsonNotation::String) { continue; }
+			if (Path.Num() == 5 && Field.Key == TEXT("State"))
+			{
+				Next = Field.Value;
+				if (Next.Contains(TEXT("."))) { Visit(TEXT("CaseState"), Next, Field.Content, Previous); }
+			}
+			else if (Path.Num() == 5 && Field.Key == TEXT("Edge") && Field.Value != TEXT("None"))
+			{
+				Visit(TEXT("CaseEdge"), Field.Value, Field.Content, Previous);
+			}
+			else if (Path.Num() == 6 && Path[5] == TEXT("CommandsArray"))
+			{
+				Visit(TEXT("CaseCommand"), Field.Value, Field.Content, Previous);
+			}
+		}
 	}
 
 	static FString Peer(const FString& File, const FString& Name)
