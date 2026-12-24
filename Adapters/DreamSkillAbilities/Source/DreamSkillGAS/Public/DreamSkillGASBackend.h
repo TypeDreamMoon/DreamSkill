@@ -30,6 +30,9 @@ public:
 	virtual void Stop(const FDreamSkillActionHandle& Handle, bool bCancelled) override;
 	virtual void Abort(const FGuid& RequestId) override;
 	virtual bool HasTag(FName Tag) const override;
+#if WITH_EDITOR
+	virtual void DebugValues(TMap<FName, float>& Resources, TArray<FName>& Tags) const override;
+#endif
 
 	FGameplayAbilitySpecHandle FindSpec(FName Slot) const;
 

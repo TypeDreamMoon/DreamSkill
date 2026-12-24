@@ -7,6 +7,25 @@
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
 
+#if WITH_EDITOR
+void UDreamSkillGASBackend::DebugValues(TMap<FName, float>& Resources, TArray<FName>& Tags) const
+{
+	if (const auto* System = ASC.Get())
+	{
+		FGameplayTagContainer Owned;
+		System->GetOwnedGameplayTags(Owned);
+		for (const auto& Tag : Owned) { Tags.Add(Tag.GetTagName()); }
+		for (const auto& Pair : Costs.Attributes)
+		{
+			if (Pair.Value.IsValid() && System->HasAttributeSetForAttribute(Pair.Value))
+			{
+				Resources.Add(Pair.Key, System->GetNumericAttribute(Pair.Value));
+			}
+		}
+	}
+}
+#endif
+
 // Scoped to one synchronous Request. GAS can finish or reject inside TryActivateAbility,
 // so neither its return value nor a final Spec.IsActive() determines commitment.
 struct UDreamSkillGASBackend::FAttempt
