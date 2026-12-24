@@ -1,0 +1,25 @@
+{
+	"Version": 1,
+	"Mesh": "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple",
+	"MeshToActor": "0,0,-90|0,-90,0|1,1,1",
+	"Weapon": "/Engine/BasicShapes/Cube.Cube",
+	"Socket": "hand_r",
+	"Grip": "0,44,0|0,0,-90|0.022,0.07,1.12",
+	"Opponent": "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple",
+	"Idle": "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle",
+	"Flinch": "/Game/Characters/Mannequins/Anims/Rifle/HitReact/MM_HitReact_Front_Hvy_01.MM_HitReact_Front_Hvy_01",
+	"Resources": {
+		"AnimSet.Cut1": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01",
+		"AnimSet.Cut2": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02.MM_Attack_02",
+		"AnimSet.Cut3": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03.MM_Attack_03",
+		"AnimSet.Cut4": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01",
+		"AnimSet.Cut5": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack.MM_ChargedAttack",
+		"AnimSet.Heavy": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack.MM_ChargedAttack",
+		"AnimSet.Rise": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02.MM_Attack_02",
+		"AnimSet.Air": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03.MM_Attack_03",
+		"AnimSet.Rush": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03.MM_Attack_03",
+		"AnimSet.Guard": "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle",
+		"AnimSet.Counter": "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack.MM_ChargedAttack",
+		"AnimSet.Dodge": "/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Dash.MM_Dash"
+	}
+}

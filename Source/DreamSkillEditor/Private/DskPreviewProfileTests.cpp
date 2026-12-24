@@ -10,6 +10,12 @@
 #include "DskSkillTransfer.h"
 #include "DskWorkspace.h"
 #include "Interfaces/IPluginManager.h"
+#include "SDskPreview.h"
+#include "Animation/AnimSequence.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 
 namespace UE::DreamSkill::Editor::Tests
 {
@@ -48,6 +54,54 @@ namespace UE::DreamSkill::Editor::Tests
 		TestFalse(TEXT("No script classes"), Data.Write(Entry, Revision, Error));
 		TestTrue(TEXT("Failed writes preserve disk state"), FDskPreviewProfile::Read(Entry, Copy, Old, Error)
 			&& Copy.Socket == TEXT("hand_l") && Old == Revision);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPreviewProfileWardrobe, "DreamSkill.Editor.PreviewProfile.GlassCourt",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+	bool FPreviewProfileWardrobe::RunTest(const FString&)
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		if (!Plugin) { return false; }
+		const FString Root = Plugin->GetBaseDir() / TEXT("Examples/Playground");
+		const auto Panel = SNew(SDskPreview);
+		const auto Controls = Panel->BindingPanel();
+		for (bool bLance : {false, true})
+		{
+			const FString Entry = Root / (bLance ? TEXT("CourtLance.dsks") : TEXT("CourtBlade.dsks"));
+			FWorkspace Doc;
+			FString Error;
+			if (!Doc.Open(Entry, Error) || !Doc.Valid()) { AddError(TEXT("Could not open ") + Entry + TEXT(": ") + Error); return false; }
+			const FString Fingerprint = Doc.Set().Fingerprint;
+			Panel->Configure(Doc, TEXT("Air.Cast"));
+			auto* Body = Panel->PreviewBody();
+			auto* Weapon = Panel->PreviewWeapon();
+			if (!TestNotNull(TEXT("Opening the set installs the hero"), Body) ||
+				!TestNotNull(TEXT("Weapon proxy restored"), Weapon))
+			{
+				Panel->RestoreProfile(Error);
+				if (!Error.IsEmpty()) { AddError(Error); }
+				return false;
+			}
+			TestEqual(TEXT("Loadout mesh"), Body->GetSkinnedAsset()->GetName(),
+				FString(bLance ? TEXT("SKM_Quinn_Simple") : TEXT("SKM_Manny_Simple")));
+			TestEqual(TEXT("Weapon mesh"), Weapon->GetStaticMesh()->GetName(), FString(bLance ? TEXT("Cylinder") : TEXT("Cube")));
+			TestTrue(TEXT("Ready for sparring"), Panel->Arena->DefaultMesh() && Panel->Arena->DefaultIdle() && Panel->Arena->DefaultFlinch());
+			TestEqual(TEXT("All animation slots"), Panel->PreviewProfile().Resources.Num(), 12);
+			Panel->Configure(Doc, TEXT("Ultimate.Cast"));
+			Panel->Sample(1450);
+			const FTransform First = Weapon->GetComponentTransform();
+			TestTrue(TEXT("Follows the right hand"), Weapon->IsVisible() && First.Equals(
+				Panel->PreviewProfile().Grip * Body->GetSocketTransform(TEXT("hand_r")), 1.e-3));
+			Panel->Sample(150);
+			TestFalse(TEXT("Pose drives the weapon"), Weapon->GetComponentTransform().Equals(First, 1.e-3));
+			Panel->Sample(1450);
+			TestTrue(TEXT("Seeking is repeatable"), Weapon->GetComponentTransform().Equals(First, 1.e-3));
+			TestTrue(TEXT("Document remains unchanged"), !Doc.Dirty() && Fingerprint == Doc.Set().Fingerprint);
+			Panel->ClearBindings();
+			TestTrue(TEXT("No cross-document actors"), !Panel->PreviewBody() && !Panel->PreviewWeapon() && !Panel->Arena->DefaultMesh());
+		}
 		return true;
 	}
 }
