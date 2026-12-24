@@ -42,6 +42,7 @@ namespace UE::DreamSkill::Compiler
 		TArray<FSourceReference> Find(const FString& Query, const FString& File = {}, int32 Line = 0, int32 Column = 0) const;
 
 	private:
+		void AddCompanions(const TMap<FString, FString>& Files, const TMap<FString, FReferenceSite>& Roots);
 		FString SourceRoot;
 		TMap<FString, TSet<FString>> Impacts;
 		FString Relative(const FString& File) const;

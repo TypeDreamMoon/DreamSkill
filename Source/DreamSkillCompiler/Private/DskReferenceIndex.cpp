@@ -707,6 +707,7 @@ namespace UE::DreamSkill::Compiler
 			if (!Path.IsEmpty()) { Builder.Read(Path, Files.FindChecked(Name)); }
 		}
 		Builder.Index();
+		AddCompanions(Files, Builder.Roots);
 		auto Less = [](const auto& A, const auto& B)
 		{
 			if (A.Use.File != B.Use.File) { return A.Use.File < B.Use.File; }
