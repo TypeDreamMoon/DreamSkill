@@ -41,6 +41,14 @@ For a manual install, copy the desired folders from Adapters to the project's Pl
 
 The second press waits for the Link window. At 200 ms, Step.Lean changes to Step.Pivot. At 550 ms, the skill finishes. Click a round to inspect the playhead and source. Click a graph edge to inspect the transition. Drag a clip or its right edge to edit timing. Shift disables frame snapping. Validate before saving the current file.
 
+## Production workflow
+
+Open **示例 → 角色与武器套装示例** to compare [two weapons and two attack variants](Examples/Production/README.md). **制作** groups loadout composition, shared character previews, inherited members and directory review. Use Ctrl+Shift+F at a symbol in the source view to follow declarations and uses across skills, libraries, routes, stage tracks, preview profiles and replay cases.
+
+A source directory can contain three optional authoring files. A *.loadouts.json manifest generates regular .dsks files with explicit slot overrides. A *.preview.json file can inherit its mesh and resources from a sibling. A *.cases.json file replays a sequence of commands and checks states and transitions against each selected set. These companions do not introduce runtime dependencies. Migrate a managed set through the workspace to carry the related family and its regression cases together.
+
+The existing `-run=DreamSkill -Check -Root=...` command checks syntax. The new `-Audit -Root=...` mode also compiles the sets, verifies generated files and runs the cases. See the [production guide](Examples/Production/README.md) for command lines, report fields and limitations.
+
 ## Workspace
 
 **文件 → 从模板创建** opens the [six built-in templates and project template guide](Resources/Templates/README.md). Pick a template, review the source and dependencies, optionally bind preview assets, then create a set in a new folder. **文件 → 迁移副本** copies a validated draft and saved preview references. Move the underlying assets separately.
