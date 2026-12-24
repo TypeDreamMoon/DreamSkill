@@ -29,6 +29,9 @@ struct DREAMSKILLRUNTIME_API FDreamSkillArbitration
 	double ActionTime(int64 At) const;
 	TFunction<bool(FName)> HasTag;
 	TFunction<bool(const FString&)> Evaluate;
+#if WITH_EDITOR
+	TFunction<void(const FDreamSkillRoute&, const TCHAR*)> DebugFiltered;
+#endif
 
 	FDreamSkillChoice Choose(const TArray<FDreamSkillRoute>& Routes, const FDreamSkillInput& Input) const;
 };

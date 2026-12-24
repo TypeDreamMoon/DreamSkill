@@ -147,7 +147,13 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 			{
 				// Window endpoints are in action time. Input lifetime remains on the input clock.
 				// Map the sampled interval back to the first integer tick reaching each boundary.
-				if (LocalMs < PreviousLocalMs || LocalMs < Window->StartMs || PreviousLocalMs >= Window->EndMs) continue;
+				if (LocalMs < PreviousLocalMs || LocalMs < Window->StartMs || PreviousLocalMs >= Window->EndMs)
+				{
+#if WITH_EDITOR
+					if (DebugFiltered) { DebugFiltered(Route, TEXT("OutsideWindow")); }
+#endif
+					continue;
+				}
 				auto CrossedAt = [&](int32 Boundary) -> int64
 				{
 					if (Boundary <= PreviousLocalMs) return Previous;
@@ -164,7 +170,13 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 		}
 
 		Item.Order = Category(Edge.Trigger, Window);
-		if (bPending && Item.Order < EOrder::Interrupt) continue;
+		if (bPending && Item.Order < EOrder::Interrupt)
+		{
+#if WITH_EDITOR
+			if (DebugFiltered) { DebugFiltered(Route, TEXT("Pending")); }
+#endif
+			continue;
+		}
 		Item.Priority = Edge.Priority;
 		if (Item.Order == EOrder::Complete && bCompleted)
 		{
@@ -184,9 +196,21 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 					Item.Command = Cmd.Id;
 				}
 			}
-			if (!Item.Command) continue;
+			if (!Item.Command)
+			{
+#if WITH_EDITOR
+				if (DebugFiltered) { DebugFiltered(Route, TEXT("NoEligibleCommand")); }
+#endif
+				continue;
+			}
 		}
-		if (!Passes(*this, Edge.Guard)) continue;
+		if (!Passes(*this, Edge.Guard))
+		{
+#if WITH_EDITOR
+			if (DebugFiltered) { DebugFiltered(Route, TEXT("Guard")); }
+#endif
+			continue;
+		}
 		const int32 Order = Choice.Candidates == 0 ? 1 : Item.Compare(Best);
 		++Choice.Candidates;
 		if (Order > 0)

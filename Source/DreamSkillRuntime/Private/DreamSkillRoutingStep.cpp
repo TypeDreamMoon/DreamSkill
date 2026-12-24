@@ -19,6 +19,9 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 		else if (Skills && Skills->HasQueuedRevision()) { Skills->TryInstallRevision(); }
 	};
 	const int64 Previous = NowMs;
+#if WITH_EDITOR
+	OnDebugStep.Broadcast(Now, Context);
+#endif
 	NowMs = Now;
 	const bool bWasRecovering = Logical == TEXT("Recover");
 	Skills->AdvancePending(int32(FMath::Min<int64>(Now - Previous, MAX_int32)));
@@ -81,14 +84,45 @@ bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 	{
 		Input.DiscardBlocked([&](const FDreamSkillCommand& Cmd)
 		{
-			return Cmd.Source == Active && Cmd.At >= Previous && Cmd.At <= Now &&
+			const bool bBlocked = Cmd.Source == Active && Cmd.At >= Previous && Cmd.At <= Now &&
 				Skills->Controls.IsBlocked(Skills->ActiveSlot(), Active.ActionId, int64(Frame.ActionTime(Cmd.At)), Cmd.Trigger);
+#if WITH_EDITOR
+			if (bBlocked) { Skills->OnDebugEvent.Broadcast(TEXT("Blocked"), Cmd.Trigger, TEXT("ControlLock")); }
+#endif
+			return bBlocked;
 		});
 	}
+#if WITH_EDITOR
+	if (OnDebugFilter.IsBound() && !Input.Commands().IsEmpty())
+	{
+		Frame.DebugFiltered = [&](const FDreamSkillRoute& Route, const TCHAR* Reason)
+		{
+			const auto& Edge = Route.Edge;
+			for (const auto& Cmd : Input.Commands())
+			{
+				if (Cmd.Trigger != Edge.Trigger || Cmd.Source != Frame.Current || Cmd.At > Now) { continue; }
+				const auto* Window = Frame.Action ? Frame.Action->FindWindow(Edge.Window) : nullptr;
+				const int32 Local = Frame.LocalMs;
+				FString Why = Reason;
+				if (Window)
+				{
+					if (Local < Window->StartMs) { Why += FString::Printf(TEXT(" opens in %dms"), Window->StartMs - Local); }
+					Why += FString::Printf(TEXT(" %s [%d,%d)ms"), *Edge.Window.ToString(), Window->StartMs, Window->EndMs);
+				}
+				OnDebugFilter.Broadcast(FString::Printf(TEXT("#%llu %s %s -> %s %s %s %s:%d"), Cmd.Id,
+					*Cmd.Trigger.ToString(), *Route.From.ToString(), *Edge.Target.ToString(), *Why, *Edge.Guard,
+					*Edge.SourceFile, Edge.SourceLine));
+			}
+		};
+	}
+#endif
 	auto Choice = Frame.Choose(Routes, Input);
 	if (Choice.Index == INDEX_NONE && Choice.Candidates != 0)
 	{
 		Failure = TEXT("Ambiguous route selection in ") + Logical.ToString();
+#if WITH_EDITOR
+		OnDebugFilter.Broadcast(Failure);
+#endif
 		return false;
 	}
 

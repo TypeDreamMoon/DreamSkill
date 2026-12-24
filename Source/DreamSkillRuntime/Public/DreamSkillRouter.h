@@ -47,6 +47,18 @@ public:
 	int32 ConsumedInputs() const { return InputCount; }
 	const TArray<FDreamSkillRouteTrace>& Trace() const { return History; }
 	const FString& LastError() const { return Failure; }
+#if WITH_EDITOR
+	/** Read-only taps for a selected PIE component. Never modify the router in a callback. */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FDebugInput, FName, int64, uint64);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FDebugStep, int64, const FDreamSkillContext&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FDebugRoute, const FDreamSkillRouteTrace&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FDebugFilter, const FString&);
+	FDebugInput OnDebugInput;
+	FDebugStep OnDebugStep;
+	FDebugRoute OnDebugRoute;
+	FDebugFilter OnDebugFilter;
+	const TArray<FDreamSkillCommand>& DebugBuffer() const { return Input.Commands(); }
+#endif
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;

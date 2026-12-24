@@ -94,7 +94,13 @@ FName UDreamSkillRouter::Observed() const
 
 uint64 UDreamSkillRouter::Push(FName Trigger, int64 At)
 {
-	if (!Skills || Skills->ClockOwner.Get() != this || bInStep || At < NowMs || Logical == TEXT("Dead")) { return 0; }
+	if (!Skills || Skills->ClockOwner.Get() != this || bInStep || At < NowMs || Logical == TEXT("Dead"))
+	{
+#if WITH_EDITOR
+		OnDebugInput.Broadcast(Trigger, At, 0);
+#endif
+		return 0;
+	}
 	// Both the authored input symbol (IA_Bow) and the logical trigger can be submitted.
 	FString Base = Trigger.ToString();
 	const bool bReleased = Base.RemoveFromEnd(TEXT(".Released"));
@@ -102,7 +108,11 @@ uint64 UDreamSkillRouter::Push(FName Trigger, int64 At)
 	{
 		Trigger = bReleased ? FName(*(Mapped->ToString() + TEXT(".Released"))) : *Mapped;
 	}
-	return Input.Push(Trigger, At, Skills->Current());
+	const uint64 Id = Input.Push(Trigger, At, Skills->Current());
+#if WITH_EDITOR
+	OnDebugInput.Broadcast(Trigger, At, Id);
+#endif
+	return Id;
 }
 
 bool UDreamSkillRouter::Grant(const FDreamSkillActionHandle& Expected, FName Name)
@@ -110,6 +120,9 @@ bool UDreamSkillRouter::Grant(const FDreamSkillActionHandle& Expected, FName Nam
 	if (!Skills || Skills->ClockOwner.Get() != this || !Skills->IsActiveSkill() || Expected != Skills->Current() || Expected != Active ||
 		Name.IsNone() || Grants.Contains(Name)) { return false; }
 	Grants.Add(Name);
+#if WITH_EDITOR
+	Skills->OnDebugEvent.Broadcast(TEXT("Grant"), Name, NAME_None);
+#endif
 	return true;
 }
 
@@ -214,4 +227,7 @@ void UDreamSkillRouter::Record(FDreamSkillRouteTrace Row)
 	Row.To = Logical;
 	if (History.Num() >= 256) { History.RemoveAt(0, 1, EAllowShrinking::No); }
 	History.Add(MoveTemp(Row));
+#if WITH_EDITOR
+	OnDebugRoute.Broadcast(History.Last());
+#endif
 }
