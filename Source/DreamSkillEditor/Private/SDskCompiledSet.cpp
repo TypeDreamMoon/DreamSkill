@@ -50,18 +50,18 @@ namespace UE::DreamSkill::Editor
 		if (Path.IsEmpty())
 		{
 			auto* Desktop = FDesktopPlatformModule::Get();
-			TArray<FString> Files;
+			TArray<FString> ChosenPaths;
 			const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
 			const FString Folder = Plugin ? Plugin->GetBaseDir() / TEXT("Examples") : FPaths::ProjectDir();
 			if (!Desktop || !Desktop->OpenFileDialog(FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
-				TEXT("定位技能集源码"), Folder, FPaths::GetCleanFilename(Asset.SourceFile), TEXT("Skill set (*.dsks)|*.dsks"), 0, Files)
-				|| !Files.Num()) { return; }
-			if (!SourceLink::Matches(Asset, Files[0], true))
+				TEXT("定位技能集源码"), Folder, FPaths::GetCleanFilename(Asset.SourceFile), TEXT("Skill set (*.dsks)|*.dsks"), 0, ChosenPaths)
+				|| !ChosenPaths.Num()) { return; }
+			if (!SourceLink::Matches(Asset, ChosenPaths[0], true))
 			{
 				Status = TEXT("所选文件的技能集、来源或内容与资产不匹配。可用「文件 → 打开技能集」单独编辑。");
 				return;
 			}
-			Path = Files[0];
+			Path = ChosenPaths[0];
 		}
 		if (!Document->Root().IsEmpty() && FPaths::IsSamePath(Document->Root() / Document->EntryFile(), Path))
 		{
