@@ -45,6 +45,7 @@ namespace UE::DreamSkill::Editor::Variants
 	private:
 		FGuid Session;
 		FString BaseRevision, ProfileRevision, Skill, Set, Preview, SkillFile, SetFile, Fingerprint;
+		TMap<FString, FString> Ancestors;
 		bool bCheckProfile = false;
 
 		bool CheckInputs(const FWorkspace& Doc, FString& Error) const;

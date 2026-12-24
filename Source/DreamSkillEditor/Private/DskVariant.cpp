@@ -3,11 +3,18 @@
 #include "DskVariant.h"
 
 #include "DskExpand.h"
+#include "Algo/AnyOf.h"
+#include "DskProfile.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "DskPreviewProfile.h"
 #include "DskSkillTransfer.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/Archive.h"
 
 namespace UE::DreamSkill::Editor::Variants
 {
@@ -116,6 +123,30 @@ namespace UE::DreamSkill::Editor::Variants
 		IFileManager::Get().FindFiles(Existing, *(Root / TEXT("*")), true, true);
 		for (const auto& File : Existing)
 		{
+			if (File.EndsWith(TEXT(".loadouts.json")))
+			{
+				const FString Manifest = Root / File;
+				TSharedPtr<FJsonObject> Recipe;
+				const TSharedPtr<FJsonObject>* Loadouts = nullptr;
+				FString Source;
+				if (!Plain(Manifest) || IFileManager::Get().FileSize(*Manifest) > 16 * 1024 * 1024 ||
+					!FFileHelper::LoadFileToString(Source, *Manifest) ||
+					!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Recipe) || !Recipe ||
+					!Recipe->TryGetObjectField(TEXT("Loadouts"), Loadouts) || !Loadouts || !Loadouts->IsValid())
+				{
+					Error = TEXT("无法核验装配清单中的保留名称  ") + File;
+					return false;
+				}
+				for (const auto& Pair : (*Loadouts)->Values)
+				{
+					const FString Reserved(*Pair.Key);
+					if (Reserved == Set || Reserved == Skill)
+					{
+						Error = TEXT("名称已被装配清单保留  ") + File + TEXT("  ·  ") + Reserved;
+						return false;
+					}
+				}
+			}
 			const FString Ext = FPaths::GetExtension(File);
 			const FString Stem = FPaths::GetBaseFilename(File);
 			if (((Ext == TEXT("dsk") || Ext == TEXT("dsks") || Ext == TEXT("dskl")) && (Stem == Skill || Stem == Set))
@@ -155,7 +186,12 @@ namespace UE::DreamSkill::Editor::Variants
 			FDskPreviewProfile Profile;
 			FString Revision;
 			if (!FDskPreviewProfile::Read(Doc.Root() / Doc.EntryFile(), Profile, Revision, Error)) { return false; }
-			if (!ProfileRevision.Equals(Revision, ESearchCase::CaseSensitive))
+			if (!ProfileRevision.Equals(Revision, ESearchCase::CaseSensitive) || Ancestors.Num() != Profile.Ancestors.Num() ||
+				Algo::AnyOf(Ancestors, [&Profile](const auto& Pair)
+				{
+					const FString* Saved = Profile.Ancestors.Find(Pair.Key);
+					return !Saved || !Saved->Equals(Pair.Value, ESearchCase::CaseSensitive);
+				}))
 			{
 				Error = TEXT("角色预览配置已变化，请重新预检。");
 				return false;
@@ -228,9 +264,19 @@ namespace UE::DreamSkill::Editor::Variants
 			const FString Parent = Doc.Root() / Doc.EntryFile();
 			FDskPreviewProfile Profile;
 			if (!FDskPreviewProfile::Read(Parent, Profile, ProfileRevision, Error)) { return false; }
+			Ancestors = Profile.Ancestors;
 			if (!ProfileRevision.IsEmpty())
 			{
 				Preview = TEXT("{\n    \"Version\": 2,\n    \"Base\": \"") + FPaths::GetCleanFilename(FDskPreviewProfile::Path(Parent)) + TEXT("\"\n}\n");
+				const FString File = FDskPreviewProfile::Path(SetFile);
+				Compiler::FResolvedProfile Resolved;
+				if (!Compiler::ResolveProfile(File, [&](const FString& Relative, FString& Text)
+				{
+					if (Relative == File) { Text = Preview; return true; }
+					const FString Path = Doc.Root() / Relative;
+					return Plain(Path) && IFileManager::Get().FileSize(*Path) <= Compiler::FResolvedProfile::MaxBytes &&
+						FFileHelper::LoadFileToString(Text, *Path);
+				}, Resolved, Error)) { return false; }
 			}
 		}
 		Compiler::FCompiledSet Compiled;
@@ -253,6 +299,106 @@ namespace UE::DreamSkill::Editor::Variants
 			return false;
 		}
 		Fingerprint = Compiled.Fingerprint;
+		return true;
+	}
+
+	bool FPlan::Install(const FWorkspace& Doc, FString& Path, FString& Error) const
+	{
+		Error.Reset();
+		Path.Reset();
+		if (!Ready()) { Error = TEXT("请先预检。"); return false; }
+		if (!CheckInputs(Doc, Error) ||
+			!NamesFree(Doc.Root(), FPaths::GetBaseFilename(SkillFile), FPaths::GetBaseFilename(SetFile), Error)) { return false; }
+
+		struct FNewFile
+		{
+			FString Target, Temp;
+			TArray<uint8> Bytes;
+			bool bInstalled = false;
+
+			bool Matches(const FString& Location) const
+			{
+				TArray<uint8> Actual;
+				return FFileHelper::LoadFileToArray(Actual, *Location) && Actual == Bytes;
+			}
+		};
+
+		const FString Entry = Doc.Root() / SetFile;
+		TArray<FNewFile> Outputs;
+		auto Add = [&](const FString& Target, const FString& Text)
+		{
+			FNewFile& File = Outputs.AddDefaulted_GetRef();
+			File.Target = Target;
+			const FTCHARToUTF8 UTF8(*Text);
+			File.Bytes.Append(reinterpret_cast<const uint8*>(UTF8.Get()), UTF8.Length());
+		};
+		Add(Doc.Root() / SkillFile, Skill);
+		if (!Preview.IsEmpty()) { Add(FDskPreviewProfile::Path(Entry), Preview); }
+		Add(Entry, Set);
+
+		IPlatformFile& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		const FString Suffix = TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
+		const bool bSuccess = [&]
+		{
+			for (auto& File : Outputs)
+			{
+				const FString Staging = File.Target + Suffix;
+				TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*Staging, FILEWRITE_NoReplaceExisting));
+				if (!Writer) { Error = TEXT("无法创建暂存文件  ") + Staging; return false; }
+				File.Temp = Staging;
+				Writer->Serialize(File.Bytes.GetData(), File.Bytes.Num());
+				if (!Writer->Close() || Writer->IsError() || Writer->IsCriticalError() || !File.Matches(Staging))
+				{
+					Error = TEXT("无法完成暂存  ") + File.Target;
+					return false;
+				}
+			}
+			// Never replace a user file. Commit the discoverable set last.
+			if (!CheckInputs(Doc, Error)) { return false; }
+			for (auto& File : Outputs)
+			{
+				if (!Plain(File.Target) || Disk.FileExists(*File.Target) || !Disk.MoveFile(*File.Target, *File.Temp))
+				{
+					Error = TEXT("无法创建文件，请检查新出现的重名文件或权限  ") + File.Target;
+					return false;
+				}
+				File.bInstalled = true;
+				File.Temp.Reset();
+			}
+			FWorkspace Reload;
+			if (!Reload.Open(Entry, Error) || !Reload.Valid() || Reload.Set().Fingerprint != Fingerprint)
+			{
+				Error = TEXT("写入后的技能集与预检不一致，正在回滚。");
+				return false;
+			}
+			if (!Preview.IsEmpty())
+			{
+				FDskPreviewProfile Profile;
+				FString Revision;
+				if (!FDskPreviewProfile::Read(Entry, Profile, Revision, Error) || Revision.IsEmpty()) { return false; }
+			}
+			if (!CheckInputs(Doc, Error)) { return false; }
+			for (const auto& File : Outputs)
+			{
+				if (!File.Matches(File.Target)) { Error = TEXT("写入时检测到外部修改  ") + File.Target; return false; }
+			}
+			return true;
+		}();
+
+		if (!bSuccess)
+		{
+			for (int32 I = Outputs.Num() - 1; I >= 0; --I)
+			{
+				const auto& File = Outputs[I];
+				if (!File.Temp.IsEmpty() && !Disk.DeleteFile(*File.Temp)) { Error += TEXT("\n请检查暂存文件  ") + File.Temp; }
+				if (File.bInstalled && (!Plain(File.Target) || !File.Matches(File.Target) || !Disk.DeleteFile(*File.Target)))
+				{
+					Error += TEXT("\n文件被占用或外部修改，已保留  ") + File.Target;
+				}
+			}
+			return false;
+		}
+		Path = Entry;
 		return true;
 	}
 }
