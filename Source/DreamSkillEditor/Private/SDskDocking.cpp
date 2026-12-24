@@ -321,6 +321,12 @@ namespace UE::DreamSkill::Editor
 
 	void SDskWorkspace::ExamplesMenu(FMenuBuilder& Menu)
 	{
+		Menu.BeginSection("Court", INVTEXT("Glass Court  ·  大招与处决"));
+		Menu.AddMenuEntry(INVTEXT("剑士 Lyra"), INVTEXT("打开 CourtBlade，定位 Zenith 蓄力镜头"), Icons::Get("Skills"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenCourt(false); })));
+		Menu.AddMenuEntry(INVTEXT("长枪 Sol"), INVTEXT("打开 CourtLance，定位 Zenith 蓄力镜头"), Icons::Get("Skills"),
+			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenCourt(true); })));
+		Menu.EndSection();
 		Menu.AddMenuEntry(INVTEXT("摄影机轨迹示例"), INVTEXT("编辑环绕与推轨镜头，在画中画查看最终机位"), Icons::Get("Preview"),
 			FUIAction(FExecuteAction::CreateSPLambda(SharedThis(this), [this] { OpenCameraRig(); })));
 		Menu.AddMenuEntry(INVTEXT("星海终焉示例"), INVTEXT("对照观看者策略与本地镜头回场"), Icons::Get("Preview"),

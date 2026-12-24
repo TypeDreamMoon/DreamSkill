@@ -48,6 +48,24 @@ namespace UE::DreamSkill::Editor
 		Status = TEXT("已创建并校验  ") + State.ToString() + TEXT("    ·    在输入回放中运行新技能");
 	}
 
+	bool SDskWorkspace::OpenCourt(bool bLance)
+	{
+		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));
+		if (!Plugin || !ConfirmDiscard()) { return false; }
+		const FString Base = Plugin->GetBaseDir() / TEXT("Examples/Playground");
+		if (!Open(Base / (bLance ? TEXT("CourtLance.dsks") : TEXT("CourtBlade.dsks")))) { return false; }
+		const FName Cast(TEXT("Ultimate.Cast"));
+		const auto* Action = Document->FindAction(Cast);
+		if (!Action) { return false; }
+		Select(Cast, Action->Markers.FindRef(TEXT("Charge")));
+		FocusPane(EPane::Skills);
+		FocusPane(EPane::Details);
+		FocusPane(EPane::Timeline);
+		FocusPane(EPane::Preview);
+		Preview->SetViewPolicy(EDreamSkillViewPolicy::Authored);
+		return true;
+	}
+
 	bool SDskWorkspace::OpenStarfall()
 	{
 		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamSkill"));

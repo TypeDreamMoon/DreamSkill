@@ -22,7 +22,7 @@ class SWindow;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FRoleDiagnostics; }
+	namespace Tests { class FCourtWorkspace; class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FRoleDiagnostics; }
 	enum class EInsertClip : uint8;
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
@@ -62,6 +62,7 @@ namespace UE::DreamSkill::Editor
 		friend class FSandboxUICapture;
 		friend class FTracksUICapture;
 		TWeakPtr<SWidget> WelcomeMark;
+		friend class Tests::FCourtWorkspace;
 		friend class Tests::FStudioWorkflow;
 		friend class Tests::FDockingWorkflow;
 		friend class Tests::FAuthoringFlow;
@@ -141,6 +142,7 @@ namespace UE::DreamSkill::Editor
 		bool OpenMinimal();
 		bool OpenPaired();
 		bool OpenStarfall();
+		bool OpenCourt(bool bLance);
 		bool OpenCameraRig();
 		TSharedRef<SWidget> RigPane();
 		void JumpToRigKey(FName Id, int32 TimeMs);
