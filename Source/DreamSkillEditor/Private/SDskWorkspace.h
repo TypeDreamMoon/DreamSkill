@@ -4,6 +4,7 @@
 
 #include "DskWorkspace.h"
 #include "DskStudioPreferences.h"
+#include "DskRecentSets.h"
 #include "DskClipBatch.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
@@ -79,6 +80,11 @@ namespace UE::DreamSkill::Editor
 		TSharedRef<SWidget> HeaderBar();
 		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, Count };
 		FStudioPreferences Preferences;
+		FRecentSets Recent;
+		void RememberSelection();
+		void OpenBookmark(FSetBookmark Bookmark);
+		void RecentMenu(FMenuBuilder& Menu);
+		TSharedRef<SWidget> RecentList();
 		void SavePreferences();
 		void SwitchLayout(EStudioLayout Layout);
 		TSharedRef<SWidget> PreferencesPane();

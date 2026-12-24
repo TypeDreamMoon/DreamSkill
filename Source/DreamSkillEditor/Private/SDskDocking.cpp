@@ -81,10 +81,10 @@ namespace UE::DreamSkill::Editor
 		if (!Owner) { Owner = TestOwner = SNew(SDockTab).TabRole(ETabRole::NomadTab); }
 		PaneManager = FGlobalTabmanager::Get()->NewTabManager(Owner.ToSharedRef());
 		Owner->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSPLambda(SharedThis(this),
-			[this](TSharedRef<SDockTab>) { ClosePanes(); }));
+			[this](TSharedRef<SDockTab>) { RememberSelection(); ClosePanes(); }));
 		if (bPersistPanes)
 		{
-			if (const auto* Config = GConfig->FindConfigFile(GEditorPerProjectIni)) { Preferences.Load(*Config); }
+			if (const auto* Config = GConfig->FindConfigFile(GEditorPerProjectIni)) { Preferences.Load(*Config); Recent.Load(*Config); }
 		}
 		PaneManager->SetOnPersistLayout(FTabManager::FOnPersistLayout::CreateSPLambda(SharedThis(this),
 			[this](const TSharedRef<FTabManager::FLayout>& Layout)

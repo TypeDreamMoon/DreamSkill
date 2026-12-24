@@ -45,7 +45,7 @@ namespace UE::DreamSkill::Editor
 			const FSetBookmark Item = Entries.IsValidIndex(I) ? Entries[I] : FSetBookmark{};
 			File.SetString(RecentSection, *FString::Printf(TEXT("Path%d"), I), *Item.Path);
 			File.SetString(RecentSection, *FString::Printf(TEXT("Action%d"), I), *Item.Action.ToString());
-			File.SetInt(RecentSection, *FString::Printf(TEXT("Ms%d"), I), Item.TimeMs);
+			File.SetInt64(RecentSection, *FString::Printf(TEXT("Ms%d"), I), Item.TimeMs);
 		}
 	}
 }
@@ -60,9 +60,9 @@ namespace UE::DreamSkill::Editor::Tests
 	bool FRecentSetTest::RunTest(const FString&)
 	{
 		FRecentSets History;
-		for (int32 I = 0; I < 12; ++I) { History.Remember({ FString::Printf(TEXT("%d/Rin.dsks"), I) }); }
+		for (int32 I = 0; I < 12; ++I) { History.Remember({ FString::Printf(TEXT("%d/Rin.dsks"), I), NAME_None, 0 }); }
 		History.Remember({ TEXT("8/./Rin.dsks"), TEXT("Blade.Hold"), 1450 });
-		History.Remember({ TEXT("Bad.dsk") });
+		History.Remember({ TEXT("Bad.dsk"), NAME_None, 0 });
 		History.bResume = true;
 		FConfigFile Config;
 		History.Save(Config);

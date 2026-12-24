@@ -133,6 +133,7 @@ namespace UE::DreamSkill::Editor
 			Select(Row.State, Row.LocalMs, Row.RouteId);
 			if (!Row.SourceFile.IsEmpty()) { Show(Row.SourceFile, Row.SourceLine); BuildLibrary(); }
 		};
+		if (bPersistPanes && Recent.bResume && Recent.Entries.Num()) { OpenBookmark(Recent.Entries[0]); }
 	}
 
 	bool SDskWorkspace::ConfirmDiscard() const
@@ -154,6 +155,7 @@ namespace UE::DreamSkill::Editor
 
 	bool SDskWorkspace::Open(const FString& Path)
 	{
+		RememberSelection();
 		if (!Document->Open(Path, Status)) { return false; }
 		Battle->ChangeDocument();
 		TemplateReferences.Reset();
@@ -180,6 +182,7 @@ namespace UE::DreamSkill::Editor
 		Refresh();
 		Replay->LoadExample();
 		if (Document->Valid()) { LoadPreviewBindings(Path); }
+		RememberSelection();
 		return true;
 	}
 

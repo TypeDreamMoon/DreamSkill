@@ -162,6 +162,7 @@ namespace UE::DreamSkill::Editor
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[Studio::Tool("Icons.Plus", TEXT("新建技能集"), [this] { NewSkill(false); })]
 				+ SHorizontalBox::Slot().AutoWidth()[Studio::Surface(FStyleColors::SelectParent, Studio::Tool("Icons.FolderOpen", TEXT("打开技能集"), [this] { Browse(); }, TEXT("打开 .dsks 文件"), FStyleColors::AccentBlue), 4, true)]
 			]
+			+ SVerticalBox::Slot().AutoHeight()[RecentList()]
 		];
 	}
 

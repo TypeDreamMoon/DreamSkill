@@ -98,6 +98,8 @@ namespace UE::DreamSkill::Editor
 				FCanExecuteAction::CreateSPLambda(SharedThis(this), [this] { return Document->Valid(); })));
 		AddStudioEntry(Menu, EStudioCommand::Open, "Icons.FolderOpen", INVTEXT("打开 .dsks 文件"));
 		Menu.EndSection();
+		Menu.AddSubMenu(INVTEXT("最近打开的技能集"), INVTEXT("恢复上次选择的动作与时间"),
+			FNewMenuDelegate::CreateSP(SharedThis(this), &SDskWorkspace::RecentMenu));
 		Menu.BeginSection("Files", INVTEXT("源码"));
 		AddStudioEntry(Menu, EStudioCommand::Save, "Icons.Save", INVTEXT("仅保存当前源文件"));
 		AddStudioEntry(Menu, EStudioCommand::SaveAll, "Icons.SaveModified", INVTEXT("校验并保存所有改动的技能文件"));
