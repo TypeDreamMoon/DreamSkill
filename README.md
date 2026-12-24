@@ -68,6 +68,15 @@ Drag the native Unreal tabs to rearrange or float them. **窗口** reopens indiv
 
 Open **示例 → 双人交互示例** for [paired execution, pursuit and rescue](Examples/Paired/README.md). Inspect two skeletons on a shared timeline, adjust the receiver in the viewport and bake both poses to new linked sequences.
 
+### Inspect a character or a running game
+
+- **示例 → 剑士 Lyra / 长枪 Sol** opens [Glass Court](Examples/Playground/README.md) at the Zenith charge marker. In **资源**, configure preview assets, weapon socket, grip and the mesh transform relative to the owning actor. **保存预览配置** writes a sibling `<set>.preview.json`. The file contains asset paths. Install those assets in the destination project as well. The optional playground supplies armor and weapons for its template meshes.
+- **文件 → 最近打开的技能集** restores a saved action and playhead. Automatic reopening is opt-in per project. Unsaved edits are never serialized by this feature. In the Content Browser, right-click a generated DreamSkill set and select **在 DreamSkill 中打开技能源码**. For external builds, locate the original source or a fingerprint-matching copy when prompted.
+- **工具 → 编译结果** shows a searchable, read-only snapshot of the selected action in the Unreal property inspector. Use the editable properties or source tab to make changes. Undo and redo in the toolbar operate on the current document.
+- In the [CameraRig example](Examples/CameraRig/README.md), drag a field-of-view key on the timeline to edit its time and angle, hold Ctrl to keep its time, Shift to bypass snapping, or press Esc to cancel. Right-click a key to set interpolation for the outgoing segment across all channels. External stage shots are read-only here. **轨道组** hides, isolates or locks timeline groups for this action. These controls do not mute playback or prevent source and batch edits.
+- **调试 → 独立演出 PIE** plays a validated draft through a registered scene provider in a separate PIE window. The [Glass Court provider](Adapters/DreamSkillPlayground/README.md) handles Zenith. The offline scrubber evaluates local animation and camera samples. It does not start another game.
+- **调试 → PIE 调试** selects an authoritative skill component. Freeze event collection without pausing PIE, search decisions and contacts, or export the capture to `Saved/DreamSkill/Captures`. Snapshot sampling is 10 Hz while visible. Events are collected synchronously. The inspector retains up to 512 events and 1024 router rounds. Input simulation requires a matching draft fingerprint and replays router steps only. It cannot reconstruct physics, custom backend state or arbitrary direct gameplay calls.
+
 ### Create and edit
 
 1. **新建技能集** creates a skill, set and route tree. **添加技能** adds a skill, slot, input and entry route to the current set. Save pending edits first. Review the file list before confirming. Creation writes files after validation. The wizard checks name conflicts and external changes.
