@@ -2,9 +2,9 @@
 
 #include "DskCameraPreview.h"
 #include "DskWorkspace.h"
+#include "Components/SkinnedMeshComponent.h"
 
 #if DSK_WITH_STAGE
-#include "Components/SkinnedMeshComponent.h"
 #include "DreamStagePose.h"
 #endif
 
@@ -66,9 +66,31 @@ namespace UE::DreamSkill::Editor
 		Load(Document.Set(), State, Document.FindAction(State));
 	}
 
+	void FDskCameraPreview::SetMeshToActor(const FTransform& Self, const FTransform& Target)
+	{
+		ResetActorFrames();
+		auto Invertible = [](const FTransform& Frame)
+		{
+			return Frame.IsValid() && Frame.GetScale3D().GetAbsMin() > UE_SMALL_NUMBER;
+		};
+		if (Invertible(Self)) { SelfRelative = Self; }
+		if (Invertible(Target)) { TargetRelative = Target; }
+	}
+
+	FTransform FDskCameraPreview::ActorFrame(const USkinnedMeshComponent* Body, bool bOpponent) const
+	{
+		if (!IsValid(Body)) { return FTransform::Identity; }
+		const auto& Relative = bOpponent ? TargetRelative : SelfRelative;
+		// MeshWorld = MeshRelative * ActorWorld. Reconstruct the owner from each live pose,
+		// including the mannequin's yaw, without repositioning the preview or its sockets.
+		const FTransform& World = Body->GetComponentTransform();
+		return Relative ? Relative->GetRelativeTransformReverse(World) : World;
+	}
+
 	void FDskCameraPreview::Load(const Compiler::FCompiledSet& Set, FName State, const FDreamSkillAction* Action)
 	{
 		Stage.Reset();
+		ResetActorFrames();
 		Events.Reset();
 		Roles.Reset();
 		bHasCamera = false;
@@ -134,7 +156,8 @@ namespace UE::DreamSkill::Editor
 		Out = Base;
 #if DSK_WITH_STAGE
 		if (!bHasCamera || !Stage || !IsValid(Body) || AtMs < 0) { return false; }
-		const float Time = float(AtMs) / 1000.f;
+		// Match FDreamSkillViewer::CameraAt at hard-cut boundaries (including float rounding).
+		const float Time = AtMs * .001f;
 		const auto Camera = ::DreamStage::SampleDnaStage(*Stage, Time).Camera;
 		if (!Camera.bActive) { return false; }
 
@@ -143,15 +166,22 @@ namespace UE::DreamSkill::Editor
 		{
 			if (const FName* Alias = Roles.Find(Name)) { Name = *Alias; }
 			const bool bTarget = Name == TEXT("Target") || Name == TEXT("TargetOrSelf") || Name == TEXT("Focus") || Name == TEXT("Enemy");
-			const auto* Subject = bTarget && IsValid(Opponent) ? Opponent : Body;
+			const bool bUseOpponent = bTarget && IsValid(Opponent);
+			const auto* Subject = bUseOpponent ? Opponent : Body;
 			FString Socket = Name.ToString();
+			Socket.RemoveSpacesInline();
 			if (Socket.RemoveFromStart(TEXT("Socket(Self,")) && Socket.RemoveFromEnd(TEXT(")")))
 			{
 				Name = FName(*Socket.TrimStartAndEnd());
 			}
 			if (Subject->GetSkinnedAsset() && !Name.IsNone() && Subject->DoesSocketExist(Name)) { return Subject->GetSocketTransform(Name); }
-			FTransform Result = Subject->GetComponentTransform();
-			if (bLook && Subject->GetSkinnedAsset()) { Result.SetLocation(Subject->GetBounds().Origin); }
+			FTransform Result = ActorFrame(Subject, bUseOpponent);
+			// Unprofiled sets historically aim at visible bounds. A profiled LookAt uses the
+			// same actor origin as DreamStage, even when the character crouches or jumps.
+			if (bLook && !(bUseOpponent ? TargetRelative : SelfRelative).IsSet() && Subject->GetSkinnedAsset())
+			{
+				Result.SetLocation(Subject->GetBounds().Origin);
+			}
 			return Result;
 		};
 		FDnaStageData Placed;

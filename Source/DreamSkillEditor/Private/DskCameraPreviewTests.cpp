@@ -102,6 +102,28 @@ namespace UE::DreamSkill::Editor
 		TestTrue(TEXT("Rewind across both cuts"), Sample(800) && View.Location.Equals(Gather.Location)
 			&& View.Rotation.Equals(Gather.Rotation) && View.FOV == Gather.FOV);
 		TestTrue(TEXT("Subject untouched"), !Body->GetWorld() && Body->GetComponentTransform().Equals(Origin));
+
+		// An actor, its opponent and their meshes generally have four different coordinate frames.
+		const FTransform SelfMesh(FRotator(0, -90, 0), FVector(0, 0, -90));
+		const FTransform TargetMesh(FRotator(0, 30, 0), FVector(5, 2, -63));
+		Body->SetWorldTransform(SelfMesh * Origin);
+		Opponent->SetWorldTransform(TargetMesh * Other);
+		Camera.SetMeshToActor(SelfMesh, TargetMesh);
+		const FVector TargetShot = Other.TransformPosition(FVector(50, -650, 390));
+		TestTrue(TEXT("Target shot and self LookAt use independent owners"),
+			Camera.Sample(Body, 1600, Base, View, Opponent) && View.Location.Equals(TargetShot, .001)
+			&& View.Rotation.Equals((Origin.GetLocation() - TargetShot).Rotation(), .001));
+		TestTrue(TEXT("TargetOrSelf without a partner uses the owner's mesh frame"),
+			Sample(1600) && View.Location.Equals(Burst, .001));
+		Body->SetWorldTransform(SelfMesh * Other);
+		TestTrue(TEXT("Rewinding after movement resolves the new live actor transform"),
+			Sample(800) && View.Location.Equals(Other.TransformPosition(FVector(250, 80, 140)), .001));
+		Camera.SetMeshToActor(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1, 0, 1)));
+		TestTrue(TEXT("A singular frame cannot leave stale offsets"), Camera.ActorFrame(Body).Equals(Body->GetComponentTransform()));
+		Camera.SetMeshToActor(SelfMesh);
+		Camera.Load(Set, TEXT("Ultimate.Cast"), Action);
+		TestTrue(TEXT("Reload preserves legacy unprofiled mesh placement"),
+			Sample(800) && View.Location.Equals(Body->GetComponentTransform().TransformPosition(FVector(250, 80, 140)), .001));
 #endif
 		Camera.Configure(FWorkspace(), NAME_None);
 		TestTrue(TEXT("Changing action discards stale shots"), !Camera.HasCamera() && Camera.Markers().IsEmpty() && !Sample(800));

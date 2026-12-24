@@ -28,6 +28,11 @@ namespace UE::DreamSkill::Editor
 	{
 	public:
 		void Configure(const FWorkspace& Document, FName State);
+		/** Relative mesh transforms on the gameplay actors. Rebind after Configure, before sampling. */
+		void SetMeshToActor(const FTransform& Both) { SetMeshToActor(Both, Both); }
+		void SetMeshToActor(const FTransform& Self, const FTransform& Target);
+		void ResetActorFrames() { SelfRelative.Reset(); TargetRelative.Reset(); }
+		FTransform ActorFrame(const USkinnedMeshComponent* Body, bool bOpponent = false) const;
 		TArray<FName> ShotNames() const;
 		bool HasCamera() const { return bHasCamera; }
 		const TArray<FDskCameraMarker>& Markers() const { return Events; }
@@ -37,6 +42,7 @@ namespace UE::DreamSkill::Editor
 		friend class FDskCameraPreviewTest;
 		void Load(const Compiler::FCompiledSet& Set, FName State, const FDreamSkillAction* Action);
 		TSharedPtr<const FDnaStageData> Stage;
+		TOptional<FTransform> SelfRelative, TargetRelative;
 		TMap<FName, FName> Roles;
 		TArray<FDskCameraMarker> Events;
 		bool bHasCamera = false;
