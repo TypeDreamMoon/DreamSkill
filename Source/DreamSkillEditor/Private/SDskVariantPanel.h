@@ -38,7 +38,9 @@ namespace UE::DreamSkill::Editor
 		FOnCreated OnCreated;
 		TSharedPtr<SEditableTextBox> SkillId, SetId;
 		TSharedPtr<SMultiLineEditableTextBox> Editor, Comparison;
-		TSharedPtr<SScrollBox> Members;
+		TSharedPtr<SScrollBox> Members, NumericFields;
+		bool bRefreshNumbers = false;
+		void BuildNumbers();
 		Variants::FCatalog Base;
 		Variants::FRequest Request;
 		Variants::FPlan Plan;

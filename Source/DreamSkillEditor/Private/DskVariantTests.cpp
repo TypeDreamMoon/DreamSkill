@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "DskPreviewProfile.h"
+#include "DskVariantNumbers.h"
 #include "SDskReplay.h"
 #include "SDskVariantPanel.h"
 #include "HAL/FileManager.h"
@@ -158,6 +159,42 @@ namespace UE::DreamSkill::Editor::Tests
 		if (!Preview() || !F.Write(TEXT("Basic.dsk"), TEXT("changed externally"))) { AddError(F.Error); return false; }
 		TestTrue(TEXT("External base changes block stale output"), !F.Plan.Install(*F.Doc, F.Path, F.Error) &&
 			!FPaths::FileExists(F.Root / TEXT("Cold.dsk")));
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVariantNumericTest, "DreamSkill.Editor.Variant.Numbers",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FVariantNumericTest::RunTest(const FString&)
+	{
+		Variants::FMember Member;
+		Member.Name = TEXT("Cast");
+		Member.Kind = Lang::ENodeKind::Action;
+		for (const TCHAR* Unit : { TEXT("ms"), TEXT("s") })
+		{
+			FString Block = FString::Printf(TEXT("Action Cast {\n Duration = 1%s // 1%s\n Markers { Peak = 1%s }\n}"), Unit, Unit, Unit);
+			const auto Fields = Variants::Numbers(Member, Block);
+			if (!TestTrue(TEXT("Only the direct literal qualifies"), Fields.Num() == 1 && Fields[0].Name == TEXT("Duration")
+				&& Fields[0].Digits == TEXT("1") && Fields[0].Unit == Unit)) { return false; }
+			FString Error;
+			const auto Original = Block;
+			TestTrue(TEXT("Unit changes and expressions require source mode"),
+				!Variants::SetDigits(Member, Block, Fields[0], TEXT("4cm"), Error) &&
+				!Variants::SetDigits(Member, Block, Fields[0], TEXT("1 + 1"), Error) && Block == Original);
+			TestTrue(TEXT("Editing preserves units, markers and comments"),
+				Variants::SetDigits(Member, Block, Fields[0], TEXT("2.5"), Error) &&
+				Block == Original.Replace(TEXT("Duration = 1"), TEXT("Duration = 2.5")));
+			TestFalse(TEXT("Stale control cannot overwrite a newer value"),
+				Variants::SetDigits(Member, Block, Fields[0], TEXT("3"), Error));
+		}
+		Member.Name = TEXT("Edge");
+		Member.Kind = Lang::ENodeKind::Hit;
+		FString Hit = TEXT("Hit Edge { Radius = 14cm\n Power = Caster.Attack * 14\n}");
+		const auto Fields = Variants::Numbers(Member, Hit);
+		if (!TestTrue(TEXT("Hide expression fields"), Fields.Num() == 1 && Fields[0].Name == TEXT("Radius"))) { return false; }
+		FString Error;
+		Hit = Hit.Replace(TEXT("14cm"), TEXT("Caster.Range"));
+		TestTrue(TEXT("No stale numeric overwrite of formula"), !Variants::SetDigits(Member, Hit, Fields[0], TEXT("45"), Error)
+			&& Hit.Contains(TEXT("Caster.Range")) && Hit.Contains(TEXT("Caster.Attack * 14")));
 		return !HasAnyErrors();
 	}
 

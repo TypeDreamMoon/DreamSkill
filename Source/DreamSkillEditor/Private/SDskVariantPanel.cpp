@@ -2,6 +2,7 @@
 
 #include "SDskVariantPanel.h"
 #include "DskSlate.h"
+#include "DskVariantNumbers.h"
 #include "Misc/MessageDialog.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -95,6 +96,8 @@ namespace UE::DreamSkill::Editor
 									? TEXT("    ·    覆盖内容，可直接编辑") : TEXT("    ·    继承，只读")));
 							})
 						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[SAssignNew(NumericFields, SScrollBox).Orientation(Orient_Horizontal)]
 						+ SVerticalBox::Slot().FillHeight(1)
 						[
 							SAssignNew(Editor, SMultiLineEditableTextBox).Font(Font).AutoWrapText(false)
@@ -157,6 +160,7 @@ namespace UE::DreamSkill::Editor
 	void SDskVariantPanel::Tick(const FGeometry& Geometry, double Now, float Delta)
 	{
 		SCompoundWidget::Tick(Geometry, Now, Delta);
+		if (bRefreshNumbers && !NumericFields->HasFocusedDescendants()) { BuildNumbers(); }
 		const auto Doc = Document.Pin();
 		if (!Doc || bEdited) { return; }
 		if (Doc->SessionId() != LastSession || Doc->Set().Fingerprint != LastVersion || Selection.Get() != LastState)
@@ -184,6 +188,8 @@ namespace UE::DreamSkill::Editor
 		Plan = {};
 		Message.Reset();
 		Members->ClearChildren();
+		NumericFields->ClearChildren();
+		bRefreshNumbers = false;
 		Editor->SetText(FText::GetEmpty());
 		Comparison->SetText(FText::GetEmpty());
 		SkillId->SetText(FText::GetEmpty());
@@ -243,7 +249,59 @@ namespace UE::DreamSkill::Editor
 		const auto& Item = Base.Members[Current];
 		const FString* Edit = Request.Replacements.Find(Item.Name);
 		Editor->SetText(FText::FromString(Edit ? *Edit : Item.Value));
+		BuildNumbers();
 		if (!Plan.Ready()) { Comparison->SetText(FText::FromString(Item.Value)); }
+	}
+
+	void SDskVariantPanel::BuildNumbers()
+	{
+		bRefreshNumbers = false;
+		NumericFields->ClearChildren();
+		if (!Base.Members.IsValidIndex(Current)) { return; }
+		const auto& Item = Base.Members[Current];
+		const auto* Edit = Request.Replacements.Find(Item.Name);
+		if (!Edit) { return; }
+		for (const auto& Field : Variants::Numbers(Item, *Edit))
+		{
+			FString Label = Field.Name;
+			if (Label == TEXT("Duration")) { Label = TEXT("时长"); }
+			else if (Label == TEXT("Radius")) { Label = TEXT("半径"); }
+			else if (Label == TEXT("Power")) { Label = TEXT("威力"); }
+			else if (Label == TEXT("Speed")) { Label = TEXT("速度"); }
+			NumericFields->AddSlot().Padding(2, 3, 9, 4)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 5, 0)[Studio::Label(Label)]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SBox).WidthOverride(78)
+					[
+						SNew(SEditableTextBox).SelectAllTextWhenFocused(true).ClearKeyboardFocusOnCommit(true)
+							.Text(FText::FromString(Field.Digits))
+							.ToolTipText(FText::FromString(Field.Name + TEXT("    ·    输入数值并按回车，保留原单位")))
+							.OnTextChanged_Lambda([this](const FText&) { if (!bFilling) { InvalidatePreview(); } })
+							.OnTextCommitted_Lambda([this, Index = Current, Field](const FText& Input, ETextCommit::Type How)
+							{
+								if (bFilling || Current != Index || !Base.Members.IsValidIndex(Index) || How == ETextCommit::OnCleared) { return; }
+								const auto& Target = Base.Members[Index];
+								auto* Block = Request.Replacements.Find(Target.Name);
+								if (!Block || Input.ToString() == Field.Digits) { return; }
+								FString Error;
+								if (!Variants::SetDigits(Target, *Block, Field, Input.ToString(), Error))
+								{
+									InvalidatePreview();
+									Message = Error;
+									return;
+								}
+								TGuardValue<bool> Writing(bFilling, true);
+								Editor->SetText(FText::FromString(*Block));
+								InvalidatePreview();
+							})
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Studio::Label(Field.Unit)]
+			];
+		}
 	}
 
 	void SDskVariantPanel::ToggleMember(int32 Index, bool Enable)
@@ -265,6 +323,7 @@ namespace UE::DreamSkill::Editor
 	void SDskVariantPanel::InvalidatePreview()
 	{
 		bEdited = true;
+		bRefreshNumbers = true;
 		bSuccess = false;
 		Plan = {};
 		Message = FString::Printf(TEXT("已选 %d 个覆盖，预检不会写入文件。"), Request.Replacements.Num());
