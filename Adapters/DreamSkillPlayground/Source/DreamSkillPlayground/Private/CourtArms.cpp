@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "CourtArms.h"
+#include "CourtFinish.h"
 #include "DreamCourt.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -53,7 +54,6 @@ namespace UE::GlassCourt
 
 	void Forge(const ADreamCourtFighter& Fighter,UStaticMeshComponent& Grip)
 	{
-		using namespace ForgeMesh;
 		static const FName Tag(TEXT("CourtWeapon"));
 		if (!Fighter.Court || !Grip.GetOwner()) { return; }
 		for (int32 I=Grip.GetAttachChildren().Num()-1; I>=0; --I)
@@ -61,9 +61,17 @@ namespace UE::GlassCourt
 			const auto Child=Grip.GetAttachChildren()[I];
 			if (Child && Child->ComponentHasTag(Tag)) { Child->DestroyComponent(); }
 		}
-		const bool Lance=Fighter.bLance, Regent=Fighter.bEnemy;
-		auto* Part=NewObject<UProceduralMeshComponent>(Grip.GetOwner(),NAME_None,RF_Transient);
-		Part->ComponentTags.Add(Tag);
+		BuildWeapon({Fighter.Court->Glow.Get(), Fighter.Court->Matte.Get(), Fighter.bEnemy, Fighter.bLance}, Grip);
+	}
+
+	void BuildWeapon(const FCourtFinish& Finish, UStaticMeshComponent& Grip, TArray<USceneComponent*>* PreviewParts)
+	{
+		using namespace ForgeMesh;
+		if (!Finish.Glow || !Finish.Matte) { return; }
+		const bool Lance=Finish.bLance, Regent=Finish.bRegent;
+		UObject* Outer = PreviewParts ? static_cast<UObject*>(&Grip) : Grip.GetOwner();
+		auto* Part=NewObject<UProceduralMeshComponent>(Outer,NAME_None,RF_Transient);
+		Part->ComponentTags.Add(TEXT("CourtWeapon"));
 		Part->SetupAttachment(&Grip);
 		Part->SetAbsolute(false,false,true);
 		Part->SetCastShadow(false);
@@ -107,11 +115,16 @@ namespace UE::GlassCourt
 		for (int32 I=0; I<Count; ++I)
 		{
 			const auto& L=Weapon.Layers[I];
-			auto* Mat=UMaterialInstanceDynamic::Create(I==Glow?Fighter.Court->Glow.Get():Fighter.Court->Matte.Get(),Part);
+			auto* Mat=UMaterialInstanceDynamic::Create(I==Glow?Finish.Glow:Finish.Matte,Part);
 			Mat->SetVectorParameterValue(TEXT("Color"),Palette[I]);
 			Part->CreateMeshSection(I,L.P,L.Tri,L.N,{},{},{},false);
 			Part->SetMaterial(I,Mat);
 		}
-		Part->RegisterComponent();
+		if (PreviewParts)
+		{
+			Part->RegisterComponentWithWorld(Grip.GetWorld());
+			PreviewParts->Add(Part);
+		}
+		else { Part->RegisterComponent(); }
 	}
 }

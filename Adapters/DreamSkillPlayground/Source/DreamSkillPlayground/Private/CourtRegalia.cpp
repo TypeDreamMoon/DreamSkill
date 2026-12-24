@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "CourtRegalia.h"
+#include "CourtFinish.h"
 #include "DreamCourt.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
@@ -287,8 +288,15 @@ namespace UE::GlassCourt
 
 		auto* Court = Fighter.Court.Get();
 		if (!Court || !Court->Glow || !Court->Matte || !Body.GetSkinnedAsset() || !Body.GetOwner()) { return; }
-		const bool Regent = Fighter.bEnemy;
-		const bool Sol = Fighter.bLance;
+		BuildArmor({Court->Glow.Get(), Court->Matte.Get(), Fighter.bEnemy, Fighter.bLance}, Body);
+	}
+
+	void BuildArmor(const FCourtFinish& Finish, USkinnedMeshComponent& Body, TArray<USceneComponent*>* PreviewParts)
+	{
+		using namespace Regalia;
+		if (!Finish.Glow || !Finish.Matte || !Body.GetSkinnedAsset()) { return; }
+		const bool Regent = Finish.bRegent;
+		const bool Sol = Finish.bLance;
 		const FLinearColor Palette[Count] = {
 			FLinearColor(.009f,.013f,.024f),
 			Regent ? FLinearColor(.035f,.018f,.028f) : Sol ? FLinearColor(.71f,.68f,.58f) : FLinearColor(.023f,.073f,.18f),
@@ -299,7 +307,7 @@ namespace UE::GlassCourt
 		UMaterialInstanceDynamic* Materials[Count];
 		for (int32 I=0; I<Count; ++I)
 		{
-			Materials[I] = UMaterialInstanceDynamic::Create(I==Light ? Court->Glow.Get() : Court->Matte.Get(),&Body);
+			Materials[I] = UMaterialInstanceDynamic::Create(I==Light ? Finish.Glow : Finish.Matte,&Body);
 			Materials[I]->SetVectorParameterValue(TEXT("Color"), Palette[I]);
 		}
 		const FReferenceSkeleton& Ref = Body.GetSkinnedAsset()->GetRefSkeleton();
@@ -312,7 +320,8 @@ namespace UE::GlassCourt
 			const int32 PivotBone = Pivot.IsNone() ? Index : Ref.FindBoneIndex(Pivot);
 			if (PivotBone==INDEX_NONE) { return; }
 			const FVector Centre = Rest(Ref,PivotBone).GetLocation();
-			auto* Part = NewObject<UProceduralMeshComponent>(Body.GetOwner(), NAME_None, RF_Transient);
+			UObject* Outer = PreviewParts ? static_cast<UObject*>(&Body) : Body.GetOwner();
+			auto* Part = NewObject<UProceduralMeshComponent>(Outer, NAME_None, RF_Transient);
 			Part->ComponentTags.Add(ArmorTag);
 			if (Regent) { Part->ComponentTags.Add(RegentTag); }
 			if (Sol) { Part->ComponentTags.Add(SolTag); }
@@ -339,7 +348,12 @@ namespace UE::GlassCourt
 				Part->CreateMeshSection(I,Section.Points,Section.Indices,Section.Normals,{},{},{},false);
 				Part->SetMaterial(I, Materials[I]);
 			}
-			Part->RegisterComponent();
+			if (PreviewParts)
+			{
+				Part->RegisterComponentWithWorld(Body.GetWorld());
+				PreviewParts->Add(Part);
+			}
+			else { Part->RegisterComponent(); }
 		};
 
 		Attach("head",Helm(Regent,Sol),Sol ? FVector(.96,.94,.97) : FVector::OneVector);
