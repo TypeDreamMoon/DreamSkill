@@ -141,6 +141,13 @@ bool ADreamCourtFighter::StartMove(FName Intent)
 
 void ADreamCourtFighter::TryInput(FName Intent)
 {
+#if WITH_EDITOR
+	auto Report = [this](FName Input, FName Reason)
+	{
+		if (Skills) { Skills->OnDebugEvent.Broadcast(TEXT("CourtInput"), Input, Reason); }
+	};
+	Report(Intent, NAME_None);
+#endif
 	if (bEnemy || State.Health<=0 || State.Broken>0 || bCaught || Move==TEXT("Ultimate") || Move==TEXT("Execute")) { return; }
 	if (Intent==TEXT("Light"))
 	{
@@ -151,11 +158,34 @@ void ADreamCourtFighter::TryInput(FName Intent)
 			Intent="Air";
 		}
 	}
-	if (Cooldown(Intent)>0) { return; }
-	if (Intent=="Execute" && !Partner->ReadyToFinish()) { Court->Signal(TEXT("Break guard and move closer")); return; }
-	if (Intent=="Ultimate" && Energy<100) { Court->Signal(TEXT("Build 100 focus")); return; }
+	if (Cooldown(Intent)>0)
+	{
+#if WITH_EDITOR
+		Report(Intent, TEXT("Cooldown"));
+#endif
+		return;
+	}
+	if (Intent=="Execute" && !Partner->ReadyToFinish())
+	{
+#if WITH_EDITOR
+		Report(Intent, TEXT("NotReadyToFinish"));
+#endif
+		Court->Signal(TEXT("Break guard and move closer"));
+		return;
+	}
+	if (Intent=="Ultimate" && Energy<100)
+	{
+#if WITH_EDITOR
+		Report(Intent, TEXT("Energy"));
+#endif
+		Court->Signal(TEXT("Build 100 focus"));
+		return;
+	}
 	const int32 Rank = Intent=="Counter" ? 4 : Intent=="Guard" || Intent=="Dodge" ? 3 : Intent=="Light" ? 1 : 2;
 	Buffer.Offer(Intent, Rank, Clock, Set->InputBufferMs*.001);
+#if WITH_EDITOR
+	Report(Intent, Buffer.Peek(Clock) == Intent ? TEXT("Buffered") : TEXT("NotBuffered"));
+#endif
 }
 
 void ADreamCourtFighter::Step(float Seconds)
