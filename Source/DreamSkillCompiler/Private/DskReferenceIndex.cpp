@@ -3,6 +3,7 @@
 #include "DskReferenceIndex.h"
 #include "DskExpand.h"
 #include "Algo/BinarySearch.h"
+#include "Algo/Unique.h"
 #include "Misc/Paths.h"
 
 namespace UE::DreamSkill::Compiler::RefIndex
@@ -76,6 +77,14 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			}
 			return nullptr;
 		}
+	};
+
+	struct FSetScope
+	{
+		FString File;
+		FSymbols Slots, Actions, Roles, Inputs, Channels, Windows, Edges;
+		TMap<FString, const FDocument*> Skills;
+		FString Tree;
 	};
 
 	struct FBuilder
@@ -205,6 +214,222 @@ namespace UE::DreamSkill::Compiler::RefIndex
 			}
 		}
 
+		// The expander keeps whole-node spans. Relocate the selected token to the original member
+		// (or template body). Substituted values fall back to their invocation rather than a fabricated offset.
+		FSite Map(const FDocument& Doc, const FNode& Node, FSpan Span) const
+		{
+			if (Node.OriginFile.IsEmpty()) { return Site(Doc.FilePath, Span); }
+			const auto* Source = Sources.Find(Node.OriginFile);
+			if (!Source) { return Site(Node.OriginFile, Node.OriginSpan); }
+			const auto* At = Source->Original(Node.OriginSpan);
+			if (!At) { return Site(Node.OriginFile, Node.OriginSpan); }
+			if (At->Kind == Node.Kind && At->Name == Node.Name)
+			{
+				if (Span.Offset == Node.NameSpan.Offset) { return Site(Node.OriginFile, At->NameSpan); }
+				if (Span.Offset == Node.ValueSpan.Offset && Span.Length == Node.ValueSpan.Length) { return Site(Node.OriginFile, At->ValueSpan); }
+			}
+			const FString Spelling = Doc.Slice(Span);
+			auto Lookup = [&](const FSource& SourceDoc, const FNode& Original) -> FSite
+			{
+				const auto& Text = SourceDoc.Text;
+				if (Original.Kind == Node.Kind && Text.Slice(Original.HeaderSpan) == Doc.Slice(Node.HeaderSpan))
+				{
+					Span.Column += Original.HeaderSpan.Column - Node.HeaderSpan.Column;
+					Span.Line = Original.HeaderSpan.Line;
+					return Site(Text.FilePath, Span);
+				}
+				const FWords W(Text.Tokens, Original.HeaderSpan);
+				for (const auto* Token : W.Tokens)
+				{
+					const int32 Start = Token->Span.Offset;
+					if (Start < Original.ValueSpan.Offset || Start + Span.Length > Original.HeaderSpan.End()) { continue; }
+					if (Text.Source.Mid(Start, Span.Length) == Spelling && Token->Span.Length <= Span.Length)
+					{
+						auto Result = Site(Text.FilePath, Token->Span);
+						Result.Length = Span.Length;
+						return Result;
+					}
+				}
+				return {};
+			};
+			auto Result = Lookup(*Source, *At);
+			if (!Result.File.IsEmpty()) { return Result; }
+			if (const auto* Definition = Sources.Find(Node.DefinitionFile))
+			{
+				if (const auto* Body = Definition->Original(Node.DefinitionSpan))
+				{
+					Result = Lookup(*Definition, *Body);
+					if (!Result.File.IsEmpty()) { return Result; }
+				}
+			}
+			return Site(Node.OriginFile, At->NameSpan);
+		}
+
+		void ReadSet(const FDocument& Doc, FSetScope& Scope)
+		{
+			Scope.File = Doc.FilePath;
+			for (const auto& Node : Doc.Nodes)
+			{
+				if (Node.Kind != ENodeKind::Field) { continue; }
+				const auto& Parent = Doc.Nodes[Node.Parent];
+				const auto& Group = Parent.Name;
+				const FString Value = Doc.Slice(Node.ValueSpan);
+				const FSite Field = Map(Doc, Node, Node.NameSpan);
+				if (Parent.Kind == ENodeKind::SkillSet && Node.Name == TEXT("Tree") && Value.Len() > 2)
+				{
+					Scope.Tree = InFolder(Scope.File, Value.Mid(1, Value.Len() - 2));
+					Reach(Scope.Tree, Scope.File);
+					Link(TEXT("Tree"), Scope.Tree, Roots.FindRef(Scope.Tree), Map(Doc, Node, Node.ValueSpan), Scope.File);
+				}
+				else if (Parent.Kind == ENodeKind::Group && Group == TEXT("Skills"))
+				{
+					const FString File = InFolder(Scope.File, Value + TEXT(".dsk"));
+					Declare(TEXT("Slot"), Node.Name, Field);
+					Scope.Slots.Add(Node.Name.ToLower(), Field);
+					Reach(File, Scope.File);
+					Link(TEXT("Skill"), Value, Roots.FindRef(File), Map(Doc, Node, Node.ValueSpan), Scope.File);
+					if (const auto* Source = Sources.Find(File)) { Scope.Skills.Add(Node.Name, &Source->Expanded); }
+				}
+				else if (Parent.Kind == ENodeKind::Group && Group == TEXT("Inputs"))
+				{
+					const auto Position = Map(Doc, Node, Node.ValueSpan);
+					Declare(TEXT("Input"), Value, Position);
+					Scope.Inputs.Add(Value.ToLower(), Position);
+					Link(TEXT("Binding"), Node.Name, {}, Field, Scope.File);
+				}
+				else if (Parent.Kind == ENodeKind::Group && Group == TEXT("Channels"))
+				{
+					Scope.Channels.Add(Node.Name.ToLower(), Field);
+					Declare(TEXT("Channel"), Node.Name, Field);
+				}
+				else if (Parent.Kind == ENodeKind::Group && Group == TEXT("Roles"))
+				{
+					Declare(TEXT("Role"), Node.Name, Field);
+					Scope.Roles.Add(Node.Name.ToLower(), Field);
+				}
+				else if (Node.Name == TEXT("Character") || Node.Name == TEXT("AnimSet") || Node.Name == TEXT("Blueprint") || Node.Name == TEXT("Backend"))
+				{
+					Link(TEXT("Binding"), Value, {}, Map(Doc, Node, Node.ValueSpan), Scope.File);
+				}
+			}
+		}
+
+		static FString OwnerAction(const FDocument& Doc, const FNode& Node)
+		{
+			for (int32 I = Node.Parent; I != INDEX_NONE; I = Doc.Nodes[I].Parent)
+			{
+				if (Doc.Nodes[I].Kind == ENodeKind::Action) { return Doc.Nodes[I].Name; }
+			}
+			return {};
+		}
+
+		void ReadStates(const FDocument& Doc, const FString& Slot, FSetScope& Scope)
+		{
+			for (const auto& N : Doc.Nodes)
+			{
+				if (N.Kind == ENodeKind::Action)
+				{
+					Scope.Actions.Add((Slot + TEXT(".") + N.Name).ToLower(), Map(Doc, N, N.NameSpan));
+				}
+				else if (N.Kind == ENodeKind::Transition || (N.Kind == ENodeKind::Timed && N.Name == TEXT("window")))
+				{
+					const bool bEdge = N.Kind == ENodeKind::Transition;
+					const FString Label = bEdge ? N.Name : Doc.Slice(N.ValueSpan);
+					const FString Path = Slot + TEXT(".") + OwnerAction(Doc, N) + TEXT(".") + Label;
+					const auto Position = Map(Doc, N, bEdge ? N.NameSpan : N.ValueSpan);
+					Declare(bEdge ? TEXT("Transition") : TEXT("Window"), Path, Position);
+					(bEdge ? Scope.Edges : Scope.Windows).Add(Path.ToLower(), Position);
+				}
+			}
+		}
+
+		void ReadSkill(const FDocument& Doc, const FString& Slot, const FSetScope& Scope)
+		{
+			FSymbols Hits, Projectiles, Markers, Parameters;
+			for (const auto& N : Doc.Nodes)
+			{
+				if (N.Kind == ENodeKind::Hit) { Hits.Add(N.Name.ToLower(), Map(Doc, N, N.NameSpan)); }
+				if (N.Kind == ENodeKind::Projectile) { Projectiles.Add(N.Name.ToLower(), Map(Doc, N, N.NameSpan)); }
+				if (N.Kind == ENodeKind::Parameter)
+				{
+					const auto Def = Map(Doc, N, N.NameSpan);
+					Parameters.Add(N.Name.ToLower(), Def);
+					Declare(TEXT("Parameter"), TEXT("Params.") + N.Name, Def);
+				}
+				if (N.Kind == ENodeKind::Field && Doc.Nodes[N.Parent].Name == TEXT("Markers"))
+				{
+					const FString Id = OwnerAction(Doc, N) + TEXT(".") + N.Name;
+					const auto Def = Map(Doc, N, N.NameSpan);
+					Markers.Add(Id.ToLower(), Def);
+					Declare(TEXT("Marker"), Id, Def);
+				}
+			}
+			for (const auto& N : Doc.Nodes)
+			{
+				if (N.Parent == INDEX_NONE) { continue; }
+				const auto& Parent = Doc.Nodes[N.Parent];
+				const FString Action = OwnerAction(Doc, N);
+				if (N.Kind == ENodeKind::Field && N.Name == TEXT("Entry") && Parent.Kind == ENodeKind::Skill)
+				{
+					const auto Id = Slot + TEXT(".") + Doc.Slice(N.ValueSpan);
+					Link(TEXT("Action"), Id, Scope.Actions.FindRef(Id.ToLower()), Map(Doc, N, N.ValueSpan), Scope.File);
+				}
+				if (N.Kind == ENodeKind::Field && (N.Name == TEXT("Effect") || N.Name == TEXT("Actor") || N.Name == TEXT("Ability")))
+				{
+					Link(TEXT("Binding"), Doc.Slice(N.ValueSpan), {}, Map(Doc, N, N.ValueSpan), Scope.File);
+				}
+				const FWords W(Doc.Tokens, N.HeaderSpan);
+				for (int32 I = 0; I < W.Tokens.Num(); ++I)
+				{
+					if (W.At(I, TEXT("@")) && W.Tokens.IsValidIndex(I + 1))
+					{
+						const auto Id = Action + TEXT(".") + W.Tokens[I + 1]->Text;
+						Link(TEXT("Marker"), Id, Markers.FindRef(Id.ToLower()), Map(Doc, N, W.Span(I + 1)), Scope.File);
+					}
+					if (W.At(I, TEXT("Params")) && W.At(I + 1, TEXT(".")) && W.Tokens.IsValidIndex(I + 2))
+					{
+						const auto& Name = W.Tokens[I + 2]->Text;
+						Link(TEXT("Parameter"), TEXT("Params.") + Name, Parameters.FindRef(Name.ToLower()), Map(Doc, N, W.Span(I, 3)), Scope.File);
+					}
+				}
+				if (N.Kind != ENodeKind::Timed || !N.ValueSpan.Length) { continue; }
+				const FWords Args(Doc.Tokens, N.ValueSpan);
+				if (!Args.Tokens.Num()) { continue; }
+				const auto& Word = Args.Tokens[0]->Text;
+				const auto Position = Map(Doc, N, Args.Span(0));
+				if (Parent.Name == TEXT("hit") && N.Name == TEXT("detect"))
+				{
+					Link(TEXT("Hit"), Word, Hits.FindRef(Word.ToLower()), Position, Scope.File);
+				}
+				else if (Parent.Name == TEXT("projectile") && N.Name == TEXT("spawn"))
+				{
+					Link(TEXT("Projectile"), Word, Projectiles.FindRef(Word.ToLower()), Position, Scope.File);
+				}
+				else if (Parent.Name == TEXT("anim") || Parent.Name == TEXT("vfx") || Parent.Name == TEXT("audio") || Parent.Name == TEXT("sequence"))
+				{
+					int32 End = 1;
+					while (Args.At(End, TEXT(".")) && Args.Tokens.IsValidIndex(End + 1)) { End += 2; }
+					const auto Span = Args.Span(0, End);
+					Link(TEXT("Binding"), Doc.Slice(Span), {}, Map(Doc, N, Span), Scope.File);
+					const int32 On = Args.After(TEXT("on"));
+					if (Parent.Name == TEXT("anim") && Args.Tokens.IsValidIndex(On))
+					{
+						const auto& Id = Args.Tokens[On]->Text;
+						Link(TEXT("Channel"), Id, Scope.Channels.FindRef(Id.ToLower()), Map(Doc, N, Args.Span(On)), Scope.File);
+					}
+				}
+			}
+		}
+
+		void Bind(const FString& File, const FDocument& Doc)
+		{
+			FSetScope Scope;
+			if (File.EndsWith(TEXT(".dsks"))) { ReadSet(Doc, Scope); }
+			else { Scope.Skills.Add(Doc.Nodes[Doc.Root].Name, &Doc); }
+			for (const auto& P : Scope.Skills) { ReadStates(*P.Value, P.Key, Scope); }
+			for (const auto& P : Scope.Skills) { ReadSkill(*P.Value, P.Key, Scope); }
+		}
+
 		void Index()
 		{
 			for (auto& Pair : Sources)
@@ -220,6 +445,14 @@ namespace UE::DreamSkill::Compiler::RefIndex
 					Pair.Value.Expanded = Pair.Value.Text;
 				}
 				if (Pair.Key.EndsWith(TEXT(".dsks"))) { Reach(Pair.Key, Pair.Key); }
+			}
+			for (const auto& Pair : Sources)
+			{
+				if (Pair.Key.EndsWith(TEXT(".dsks"))) { Bind(Pair.Key, Pair.Value.Expanded); }
+			}
+			for (const auto& Pair : Sources)
+			{
+				if (Pair.Key.EndsWith(TEXT(".dsk")) && !Impacts.Contains(Pair.Key)) { Bind(Pair.Key, Pair.Value.Expanded); }
 			}
 		}
 	};
@@ -257,7 +490,7 @@ namespace UE::DreamSkill::Compiler
 			if (!Path.IsEmpty()) { Builder.Read(Path, Files.FindChecked(Name)); }
 		}
 		Builder.Index();
-		References.Sort([](const auto& A, const auto& B)
+		auto Less = [](const auto& A, const auto& B)
 		{
 			if (A.Use.File != B.Use.File) { return A.Use.File < B.Use.File; }
 			if (A.Use.Line != B.Use.Line) { return A.Use.Line < B.Use.Line; }
@@ -267,8 +500,14 @@ namespace UE::DreamSkill::Compiler
 			if (A.Set != B.Set) { return A.Set < B.Set; }
 			if (A.Definition.File != B.Definition.File) { return A.Definition.File < B.Definition.File; }
 			if (A.Definition.Line != B.Definition.Line) { return A.Definition.Line < B.Definition.Line; }
-			return A.Definition.Column < B.Definition.Column;
-		});
+			if (A.Definition.Column != B.Definition.Column) { return A.Definition.Column < B.Definition.Column; }
+			return A.bDefinition < B.bDefinition;
+		};
+		References.Sort(Less);
+		References.SetNum(Algo::Unique(References, [&Less](const auto& A, const auto& B)
+		{
+			return !Less(A, B) && !Less(B, A);
+		}));
 	}
 
 	TArray<FString> FReferenceIndex::AffectedSets(const FString& File) const
