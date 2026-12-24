@@ -1,0 +1,139 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DskReferenceIndex.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+
+namespace UE::DreamSkill::Compiler::ReferenceTests
+{
+	static bool Has(const TArray<FSourceReference>& Rows, const TCHAR* Kind, const TCHAR* Symbol, const TCHAR* Use,
+		const TCHAR* Definition, const TCHAR* Set = TEXT(""))
+	{
+		return Rows.ContainsByPredicate([&](const FSourceReference& R)
+		{
+			return !R.bDefinition && R.Kind == Kind && R.Symbol == Symbol && R.Use.File == Use
+				&& R.Definition.File == Definition && R.Set == Set && R.Use.Column >= 1 && R.Use.Line >= 1;
+		});
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReferenceClosure, "DreamSkill.Compiler.References.DraftClosure",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FReferenceClosure::RunTest(const FString&)
+	{
+		const FString Root = FPaths::ProjectSavedDir() / TEXT("InMemory");
+		TMap<FString, FString> Files;
+		Files.Add(TEXT("A/Core.dsks"), TEXT(R"DSK(SkillSet Core {
+    Skills { Attack = Base }
+    Tree = "Play.dtr"
+    Inputs { IA_Start = Input.Fire }
+    Animation { Channels { Body = Slot(DefaultSlot) } }
+})DSK"));
+		Files.Add(TEXT("A/Ice.dsks"), TEXT("SkillSet Ice : Core { Override Skills { Attack = Frost } }"));
+		Files.Add(TEXT("A/Play.dtr"), TEXT(R"DSK(StateTree(Name="Test", Schema=SkillComponent) {
+    SkillRoutes {
+        Begin from Idle -> Attack.Cast on Input.Fire
+        Override Attack.Cast.Exit -> Attack.Ender on Input.Fire.Released within Link
+    }
+})DSK"));
+		Files.Add(TEXT("A/Base.dsk"), TEXT(R"DSK(Skill Base {
+    Entry = Cast
+    Hit Strike { Radius = 20cm }
+    Action Cast {
+        Duration = 240ms
+        Stage = "Focus.dstage"
+        Roles { Hero = Self }
+        Markers { HitAt = 140ms }
+        Timeline {
+            hit
+                @HitAt detect Strike
+            anim
+                0ms play AnimSet.Light on Body
+            combo
+                50ms..160ms window Link
+        }
+        Transitions { Exit -> End on Completed }
+    }
+    Action Ender { Duration = 100ms }
+})DSK"));
+		Files.Add(TEXT("A/Focus.dstage"), TEXT("stage Focus\n  duration 0.24s\n  shots\n    Head local (0,0,0) rot (0,0,0) of Hero fov 45\n  camera\n    0s cut -> Head hard"));
+		Files.Add(TEXT("A/Frost.dsk"), TEXT("\uFEFFuse \"Lib.dskl\" as L\r\nSkill Frost : Base {\r\n")
+			TEXT("    Override Hit Strike = L.Hammer(L.Amount)\r\n    // L.Amount Attack.Cast\n}"));
+		Files.Add(TEXT("A/Lib.dskl"), TEXT("Library Lib {\n    Const Float Amount = 1.0\n    Template Hit Hammer(Float value) { Power = value }\n}"));
+		Files.Add(TEXT("B/Base.dsk"), TEXT("Skill Base { Action Cast { Duration = 90ms } }"));
+		Files.Add(TEXT("B/Core.dsks"), TEXT("SkillSet Core { Skills { Attack = Base } }"));
+		Files.Add(TEXT("../Base.dsk"), TEXT("Skill Base {}"));
+		FReferenceIndex Index;
+		Index.Build(Root, Files);
+		const auto& Rows = Index.References;
+		TestTrue(TEXT("Both entries use base, never neighbouring folder"), Index.AffectedSets(TEXT("A/Base.dsk")) ==
+			TArray<FString>{TEXT("A/Core.dsks"), TEXT("A/Ice.dsks")});
+		TestTrue(TEXT("Only variant imports library"), Index.AffectedSets(FPaths::ConvertRelativePathToFull(Root / TEXT("A/Lib.dskl"))) ==
+			TArray<FString>{TEXT("A/Ice.dsks")});
+		TestTrue(TEXT("Archive sibling isolated"), Index.AffectedSets(TEXT("B/Base.dsk")) == TArray<FString>{TEXT("B/Core.dsks")});
+		TestTrue(TEXT("Reject foreign relative path"), Index.Find({}, TEXT("../Base.dsk")).IsEmpty());
+		TestTrue(TEXT("Alias-qualified callee"), Has(Rows, TEXT("Template"), TEXT("L.Hammer"), TEXT("A/Frost.dsk"), TEXT("A/Lib.dskl")));
+		TestTrue(TEXT("Alias-qualified argument"), Has(Rows, TEXT("Constant"), TEXT("L.Amount"), TEXT("A/Frost.dsk"), TEXT("A/Lib.dskl")));
+		TestTrue(TEXT("Comments are not references"), Index.Find({}, TEXT("A/Frost.dsk"), 4).IsEmpty());
+		TestTrue(TEXT("Derived hit replaces only one binding"), Has(Rows, TEXT("Hit"), TEXT("Strike"), TEXT("A/Base.dsk"), TEXT("A/Frost.dsk"), TEXT("A/Ice.dsks"))
+			&& Has(Rows, TEXT("Hit"), TEXT("Strike"), TEXT("A/Base.dsk"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks")));
+		TestTrue(TEXT("Channel from parent"), Has(Rows, TEXT("Channel"), TEXT("Body"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks"), TEXT("A/Ice.dsks")));
+		TestTrue(TEXT("Qualified route action"), Has(Rows, TEXT("Action"), TEXT("Attack.Cast"), TEXT("A/Play.dtr"), TEXT("A/Base.dsk"), TEXT("A/Ice.dsks")));
+		TestTrue(TEXT("Release resolves to input declaration"), Has(Rows, TEXT("Input"), TEXT("Input.Fire.Released"), TEXT("A/Play.dtr"), TEXT("A/Core.dsks"), TEXT("A/Ice.dsks")));
+		TestTrue(TEXT("Window on overridden route"), Has(Rows, TEXT("Window"), TEXT("Attack.Cast.Link"), TEXT("A/Play.dtr"), TEXT("A/Base.dsk"), TEXT("A/Ice.dsks")));
+		TestTrue(TEXT("Stage dependencies propagate to both sets"), Index.AffectedSets(TEXT("A/Focus.dstage")).Num() == 2);
+#if DSK_WITH_STAGE
+		TestTrue(TEXT("Camera cut to shot"), Has(Rows, TEXT("Shot"), TEXT("Head"), TEXT("A/Focus.dstage"), TEXT("A/Focus.dstage")));
+		TestTrue(TEXT("Shot to actor"), Has(Rows, TEXT("Role"), TEXT("Hero"), TEXT("A/Focus.dstage"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks")));
+#endif
+		const auto Follow = Index.Find({}, TEXT("A/Play.dtr"), 3, 36);
+		TestTrue(TEXT("Cursor on action brings back its declaration and entry use"), Follow.ContainsByPredicate([](const auto& Row)
+		{
+			return Row.bDefinition && Row.Symbol == TEXT("Base.Cast") && Row.Definition.Line == 4 && Row.Definition.Column == 12;
+		}) && Has(Follow, TEXT("Action"), TEXT("Attack.Cast"), TEXT("A/Base.dsk"), TEXT("A/Base.dsk"), TEXT("A/Core.dsks")));
+		Files[TEXT("A/Ice.dsks")] = TEXT("SkillSet Ice : Core { Override Skills { Attack = Missing } }");
+		Index.Build(Root, Files);
+		TestTrue(TEXT("Rebuild discards previous closure"), Index.AffectedSets(TEXT("A/Frost.dsk")).IsEmpty() &&
+			Index.AffectedSets(TEXT("A/Lib.dskl")).IsEmpty() && Index.AffectedSets(TEXT("A/Focus.dstage")).Num() == 1);
+		TestTrue(TEXT("Unresolved leaf can be repaired"), Index.AffectedSets(TEXT("A/Missing.dsk")) == TArray<FString>{TEXT("A/Ice.dsks")});
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FReferenceRecipes, "DreamSkill.Compiler.References.LoadoutsAndPreviews",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FReferenceRecipes::RunTest(const FString&)
+	{
+		TMap<FString, FString> Files;
+		Files.Add(TEXT("Scout.dsks"), TEXT("SkillSet Scout { Skills { Shot = Arrow } }"));
+		Files.Add(TEXT("Arrow.dsk"), TEXT("Skill Arrow {\n Action Cast {\n Timeline {\n anim\n   0ms play AnimSet.Fire on Body\n }\n }\n}"));
+		Files.Add(TEXT("Scout.loadouts.json"), TEXT(R"DSK({
+    "Version": 1,
+    "Characters":{"Scout":{"Base":"Scout"}},
+    "Weapons":{"Bow":{"Skills":{"Shot":"Arrow"}}},
+    "Loadouts":{"ScoutBow":{"Character":"Scout","Weapons":["Bow"]}}
+})DSK"));
+		Files.Add(TEXT("Scout.preview.json"), TEXT(R"DSK({"Version":2,"Base":"Body.preview.json"})DSK"));
+		Files.Add(TEXT("Body.preview.json"), TEXT(R"DSK({"Version":1,"Resources":{"AnimSet.Fire":"/Game/Anim.Anim"}})DSK"));
+		FReferenceIndex Index;
+		Index.Build(FPaths::ProjectSavedDir(), Files);
+		TestTrue(TEXT("Planned output bound before publishing"), Index.AffectedSets(TEXT("Scout.loadouts.json")) ==
+			TArray<FString>{TEXT("ScoutBow.dsks")});
+		TestTrue(TEXT("Manifest slot resolves to sibling skill"), Has(Index.References, TEXT("Skill"), TEXT("Arrow"),
+			TEXT("Scout.loadouts.json"), TEXT("Arrow.dsk")));
+		TestTrue(TEXT("Weapon choice points back to kit"), Has(Index.References, TEXT("Weapon"), TEXT("Bow"),
+			TEXT("Scout.loadouts.json"), TEXT("Scout.loadouts.json"), TEXT("ScoutBow.dsks")));
+		TestTrue(TEXT("Profile dependency flows through base"), Index.AffectedSets(TEXT("Body.preview.json")) ==
+			TArray<FString>{TEXT("Scout.dsks")});
+		TestTrue(TEXT("Resource resolves to inherited binding"), Has(Index.References, TEXT("Binding"), TEXT("AnimSet.Fire"),
+			TEXT("Arrow.dsk"), TEXT("Body.preview.json"), TEXT("Scout.dsks")));
+		Files[TEXT("Scout.preview.json")] = TEXT(R"DSK({"Version":2,"Base":"Body.preview.json","Resources":{"AnimSet.Fire":null}})DSK");
+		Index.Build(FPaths::ProjectSavedDir(), Files);
+		TestTrue(TEXT("Explicit removal blocks inherited value"), Has(Index.References, TEXT("Binding"), TEXT("AnimSet.Fire"),
+			TEXT("Arrow.dsk"), TEXT(""), TEXT("Scout.dsks")));
+		return !HasAnyErrors();
+	}
+}
+#endif
