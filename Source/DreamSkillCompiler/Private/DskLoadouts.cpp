@@ -21,6 +21,13 @@ namespace UE::DreamSkill::Compiler::Loadouts
 		FSlots Slots;
 	};
 
+	struct FBase
+	{
+		FSlots Skills;
+		bool bHasCharacter = false;
+		bool bHasTree = false;
+	};
+
 	static bool Symbol(const FString& Name)
 	{
 		if (Name.IsEmpty() || Name.Len() >= NAME_SIZE || Name.Equals(TEXT("None"), ESearchCase::IgnoreCase)) { return false; }
@@ -53,6 +60,9 @@ namespace UE::DreamSkill::Compiler::Loadouts
 		TArray<FIssue>& Issues;
 		FString Folder;
 		TMap<FString, FKit> Characters, Weapons;
+		TMap<FString, FBase> Bases;
+		TSet<FString> Reserved, CheckedSkills;
+		int64 GeneratedChars = 0;
 		TMap<FString, FString> Snapshot;
 
 		FPlanner(TFunctionRef<bool(const FString&, FString&)> InRead, FLoadoutPlan& InPlan, TArray<FIssue>& InIssues)
@@ -216,7 +226,7 @@ namespace UE::DreamSkill::Compiler::Loadouts
 			return ReadSlots(Name, Object, TEXT("Overrides"), Overrides, false);
 		}
 
-		bool Base(const FKit& Kit, FSlots& Slots, bool& bHasCharacter, bool& bHasTree)
+		bool Base(const FKit& Kit)
 		{
 			const FString Path = Folder / (Kit.Base + TEXT(".dsks"));
 			auto Lookup = [this](const FString& File, FString& Text) { return Fetch(File, Text); };
@@ -239,26 +249,59 @@ namespace UE::DreamSkill::Compiler::Loadouts
 			{
 				return Error(TEXT("DSK8105"), TEXT("Base ID spelling must match ") + Kit.Base);
 			}
+			for (const auto& File : Input.Sources)
+			{
+				const auto& Decl = File.Value.Nodes[File.Value.Root];
+				if (Decl.Kind == Lang::ENodeKind::SkillSet && Reserved.Contains(Decl.Name))
+				{
+					return Error(TEXT("DSK8106"), TEXT("Cannot generate over ancestor set: ") + Decl.Name);
+				}
+			}
+			FBase& Info = Bases.Add(Kit.Id);
 			for (int32 Index : Expanded.Nodes[Expanded.Root].Children)
 			{
 				const auto& Node = Expanded.Nodes[Index];
 				if (Node.Name.Equals(TEXT("Character")))
 				{
-					bHasCharacter = true;
+					Info.bHasCharacter = true;
 					if (!Expanded.Slice(Node.ValueSpan).Equals(Kit.Id))
 					{
 						return Error(TEXT("DSK8105"), Kit.Base + TEXT(".dsks: Character must match ") + Kit.Id);
 					}
 				}
-				else if (Node.Name.Equals(TEXT("Tree"))) { bHasTree = true; }
+				else if (Node.Name.Equals(TEXT("Tree"))) { Info.bHasTree = true; }
 				else if (Node.Name.Equals(TEXT("Skills")))
 				{
 					for (int32 Child : Node.Children)
 					{
 						const auto& Field = Expanded.Nodes[Child];
-						Slots.Add(Field.Name, Expanded.Slice(Field.ValueSpan));
+						Info.Skills.Add(Field.Name, Expanded.Slice(Field.ValueSpan));
 					}
 				}
+			}
+			return true;
+		}
+
+		// A weapon may be unselected or completely overridden. Check its source anyway
+		// without inventing a frame rate, input map, or action routes for an unused kit.
+		bool CheckSkills(const FString& Name, const FSlots& Slots)
+		{
+			for (const auto& Field : Slots)
+			{
+				const auto& Id = Field.Value;
+				if (const auto* Previous = CheckedSkills.Find(Id); Previous && Previous->Equals(Id)) { continue; }
+				auto Lookup = [this](const FString& File, FString& Text) { return Fetch(File, Text); };
+				Assembly::FInput Input(Lookup);
+				Input.Root = Folder;
+				FString File;
+				Lang::FDocument Expanded;
+				if (!Input.Read(Id + TEXT(".dsk"), TEXT("dsk"), File, Issues) ||
+					!Input.Load(File, Issues) || !Expand(Input.Sources, File, Expanded, Issues) ||
+					!Expanded.Nodes[Expanded.Root].Name.Equals(Id))
+				{
+					return Error(TEXT("DSK8104"), Name + TEXT(".") + Field.Key + TEXT(": cannot resolve skill ") + Id);
+				}
+				CheckedSkills.Add(Id);
 			}
 			return true;
 		}
@@ -283,8 +326,8 @@ namespace UE::DreamSkill::Compiler::Loadouts
 		bool Compile(FLoadoutOutput& Output, const FSlots& Overrides)
 		{
 			const auto& Kit = Characters.FindChecked(Output.Character);
-			bool bCharacter = false, bTree = false;
-			if (!Base(Kit, Output.Skills, bCharacter, bTree)) { return false; }
+			const auto& Info = Bases.FindChecked(Output.Character);
+			Output.Skills = Info.Skills;
 			for (const auto& Field : Output.Skills) { Output.SlotOrigins.Add(Field.Key, TEXT("Base.") + Kit.Base); }
 			if (!Merge(Output, Kit, true)) { return false; }
 			for (const auto& Weapon : Output.Weapons)
@@ -301,15 +344,20 @@ namespace UE::DreamSkill::Compiler::Loadouts
 
 			Output.Skills.KeySort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::CaseSensitive) < 0; });
 			FString Body = TEXT("SkillSet ") + Output.Id + TEXT(" : ") + Output.Base + TEXT("\n{\n");
-			if (!bCharacter) { Body += TEXT("    Character = ") + Output.Character + TEXT("\n"); }
+			if (!Info.bHasCharacter) { Body += TEXT("    Character = ") + Output.Character + TEXT("\n"); }
 			if (!Output.Tree.IsEmpty())
 			{
-				Body += (bTree ? TEXT("    Override Tree = \"") : TEXT("    Tree = \"")) + Output.Tree + TEXT("\"\n");
+				Body += (Info.bHasTree ? TEXT("    Override Tree = \"") : TEXT("    Tree = \"")) + Output.Tree + TEXT("\"\n");
 			}
 			Body += TEXT("    Override Skills {\n");
 			for (const auto& Field : Output.Skills) { Body += TEXT("        ") + Field.Key + TEXT(" = ") + Field.Value + TEXT("\n"); }
 			Body += TEXT("    }\n}\n");
 			Output.Source = Stamp(Plan.Manifest, Output.Id, Body);
+			GeneratedChars += Output.Source.Len();
+			if (GeneratedChars > 32 * 1024 * 1024)
+			{
+				return Error(TEXT("DSK8102"), TEXT("Generated output exceeds 32 Mi characters. Split this manifest."));
+			}
 			FString Existing;
 			if (!Fetch(Output.Path, Existing)) { Output.Status = ELoadoutStatus::New; }
 			else
@@ -364,11 +412,17 @@ namespace UE::DreamSkill::Compiler::Loadouts
 			for (const auto& Field : Root->GetObjectField(TEXT("Loadouts"))->Values)
 			{
 				Recipes.Add(FString(*Field.Key), Field.Value);
+				Reserved.Add(FString(*Field.Key));
 			}
 			if (Characters.IsEmpty() || Recipes.IsEmpty()) { return Error(TEXT("DSK8102"), TEXT("Declare at least one character and one loadout.")); }
 			for (const auto& Field : Characters)
 			{
 				if (Recipes.Contains(Field.Value.Base)) { return Error(TEXT("DSK8106"), TEXT("Cannot generate over base: ") + Field.Value.Base); }
+				if (!Base(Field.Value) || !CheckSkills(TEXT("Characters.") + Field.Key, Field.Value.Slots)) { return false; }
+			}
+			for (const auto& Field : Weapons)
+			{
+				if (!CheckSkills(TEXT("Weapons.") + Field.Key, Field.Value.Slots)) { return false; }
 			}
 			TArray<FString> Ids;
 			Recipes.GetKeys(Ids);
@@ -379,7 +433,11 @@ namespace UE::DreamSkill::Compiler::Loadouts
 				if (!Symbol(Id) || Recipe->Type != EJson::Object) { return Error(TEXT("DSK8103"), TEXT("Invalid loadout: ") + Id); }
 				auto& Output = Plan.Outputs.AddDefaulted_GetRef();
 				FSlots Overrides;
-				if (LoadRecipe(Id, Recipe->AsObject(), Output, Overrides)) { Compile(Output, Overrides); }
+				if (LoadRecipe(Id, Recipe->AsObject(), Output, Overrides) && CheckSkills(TEXT("Loadouts.") + Id, Overrides))
+				{
+					Compile(Output, Overrides);
+					if (GeneratedChars > 32 * 1024 * 1024) { return false; }
+				}
 			}
 			if (!Issues.IsEmpty()) { return false; }
 			TArray<FString> Files;
