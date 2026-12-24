@@ -78,9 +78,8 @@ public:
 		Settings->SetPlayNumberOfClients(1);
 		Settings->SetRunUnderOneProcess(true);
 		Settings->bLaunchSeparateServer = false;
-		Settings->NewWindowWidth = 1280;
-		Settings->NewWindowHeight = 720;
-		Settings->CenterNewWindow = true;
+		// Respect the user's normal PIE window placement and dimensions. UE persists the last
+		// window geometry on exit even when play settings came from a temporary instance.
 		FRequestPlaySessionParams Params;
 		Params.EditorPlaySettings = Settings;
 		Params.GameModeOverride = ADreamCourtMode::StaticClass();

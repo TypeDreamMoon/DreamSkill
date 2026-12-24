@@ -4,10 +4,18 @@
 #include "DskPublish.h"
 #include "Editor.h"
 #include "Features/IModularFeatures.h"
+#include "Misc/App.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace UE::DreamSkill::Editor
 {
+	static bool SceneHostIdle()
+	{
+		// UE ends local standalone processes when a new PIE request starts.
+		return GEditor && !GEditor->PlayWorld && !GEditor->IsPlaySessionInProgress() &&
+			!GEditor->IsPlayingOnLocalPCSession() && !GEditor->IsPlayingViaLauncher();
+	}
+
 	static IScenePreview* FindSceneHost(FName SetId, FName State)
 	{
 		IScenePreview* Host = nullptr;
@@ -27,9 +35,9 @@ namespace UE::DreamSkill::Editor
 
 	bool LaunchScenePreview(const Compiler::FCompiledSet& Draft, FName State, FString& Message)
 	{
-		if (!GEditor || GEditor->PlayWorld || GEditor->IsPlaySessionInProgress())
+		if (!SceneHostIdle())
 		{
-			Message = TEXT("请先结束当前或正在启动的 PIE，再预览独立演出。");
+			Message = TEXT("请先结束当前或正在启动的 PIE、独立游戏或设备运行会话，再预览独立演出。");
 			return false;
 		}
 		if (!FApp::CanEverRender())
@@ -51,7 +59,7 @@ namespace UE::DreamSkill::Editor
 		}
 		TStrongObjectPtr<UDreamSkillSet> Keep(Asset);
 		auto* Host = FindSceneHost(Draft.SetId, State);
-		if (!Host || GEditor->PlayWorld || GEditor->IsPlaySessionInProgress())
+		if (!Host || !SceneHostIdle())
 		{
 			Message = TEXT("预览环境已改变，请重试。");
 			return false;
