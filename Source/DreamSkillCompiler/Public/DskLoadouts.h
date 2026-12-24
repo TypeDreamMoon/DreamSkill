@@ -42,6 +42,7 @@ namespace UE::DreamSkill::Compiler
 	DREAMSKILLCOMPILER_API bool PlanLoadouts(const FString& Manifest, FLoadoutPlan& Out, TArray<FIssue>& Issues);
 
 	/** Recompile the disk snapshot, stage every change, and roll back on install failure.
-	 * Only verified generated outputs from this manifest can be replaced. */
+	 * Only verified generated outputs from this manifest can be replaced.
+	 * On success, Issues may contain warnings about retained backups or retired sets. */
 	DREAMSKILLCOMPILER_API bool WriteLoadouts(const FLoadoutPlan& Plan, TArray<FIssue>& Issues);
 }

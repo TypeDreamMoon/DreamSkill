@@ -72,7 +72,12 @@ namespace UE::DreamSkill::Compiler::Loadouts
 			{
 				const bool bDone = bSuccess ? SameBytes(Change.Backup, Change.Before) && Disk.DeleteFile(*Change.Backup)
 					: Unoccupied(Disk, Change.Target) && Disk.MoveFile(*Change.Target, *Change.Backup);
-				if (!bDone) { Refuse(Issues, Change.Target, TEXT("Original retained at ") + Change.Backup); }
+				if (!bDone)
+				{
+					const FString Reason = TEXT("Original retained at ") + Change.Backup;
+					if (bSuccess) { Issues.Add(FIssue{Change.Target, {TEXT("DSK8111"), Reason, {}}}); }
+					else { Refuse(Issues, Change.Target, Reason); }
+				}
 			}
 			if (Change.bStaged && (!SameBytes(Change.Stage, Change.After) || !Disk.DeleteFile(*Change.Stage)))
 			{
@@ -114,6 +119,39 @@ namespace UE::DreamSkill::Compiler::Loadouts
 		}
 		Change.bStaged = true;
 		return true;
+	}
+
+	// Never delete a retired set: references in other content roots may still need it.
+	// Inspect only the signature line of siblings regardless of the size of the set.
+	static void ReportRetired(const FLoadoutPlan& Plan, TArray<FIssue>& Issues)
+	{
+		const FString Folder = FPaths::GetPath(Plan.Manifest);
+		const FString Prefix = TEXT("// DreamSkill.Loadout/1 ") + FPaths::GetCleanFilename(Plan.Manifest) + TEXT(" ");
+		const FTCHARToUTF8 Encoded(*Prefix);
+		TSet<FString> Active;
+		for (const auto& Item : Plan.Outputs) { Active.Add(FPaths::GetCleanFilename(Item.Path)); }
+		TArray<FString> Candidates;
+		IFileManager::Get().FindFiles(Candidates, *(Folder / TEXT("*.dsks")), true, false);
+		Candidates.Sort();
+		auto& Disk = FPlatformFileManager::Get().GetPlatformFile();
+		for (const FString& Name : Candidates)
+		{
+			if (Active.Contains(Name)) { continue; }
+			const FString Path = Folder / Name;
+			if (Disk.IsSymlink(*Path) == ESymlinkResult::Symlink) { continue; }
+			TUniquePtr<IFileHandle> File(Disk.OpenRead(*Path));
+			if (!File || File->Size() < Encoded.Length() + 41) { continue; }
+			TArray<uint8> Bytes;
+			Bytes.SetNumUninitialized(int32(FMath::Min<int64>(File->Size(), Encoded.Length() + 44)));
+			if (!File->Read(Bytes.GetData(), Bytes.Num())) { continue; }
+			const int32 Start = Bytes[0] == 0xef && Bytes[1] == 0xbb && Bytes[2] == 0xbf ? 3 : 0;
+			const int32 End = Start + Encoded.Length() + 40;
+			if (Bytes.IsValidIndex(End) && (Bytes[End] == '\r' || Bytes[End] == '\n') &&
+				FMemory::Memcmp(Bytes.GetData() + Start, Encoded.Get(), Encoded.Length()) == 0)
+			{
+				Issues.Add(FIssue{ Path, {TEXT("DSK8112"), TEXT("No longer declared by this manifest. Review references before retiring the retained set."), {}} });
+			}
+		}
 	}
 
 	// All previews (including an editor's in-memory plan) are untrusted here. Derive paths
@@ -175,7 +213,9 @@ namespace UE::DreamSkill::Compiler
 {
 	bool WriteLoadouts(const FLoadoutPlan& Plan, TArray<FIssue>& Issues)
 	{
-		return Loadouts::Install(Plan, Issues, [](int32) { return true; }) && Issues.IsEmpty();
+		if (!Loadouts::Install(Plan, Issues, [](int32) { return true; })) { return false; }
+		Loadouts::ReportRetired(Plan, Issues);
+		return true;
 	}
 }
 
@@ -254,6 +294,11 @@ namespace UE::DreamSkill::Compiler::LoadoutTests
 			WriteLoadouts(Plan, Issues) && Load(First).Contains(TEXT("\r\n")) && !Load(Second).Contains(TEXT("\r")) &&
 			Load(Second).Contains(TEXT("Back = Step")));
 		TestTrue(TEXT("Staged plan is not reusable after changing outputs"), !WriteLoadouts(Plan, Issues));
+		const FString Retired = Load(Second);
+		const FString Reduced = Next.Replace(TEXT(",\"Night\":{\"Character\":\"Player\",\"Weapons\":[]}"), TEXT(""));
+		TestTrue(TEXT("Retiring a set retains the source with a warning"),
+			Save(Manifest, Reduced) && PlanLoadouts(Manifest, Plan, Issues) && WriteLoadouts(Plan, Issues) &&
+			Issues.Num() == 1 && Issues[0].Diagnostic.Code == TEXT("DSK8112") && Load(Second).Equals(Retired));
 		return !HasAnyErrors();
 	}
 }
