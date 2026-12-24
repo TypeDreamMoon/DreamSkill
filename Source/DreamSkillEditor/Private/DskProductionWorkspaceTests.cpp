@@ -126,6 +126,12 @@ namespace UE::DreamSkill::Editor::Tests
 			Panel->ReviewSources(false);
 			if (!TestTrue(TEXT("Captured source snapshot passed"), Review->Audit.Passed())) { return false; }
 			if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRequireMesh")) && !TestNotNull(TEXT("Profile has a body"), Panel->Preview->PreviewBody())) { return false; }
+			if (FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRequireReferencePose")) &&
+				!TestTrue(TEXT("Unbound attack uses the character reference without adding an action binding"),
+					Panel->Preview->ShowingReferencePose() && !Panel->Preview->PreviewProfile().ReferencePose.IsNull()))
+			{
+				return false;
+			}
 			const auto ChangePane = [this, Panel, Query](int32 Index) -> FString
 			{
 				switch (Index)
