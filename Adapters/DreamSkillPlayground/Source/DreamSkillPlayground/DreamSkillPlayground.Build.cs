@@ -12,7 +12,8 @@ public class DreamSkillPlayground : ModuleRules
 			"DreamSkillAnimation", "DreamAnim", "MotionWarping", "DreamSkillPresentation", "ProceduralMeshComponent", "AudioExtensions" });
 		if (Target.Type == TargetType.Editor)
 		{
-			PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillEditor", "DreamSkillRealm", "UnrealEd" });
+			PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillEditor", "DreamSkillRealm", "UnrealEd",
+				"DreamSkillCompiler", "Slate", "SlateCore" });
 		}
 	}
 }
