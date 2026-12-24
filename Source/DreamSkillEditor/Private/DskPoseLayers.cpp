@@ -219,7 +219,18 @@ namespace UE::DreamSkill::Editor
 				continue;
 			}
 			if (!ApplyPoseLayer(Body, Sample, Root)) { Fail(TEXT("序列采样结果无效。")); }
-			else if (OutActiveLayers) { ++*OutActiveLayers; }
+			else
+			{
+				// A movement-driven host may play a transient first-frame-locked copy of the
+				// same sequence. Keep the preview and sparring bake aligned without mutating it.
+				if (Input.bLockRootMotion && Sample.Sequence->HasRootMotion() && !Layer.bAdditive &&
+					(Root == INDEX_NONE || Root == 0))
+				{
+					const FAnimExtractContext First(0., false, {}, false);
+					Body.BoneSpaceTransforms[0] = Sample.Sequence->ExtractRootTrackTransform(First, &Bones);
+				}
+				if (OutActiveLayers) { ++*OutActiveLayers; }
+			}
 		}
 		Body.RefreshBoneTransforms();
 		return Error.IsEmpty();

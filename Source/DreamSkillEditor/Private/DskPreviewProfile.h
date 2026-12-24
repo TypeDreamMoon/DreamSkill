@@ -13,6 +13,7 @@ namespace UE::DreamSkill::Editor
 		FName Socket = TEXT("hand_r");
 		FTransform Grip = FTransform::Identity;
 		FTransform MeshToActor = FTransform::Identity;
+		bool bLockRootMotion = false;
 		TMap<FName, FSoftObjectPath> Resources;
 
 		static FString Path(const FString& Entry);

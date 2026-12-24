@@ -1,5 +1,6 @@
 {
 	"Version": 1,
+	"LockRootMotion": true,
 	"Mesh": "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple",
 	"MeshToActor": "0,0,-90|0,-90,0|1,1,1",
 	"Weapon": "/Engine/BasicShapes/Cube.Cube",

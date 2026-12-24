@@ -37,6 +37,7 @@ namespace UE::DreamSkill::Editor::Tests
 		Data.Mesh = FSoftObjectPath(TEXT("/Game/Hero.Hero"));
 		Data.Opponent = FSoftObjectPath(TEXT("/Game/Enemy.Enemy"));
 		Data.MeshToActor = FTransform(FRotator(0, -90, 0), FVector(0, 0, -90));
+		Data.bLockRootMotion = true;
 		Data.Weapon = FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube"));
 		Data.Grip = FTransform(FRotator(0, 0, -90), FVector(0, 44, 0), FVector(.009, .009, 1.12));
 		Data.Resources.Add(TEXT("Blade"), FSoftObjectPath(TEXT("/Game/Attack.Attack")));
@@ -45,7 +46,7 @@ namespace UE::DreamSkill::Editor::Tests
 			AddError(Error); return false;
 		}
 		TestTrue(TEXT("References and transforms retained"), Old == Revision && Data.Grip.Equals(Copy.Grip, 1.e-5)
-			&& Data.MeshToActor.Equals(Copy.MeshToActor) && Data.Opponent == Copy.Opponent && Data.Weapon == Copy.Weapon
+			&& Data.MeshToActor.Equals(Copy.MeshToActor) && Data.Opponent == Copy.Opponent && Data.Weapon == Copy.Weapon && Copy.bLockRootMotion
 			&& Data.Resources.OrderIndependentCompareEqual(Copy.Resources));
 		Data.Socket = TEXT("hand_l");
 		TestTrue(TEXT("Explicit update succeeds"), Data.Write(Entry, Revision, Error));
@@ -89,6 +90,7 @@ namespace UE::DreamSkill::Editor::Tests
 			TestEqual(TEXT("Weapon mesh"), Weapon->GetStaticMesh()->GetName(), FString(bLance ? TEXT("Cylinder") : TEXT("Cube")));
 			TestTrue(TEXT("Ready for sparring"), Panel->Arena->DefaultMesh() && Panel->Arena->DefaultIdle() && Panel->Arena->DefaultFlinch());
 			TestEqual(TEXT("All animation slots"), Panel->PreviewProfile().Resources.Num(), 12);
+			TestTrue(TEXT("Movement is owned by the game"), Panel->PreviewProfile().bLockRootMotion);
 			Panel->Configure(Doc, TEXT("Ultimate.Cast"));
 			Panel->Sample(1450);
 			const FTransform First = Weapon->GetComponentTransform();

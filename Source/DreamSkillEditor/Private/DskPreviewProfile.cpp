@@ -68,6 +68,7 @@ namespace UE::DreamSkill::Editor
 				Value.Socket = FName(*Socket);
 			}
 			if (!Value.Weapon.IsNull() && Value.Socket.IsNone()) { return false; }
+			if (Json->HasField(TEXT("LockRootMotion")) && !Json->TryGetBoolField(TEXT("LockRootMotion"), Value.bLockRootMotion)) { return false; }
 			const TSharedPtr<FJsonObject>* Assets = nullptr;
 			if (!Json->TryGetObjectField(TEXT("Resources"), Assets) || !Assets || !*Assets ||
 				(*Assets)->Values.Num() > 512) { return false; }
@@ -129,6 +130,7 @@ namespace UE::DreamSkill::Editor
 		Root->SetStringField(TEXT("Socket"), Socket.ToString());
 		Root->SetStringField(TEXT("Grip"), Grip.ToString());
 		Root->SetStringField(TEXT("MeshToActor"), MeshToActor.ToString());
+		Root->SetBoolField(TEXT("LockRootMotion"), bLockRootMotion);
 		auto Items = MakeShared<FJsonObject>();
 		TArray<FName> Keys;
 		Resources.GetKeys(Keys);

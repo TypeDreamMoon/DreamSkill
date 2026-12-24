@@ -16,6 +16,7 @@ namespace UE::DreamSkill::Editor
 		UAnimSequence* Sequence = nullptr;
 		FName Root;
 		UAnimMontage* Montage = nullptr;
+		bool bLockRootMotion = false;
 	};
 
 	/** Sequence phase at an absolute action time, or -1 outside the live interval. */

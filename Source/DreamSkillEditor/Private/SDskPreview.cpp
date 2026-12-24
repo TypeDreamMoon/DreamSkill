@@ -857,7 +857,7 @@ namespace UE::DreamSkill::Editor
 		{
 			if (auto* Asset = Bound(FName(*Layer.Source)))
 			{
-				Input.Add({Layer, Cast<UAnimSequence>(Asset), NAME_None, Cast<UAnimMontage>(Asset)});
+				Input.Add({Layer, Cast<UAnimSequence>(Asset), NAME_None, Cast<UAnimMontage>(Asset), Profile.bLockRootMotion});
 			}
 		}
 		if (Plan.Layers.IsEmpty() && PlanError.IsEmpty() && Action.DurationMs)
@@ -870,7 +870,7 @@ namespace UE::DreamSkill::Editor
 				Main.bAdditive = Asset->IsValidAdditive();
 				auto* Montage = Cast<UAnimMontage>(Asset);
 				if (Montage && Montage->SlotAnimTracks.Num() == 1) { Main.Slot = Montage->SlotAnimTracks[0].SlotName; }
-				Input.Add({Main, Cast<UAnimSequence>(Asset), NAME_None, Montage});
+				Input.Add({Main, Cast<UAnimSequence>(Asset), NAME_None, Montage, Profile.bLockRootMotion});
 			}
 		}
 		for (const auto& Clip : Action.Clips)

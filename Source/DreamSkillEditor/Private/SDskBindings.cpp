@@ -15,6 +15,7 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Input/SCheckBox.h"
 
 namespace UE::DreamSkill::Editor
 {
@@ -203,7 +204,19 @@ namespace UE::DreamSkill::Editor
 			]
 			+ SVerticalBox::Slot().AutoHeight()[TransformRows(false)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(2, 6, 2, 2)[Studio::Label(TEXT("骨骼网格相对角色的变换"), FStyleColors::Foreground)]
-			+ SVerticalBox::Slot().AutoHeight()[TransformRows(true)];
+			+ SVerticalBox::Slot().AutoHeight()[TransformRows(true)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(2, 4)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this] { return Profile.bLockRootMotion ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState Value)
+				{
+					Profile.bLockRootMotion = Value == ECheckBoxState::Checked;
+					Arena->Invalidate();
+					Sample(TimeMs);
+				})
+				[Studio::Label(TEXT("根运动序列锁定首帧根骨骼"), FStyleColors::Foreground)]
+			];
 
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
