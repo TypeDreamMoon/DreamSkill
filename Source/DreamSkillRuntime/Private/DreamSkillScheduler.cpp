@@ -2,6 +2,7 @@
 
 #include "DreamSkillScheduler.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillProfiler.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -68,6 +69,7 @@ void UDreamSkillScheduler::Dispatch(float DeltaTime, ELevelTick TickType)
 {
 	if (bDispatching || bStopped || !Count || TickType == LEVELTICK_PauseTick || TickType == LEVELTICK_TimeOnly ||
 		!FMath::IsFinite(DeltaTime) || DeltaTime <= 0.f) { return; }
+	DSK_PROFILE_SCOPE(Dispatch);
 	TGuardValue<bool> DispatchGuard(bDispatching, true);
 	++Dispatches;
 	const int32 Limit = Entries.Num();

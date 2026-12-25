@@ -2,6 +2,7 @@
 
 #include "DreamSkillComponent.h"
 #include "DreamSkillScheduler.h"
+#include "DreamSkillProfiler.h"
 #include "DreamSkillTrackRun.h"
 #include "DreamSkillSessionPrivate.h"
 #include "DreamSkillAnimationDriver.h"
@@ -260,6 +261,7 @@ FDreamSkillSnapshot UDreamSkillComponent::Snapshot() const
 
 bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, int32 LocalMs)
 {
+	DSK_PROFILE_NAMED(Execution, Expected.ActionId);
 	return AdvanceClock(Expected, LocalMs) && DispatchCombat(Expected, MAX_dbl);
 }
 

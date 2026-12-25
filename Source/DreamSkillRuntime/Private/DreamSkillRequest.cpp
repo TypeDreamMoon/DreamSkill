@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillProfiler.h"
 #include "DreamSkillTrackRun.h"
 #include "DreamSkillSessionPrivate.h"
 #include "GameFramework/Actor.h"
@@ -118,6 +119,7 @@ FDreamSkillReply UDreamSkillComponent::Request(FName Slot, const FDreamSkillCont
 FDreamSkillReply UDreamSkillComponent::RequestAt(FName Slot, FName Action, const FDreamSkillContext& Context)
 {
 	if (bBusy) { return Reject(TEXT("Busy")); }
+	DSK_PROFILE_NAMED(Execution, Slot);
 	FScope Guard(*this);
 	FAttempt Attempt;
 	const FName Reason = Prepare(Attempt, Slot, Context, false, Action);
@@ -128,6 +130,7 @@ FDreamSkillReply UDreamSkillComponent::RequestAt(FName Slot, FName Action, const
 FDreamSkillReply UDreamSkillComponent::Trigger(FName Slot, const FDreamSkillContext& Context, double Roll)
 {
 	if (bBusy) { return Reject(TEXT("Busy")); }
+	DSK_PROFILE_NAMED(Execution, Slot);
 	FScope Guard(*this);
 	FAttempt Attempt;
 	FName Reason = Prepare(Attempt, Slot, Context, true);
@@ -139,6 +142,7 @@ FDreamSkillReply UDreamSkillComponent::Trigger(FName Slot, const FDreamSkillCont
 FDreamSkillReply UDreamSkillComponent::EnterAction(const FDreamSkillActionHandle& Expected, FName Action)
 {
 	if (bBusy || Pending) { return Reject(TEXT("Busy")); }
+	DSK_PROFILE_NAMED(Execution, Action);
 	if (!Active || !Active->IsCurrent(Expected)) { return Reject(TEXT("StaleAction")); }
 	FScope Guard(*this);
 	if (Expected.Generation == MAX_uint32 || !Active->GetDefinition()->FindAction(Action))
@@ -321,6 +325,7 @@ FDreamSkillReply UDreamSkillComponent::Resolve(FAttempt&& Attempt, FDreamSkillRe
 void UDreamSkillComponent::Receive(FGuid Id, FDreamSkillActionHandle Handle, FDreamSkillReply Reply)
 {
 	if (!Backend || Reply.Result == EDreamSkillResult::Pending) { return; }
+	DSK_PROFILE_NAMED(Execution, Handle.ActionId);
 	if (!Pending || Pending->Data.RequestId != Id || Pending->Data.Handle != Handle)
 	{
 		// Do not cancel a duplicate delivery for the current execution or another host.
