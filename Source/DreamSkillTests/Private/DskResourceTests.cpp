@@ -53,6 +53,69 @@ namespace UE::DreamSkill::Tests::Resources
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskWarmupBindings, "DreamSkill.Resources.PresentationBindings",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskWarmupBindings::RunTest(const FString&)
+	{
+		FDskTestWorld Game;
+		if (!Game.Open(*this) || !Game.BeginPlay()) { return false; }
+		auto* Cache = Game.World.GetTestWorld()->GetSubsystem<UDreamSkillResources>();
+		if (!TestNotNull(TEXT("World cache"), Cache)) { return false; }
+		Cache->SetConcurrency(1);
+		auto* Host = NewObject<UDreamSkillComponent>(Game.Fighter);
+		Host->RegisterComponent();
+		auto* Adapter = NewObject<UDreamSkillMinimalBackend>(Host);
+		Host->Execute = Adapter->MakeExecutor();
+		auto* Show = NewObject<UDreamSkillPresentationComponent>(Game.Fighter);
+		Show->RegisterComponent();
+		auto Bind = [Show](FName Key, FSoftObjectPath Path, ETier Tier)
+		{
+			auto& Spec = Show->WarmupAssets.Add(Key);
+			Spec.Asset = TSoftObjectPtr<UObject>(Path);
+			Spec.Tier = Tier;
+			Spec.EstimateKiB = 8;
+		};
+		Bind(TEXT("Idle"), Sphere, ETier::Background);
+		Bind(TEXT("Urgent"), Cube, ETier::Urgent);
+		Bind(TEXT("Skip"), Cone, ETier::Urgent);
+		Bind(TEXT("Empty"), {}, ETier::Normal);
+		Show->Assets.Add(TEXT("Skip"), Game.Fighter);
+		TestTrue(TEXT("Invalid bind has no streaming side effects"), !Show->Bind(Host, nullptr) && !Cache->Stats().Leases);
+		Compiler::FCompiledSet Draft;
+		TArray<Compiler::FIssue> Issues;
+		UDreamSkillSet* Preview = nullptr;
+		FString Error;
+		if (!Compiler::CompileDraft(FPaths::ProjectDir() / TEXT("Prewarm.dsks"),
+			[](const FString& Path, FString& Text)
+			{
+				Text = Path.EndsWith(TEXT(".dsks")) ? TEXT("SkillSet Prewarm {\n Backend = Minimal\n Skills { Step = Pose }\n}")
+					: TEXT("Skill Pose {\n Ability = GA_DreamSkill\n Entry = Stand\n Action Stand { Duration = 300ms }\n}");
+				return true;
+			}, Draft, Issues) || !Compiler::PublishSet(Draft, TEXT("/Game/ResourcePreviewTest"), false, Preview, Issues)
+			|| !Host->Equip(Preview, Adapter, Error) || !Show->Bind(Host, Preview))
+		{
+			for (const auto& I : Issues) { AddError(I.Diagnostic.Message); }
+			AddError(TEXT("Bind failed: ") + Error);
+			return false;
+		}
+		TestTrue(TEXT("Urgent entries dispatch first and explicit assets win"),
+			Show->RejectedWarmups() == 1 && Show->PreloadState(TEXT("Urgent")) == EState::Loading
+			&& Show->PreloadState(TEXT("Idle")) == EState::Queued && Cache->Stats().Leases == 2
+			&& Cache->Stats().PinnedBytes == 16384 && Show->PreloadState(TEXT("Skip")) == EState::Invalid);
+		Show->SetEnabled(false);
+		TestTrue(TEXT("Disable cancels even before first cue"), Cache->Stats().Entries == 0 && Cache->Stats().Leases == 0
+			&& Show->Assets.FindRef(TEXT("Skip")).Get() == Game.Fighter);
+		Show->SetEnabled(true);
+		TestTrue(TEXT("Releasing a pending alias does not affect siblings"), Show->ReleasePreload(TEXT("Idle"))
+			&& !Show->ReleasePreload(TEXT("Idle")) && Cache->Stats().Leases == 1);
+		Show->OnRevision(*Preview);
+		TestTrue(TEXT("No duplicate users across revision"), Cache->Stats().Leases == 2);
+		Host->Unequip();
+		TestTrue(TEXT("Unequip cleans even without an action"), Cache->Stats().Entries == 0 && Cache->Stats().Leases == 0);
+		return !HasAnyErrors();
+	}
+
 	class FInspectResourceLifetime final : public IAutomationLatentCommand
 	{
 	public:
