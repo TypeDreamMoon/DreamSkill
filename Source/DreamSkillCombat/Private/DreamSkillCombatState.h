@@ -43,6 +43,7 @@ struct UDreamSkillCombatComponent::FRun final : FDreamSkillPreparedCombat
 	TArray<FVector> Directions;
 	int32 NextHit = 0, NextShot = 0;
 	int32 PreviousMs = 0, NowMs = 0;
+	double LastWorldSeconds = -1., WorldStepSeconds = 0.;
 	bool bMotion = false;
 
 	uint64 Id(AActor* Actor)

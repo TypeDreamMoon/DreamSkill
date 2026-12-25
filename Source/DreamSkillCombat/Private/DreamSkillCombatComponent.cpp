@@ -6,6 +6,7 @@
 #include "DreamSkillNumbers.h"
 #include "DreamSkillRouter.h"
 #include "Components/SceneComponent.h"
+#include "Engine/World.h"
 #include "Curves/CurveFloat.h"
 #include "GameFramework/Character.h"
 
@@ -162,6 +163,13 @@ bool UDreamSkillCombatComponent::Advance(const FDreamSkillActionHandle& Handle, 
 	auto Run = Current;
 	if (!Run || Run->Handle != Handle || !Host.IsValid() || Handle != Host->Current() ||
 		!GetOwner()->HasAuthority() || LocalMs < Run->NowMs || !Counters.Fault.IsNone()) { return false; }
+	if (Run->NextShot < Run->Shots.Num())
+	{
+		const UWorld* World = GetWorld();
+		const double Time = World ? World->GetTimeSeconds() : -1.;
+		Run->WorldStepSeconds = Run->LastWorldSeconds >= 0. ? FMath::Max(0., Time - Run->LastWorldSeconds) : 0.;
+		Run->LastWorldSeconds = Time;
+	}
 	Run->PreviousMs = Run->NowMs;
 	Run->NowMs = LocalMs;
 	Run->Before = Run->After;

@@ -182,5 +182,14 @@ bool UDreamSkillCombatComponent::DispatchProjectile(FRun& Run, int32 LaunchIndex
 		if (Apply && Apply(Impact) && Receiver.IsValid()) { Receiver->OnImpact.Broadcast(Impact); }
 	});
 	OnProjectile.Broadcast(Flight);
+	if (Shot.Launch.bAutoAdvance && IsValid(Flight))
+	{
+		// A launch can fall between two action samples (including slowed montage clocks).
+		// Only account for world time since that crossing. Manual simulations retain sole
+		// ownership of their projectile clock, including partial steps.
+		const int32 Span = Run.NowMs - Run.PreviousMs;
+		const double Fraction = Span > 0 ? FMath::Clamp(double(Run.NowMs - Shot.AtMs) / Span, 0., 1.) : 0.;
+		Flight->StartAutoFlight(Run.WorldStepSeconds * Fraction);
+	}
 	return true;
 }

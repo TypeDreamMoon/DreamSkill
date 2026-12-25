@@ -62,12 +62,15 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+	friend class UDreamSkillCombatComponent;
+	void StartAutoFlight(double ElapsedSeconds);
 	void Fly(double DeltaSeconds);
 	void FinishFlight(EDreamSkillProjectileEnd Reason, const FHitResult* Impact = nullptr);
 
 	FDreamSkillProjectileLaunch Shot;
 	TSet<TWeakObjectPtr<AActor>> HitActors;
-	double AgeSeconds = 0;
+	double AgeSeconds = 0, AgeResidual = 0;
+	double BirthWorldSeconds = -1.;
 	bool bFinished = true;
 	bool bAdvancing = false;
 };

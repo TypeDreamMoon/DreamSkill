@@ -1,6 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillProjectile.h"
+#include "DreamSkillProfiler.h"
+#include <limits>
 
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -60,7 +62,19 @@ ADreamSkillProjectileActor* ADreamSkillProjectileActor::Spawn(const FDreamSkillP
 void ADreamSkillProjectileActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (Shot.bAutoAdvance) { Fly(DeltaSeconds); }
+	if (!Shot.bAutoAdvance || bFinished) { return; }
+	// Newly spawned actors may receive a full tick later in the launch frame.
+	// Its post-launch portion was swept after the owner installed its listeners.
+	if (BirthWorldSeconds >= 0. && GetWorld()->GetTimeSeconds() == BirthWorldSeconds) { return; }
+	BirthWorldSeconds = -1.;
+	Fly(DeltaSeconds);
+}
+
+void ADreamSkillProjectileActor::StartAutoFlight(double ElapsedSeconds)
+{
+	if (!Shot.bAutoAdvance || bFinished || BirthWorldSeconds >= 0.) { return; }
+	BirthWorldSeconds = GetWorld()->GetTimeSeconds();
+	if (ElapsedSeconds > 0.) { Fly(ElapsedSeconds); }
 }
 
 void ADreamSkillProjectileActor::AdvanceFlight(double DeltaSeconds)
@@ -71,6 +85,7 @@ void ADreamSkillProjectileActor::AdvanceFlight(double DeltaSeconds)
 void ADreamSkillProjectileActor::Fly(double DeltaSeconds)
 {
 	if (bFinished || bAdvancing || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0) { return; }
+	DSK_PROFILE_SCOPE(Projectile);
 	TGuardValue<bool> Guard(bAdvancing, true);
 	if (!Shot.Target.IsExplicitlyNull() && !Shot.Target.IsValid())
 	{
@@ -79,7 +94,14 @@ void ADreamSkillProjectileActor::Fly(double DeltaSeconds)
 	}
 
 	const double Lifetime = Shot.Definition.LifetimeMs / 1000.0;
-	AgeSeconds = FMath::Min(AgeSeconds + DeltaSeconds, Lifetime);
+	// Repeated 1/60 or 1/144 deltas can land just short of an exact lifetime.
+	// Retain the rounding residual and snap only within the precision of the input clock.
+	const double Delta = DeltaSeconds - AgeResidual;
+	const double Sum = AgeSeconds + Delta;
+	AgeResidual = (Sum - AgeSeconds) - Delta;
+	const double Epsilon = Shot.bAutoAdvance ? FMath::Min(1.e-6, Lifetime * std::numeric_limits<float>::epsilon())
+		: Lifetime * std::numeric_limits<double>::epsilon();
+	AgeSeconds = Sum >= Lifetime - Epsilon ? Lifetime : Sum;
 	const FVector Start = GetActorLocation();
 	const FVector End = Shot.Origin + Shot.Direction * (Shot.Definition.SpeedCmPerSecond * AgeSeconds);
 	FCollisionObjectQueryParams Objects;
