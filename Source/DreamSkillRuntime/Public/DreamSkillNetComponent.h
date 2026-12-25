@@ -84,6 +84,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="DreamSkill|Network", meta=(ClampMin=0, ClampMax=150))
 	int32 InputGraceMs = 0;
 	int32 CompensatedSamples() const { return RecoveredSamples; }
+	/** Received inputs still awaiting a definitive route decision on this authority. */
+	int32 NumAuthorityInputs() const { return Queue.Num(); }
 	TFunction<FDreamSkillContext()> MakeContext;
 	bool StepAuthority(int64 NowMs, const FDreamSkillContext& Context = {});
 
