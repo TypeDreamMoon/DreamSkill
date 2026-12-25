@@ -50,12 +50,14 @@ The Checks runner opts into `-DreamSkillTestWorldGC` for a dedicated rendering e
 
 For a cooked Glass Court run, pass the inner game executable under the packaged project's Binaries/Win64 folder. Keep the stage, Engine and game folders together. The runner uses a run-specific user directory and checks the cooked flag, simulation frequency, repeated returns, hit counts, GPU report and process result. Use 30, 60 or 120 Hz for fixed-step measurements.
 
+By default the unattended game probe first renders the battlefield until the engine's pending precompiles and field meshes are ready for three updates. The JSON reports this phase as `fieldWarmupFrames`, `fieldWarmupMs` and `fieldPeakOutstandingPSOs`. It times out after 60 real seconds. No independent view has been requested during this phase. The benchmark then runs the same inputs and deadlines. Pass `-ColdStart` to measure without that gate. A new run directory isolates configuration but does not reset any system or driver caches.
+
 ```powershell
 & ./Tools/Measure-DreamSkill.ps1 -GameExecutable $GamePath -Mode Full -Hz 60 -Output ./Full60
 & ./Tools/Measure-DreamSkill.ps1 -GameExecutable $GamePath -Mode Trace -Output ./Traced
 ```
 
-In this UE 5.8.4 Development build, enabling tracing during process startup could produce exit code 777003 after a successful gameplay run. Package mode starts `Trace.File` through the console once the engine has initialized. This omits early startup events. Open the resulting `court.utrace` in Unreal Insights. The editor recipe retains its startup channels.
+In this UE 5.8.4 Development build, enabling tracing during process startup could produce exit code 777003 after a successful gameplay run. Starting a live trace file later also gave inconsistent termination results. The packaged probe instead enables CPU, frame, GPU and bookmark channels for the measured interval and writes an in-memory snapshot before exit. Open `court.utrace` in Unreal Insights. The recording uses a 64 MiB tail buffer and may omit early events on a very long run. The editor recipe retains its startup channels.
 
 For scheduled playback the playground begins preparing the presentation during the lead-in. It reuses that request only while the actor anchor matches. The action still owns the cut and return times. When no advance notice exists, it requests the space at cast time and keeps the field visible if the first image is late. A strict Full probe reports a missed cut as a failure even when this fallback works.
 
