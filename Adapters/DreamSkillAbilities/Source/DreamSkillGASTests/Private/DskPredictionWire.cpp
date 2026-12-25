@@ -14,6 +14,7 @@
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -23,6 +24,42 @@
 
 namespace UE::DreamSkill::Tests::Prediction
 {
+	constexpr int32 SplitMs = 594;
+	constexpr int32 LeadMs = 10;
+
+	// Identical data on both peers. Only the authority's input grace setting differs.
+	static void AddReleaseWindows(UDreamSkillSet& Set)
+	{
+		auto& Actions = Set.Skills.FindChecked(TEXT("Sword"))->Definition.Actions;
+		auto Late = Actions[1];
+		Late.Id = TEXT("A3");
+		Late.StableId = FGuid::NewDeterministicGuid(TEXT("A3"));
+		Actions.Add(MoveTemp(Late));
+		for (const bool bLate : {false, true})
+		{
+			auto& Window = Actions[0].Windows.AddDefaulted_GetRef();
+			Window.Id = bLate ? TEXT("Late") : TEXT("Early");
+			Window.Kind = TEXT("combo");
+			Window.StartMs = bLate ? SplitMs : 0;
+			Window.EndMs = bLate ? Actions[0].DurationMs : SplitMs;
+		}
+		Set.Routes[1].Edge.Window = TEXT("Early");
+		auto Branch = Set.Routes[1];
+		Branch.StableId = FGuid::NewDeterministicGuid(TEXT("ReleaseLate"));
+		Branch.Edge.Id = TEXT("ReleaseLate");
+		Branch.Edge.Target = TEXT("Sword.A3");
+		Branch.Edge.Window = TEXT("Late");
+		Branch.Edge.SourceLine = 5;
+		Set.Routes.Add(MoveTemp(Branch));
+		auto Finish = Set.Routes[3];
+		Finish.StableId = FGuid::NewDeterministicGuid(TEXT("FinishLate"));
+		Finish.From = TEXT("Sword.A3");
+		Finish.Edge.Id = TEXT("FinishLate");
+		Finish.Edge.SourceLine = 6;
+		Set.Routes.Add(MoveTemp(Finish));
+		Set.Fingerprint = TEXT("1d0a1c4911f341a5952c11183c010467");
+	}
+
 	static bool Enabled()
 	{
 		FString Address;
@@ -79,6 +116,8 @@ void ADskPredictionPeer::BeginPlay()
 		}
 	}
 	Set->Fingerprint = TEXT("fe122e16c63546c1a1ed3427dc2a6de9");
+	bGrace = FParse::Param(FCommandLine::Get(), TEXT("DskPredictionGrace"));
+	if (bGrace) { AddReleaseWindows(*Set); }
 	if (HasAuthority())
 	{
 		ASC->AddAttributeSetSubobject(Attributes.Get());
@@ -111,7 +150,8 @@ void ADskPredictionPeer::BeginPlay()
 		};
 		Combat->OnImpact.AddWeakLambda(this, [this](const FDreamSkillImpact& Value)
 		{
-			if (++Impacts != 1 || Value.Target != ContactTarget || Value.Handle.ActionId != TEXT("A2"))
+			const FName ExpectedAction = bGrace && !bCompensate ? TEXT("A3") : TEXT("A2");
+			if (++Impacts != 1 || Value.Target != ContactTarget || Value.Handle.ActionId != ExpectedAction)
 			{
 				UE::DreamSkill::Tests::Prediction::Fail(TEXT("duplicate or wrong contact"));
 			}
@@ -136,7 +176,7 @@ void ADskPredictionPeer::BeginPlay()
 		return;
 	}
 	if (!Link->BindClient(Set)) { Fail(TEXT("bind client")); return; }
-	ReadyAt = FPlatformTime::Seconds() + 1.;
+	ReadyAt = FPlatformTime::Seconds() + (bGrace ? 3. : 1.);
 	Link->OnResolution.AddWeakLambda(this, [this](FGuid Id, FName Reason, const FDreamSkillNetState& State)
 	{
 		if (!bEnabled) { return; }
@@ -170,7 +210,8 @@ void ADskPredictionPeer::BeginPlay()
 			++Replies;
 			return;
 		}
-		if (Replies == 2 && Id == Release && Reason.IsNone() && State.State == TEXT("Sword.A2")
+		const FName ExpectedState = bGrace && !bCompensate ? TEXT("Sword.A3") : TEXT("Sword.A2");
+		if (Replies == 2 && Id == Release && Reason.IsNone() && State.State == ExpectedState
 			&& Predicted.State == State.State && !Predicted.Prediction.IsValid() && Predicted.Unresolved == 0)
 		{
 			++Replies;
@@ -201,6 +242,7 @@ void ADskPredictionPeer::Tick(float DeltaSeconds)
 		ClientDisconnectNow();
 	}
 	if (bEnabled && !HasAuthority() && Host->IsActiveSkill()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("client gameplay")); return; }
+	if (bEnabled && bGrace && !HasAuthority() && Replies == 2 && !Release.IsValid()) { TryGraceRelease(); return; }
 	if (!bEnabled || HasAuthority() || (Denied.IsValid() && !bSubmitTap) || !Link->Snapshot().Session.IsValid() ||
 		!HasLocalNetOwner() || FPlatformTime::Seconds() < ReadyAt || !Link->PrepareInputClock()) { return; }
 	UE_LOG(LogTemp, Display, TEXT("DSKPRED CLOCK READY phase=%d session=%s"), Replies, *Link->Snapshot().Session.ToString());
@@ -230,13 +272,14 @@ void ADskPredictionPeer::ServerRefill_Implementation()
 	}
 	bRefilled = true;
 	Attributes->SetMana(100.f);
-	ClientRetry(PriorSession, bInterrupt);
+	ClientRetry(PriorSession, bInterrupt, bCompensate);
 }
 
-void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired, bool bLeaveDuringCast)
+void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired, bool bLeaveDuringCast, bool bSampleRelease)
 {
 	if (!bEnabled || HasAuthority() || Replies != 1) { return; }
 	bInterrupt = bLeaveDuringCast;
+	bCompensate = bSampleRelease;
 	PriorSession = Retired;
 	bSubmitTap = true;
 }
@@ -244,9 +287,9 @@ void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired, bool bLeaveDu
 void ADskPredictionPeer::SubmitTap(FGuid Retired)
 {
 	Press = Link->PredictInput(TEXT("IA_Light"));
-	if (bInterrupt)
+	if (bInterrupt || bGrace)
 	{
-		if (!Press.IsValid()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("invalid interrupted press")); }
+		if (!Press.IsValid()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("invalid held press")); }
 		return;
 	}
 	Release = Link->PredictInput(TEXT("IA_Light"), true);
@@ -278,6 +321,72 @@ void ADskPredictionPeer::SubmitTap(FGuid Retired)
 	{
 		UE::DreamSkill::Tests::Prediction::Fail(TEXT("rapid tap did not preview both edges"));
 	}
+}
+
+void ADskPredictionPeer::ConfigureGrace(bool bEnabledForPeer)
+{
+	bCompensate = bEnabledForPeer;
+	Link->InputGraceMs = bCompensate ? 120 : 0;
+#if WITH_EDITOR
+	// After production history sampling, before the router advances the action. Neither
+	// the current server cursor nor the historical stamp comes from the test client.
+	Router->OnDebugStep.AddWeakLambda(this, [this](int64 Now, const FDreamSkillContext&)
+	{
+		for (const auto& Command : Router->DebugBuffer())
+		{
+			if (Command.Phase != EDreamSkillInputPhase::Released || Command.At != Now || Command.bTried) { continue; }
+			const auto* PC = Cast<APlayerController>(GetOwner());
+			const auto* Info = PC ? PC->GetPlayerState<APlayerState>() : nullptr;
+			PingMs = Info ? Info->GetPingInMilliseconds() : 0.f;
+			BeforeMs = Host->Snapshot().LocalMs;
+			AuthoredMs = Command.AuthoredLocalMs;
+			UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE SAMPLE enabled=%d ping=%.2f before=%d sample=%d split=%d recovered=%d"),
+				int32(bCompensate), PingMs, BeforeMs, AuthoredMs, UE::DreamSkill::Tests::Prediction::SplitMs, Link->CompensatedSamples());
+		}
+	});
+#endif
+}
+
+void ADskPredictionPeer::TryGraceRelease()
+{
+	using namespace UE::DreamSkill::Tests::Prediction;
+	const auto Pose = Link->PresentationCursor();
+	if (Pose.State != TEXT("Sword.A1") || Pose.Unresolved) { Fail(TEXT("grace requires confirmed A1")); return; }
+	// Warm the owner clock in A1. Then wait for the ordinary displayed action time.
+	// A hitch that skips the target interval invalidates this trial, never adjust the packet.
+	if (!bClockReady)
+	{
+		if (Pose.LocalMs < 500 || !Link->PrepareInputClock()) { return; }
+		bClockReady = true;
+	}
+	const int32 Local = Link->PresentationCursor().LocalMs;
+	if (Local < SplitMs - LeadMs) { return; }
+	if (Local >= SplitMs) { Fail(FString::Printf(TEXT("grace client missed early window local=%d split=%d"), Local, SplitMs)); return; }
+	Release = Link->PredictInput(TEXT("IA_Light"), true);
+	const auto Preview = Link->PresentationCursor();
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE RELEASE enabled=%d local=%d split=%d shown=%s"),
+		int32(bCompensate), Local, SplitMs, *Preview.State.ToString());
+	if (!Release.IsValid() || Preview.State != TEXT("Sword.A2") || Preview.Prediction != Release || Preview.Unresolved != 1)
+	{
+		Fail(TEXT("grace release did not preview early action"));
+	}
+}
+
+bool ADskPredictionPeer::VerifyGraceRoute() const
+{
+	using namespace UE::DreamSkill::Tests::Prediction;
+	const FName Action = bCompensate ? TEXT("A2") : TEXT("A3");
+	const FName Window = bCompensate ? TEXT("Early") : TEXT("Late");
+	const auto* Route = Router->Trace().FindByPredicate([](const FDreamSkillRouteTrace& Row)
+	{
+		return Row.bConsumed && Row.Trigger == TEXT("Input.Light.Released");
+	});
+	if (!Route || Route->Window != Window || Route->InputAt != Route->Now || Link->Snapshot().Action != Action ||
+		!FMath::IsFinite(PingMs) || PingMs <= 0.f || BeforeMs < SplitMs || Link->CompensatedSamples() != int32(bCompensate) ||
+		(bCompensate ? (AuthoredMs < 0 || AuthoredMs >= SplitMs) : AuthoredMs != INDEX_NONE)) { return false; }
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE ROUTE enabled=%d action=%s ping=%.2f before=%d sample=%d split=%d recovered=%d"),
+		int32(bCompensate), *Action.ToString(), PingMs, BeforeMs, AuthoredMs, SplitMs, Link->CompensatedSamples());
+	return true;
 }
 
 void ADskPredictionPeer::ClientDisconnectNow_Implementation()
@@ -344,6 +453,7 @@ void ADskPredictionPeer::ServerReconciled_Implementation(FGuid Rejected)
 			Started, Entered, Attributes->GetMana(), Router->ConsumedInputs()));
 		return;
 	}
+	if (bGrace && !VerifyGraceRoute()) { Fail(TEXT("grace requires a late arrival and the matching sampled or current route")); return; }
 	bReported = true;
 	UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER CONFIRM session=%s starts=%d entered=%d mana=95 consumed=2"),
 		*Link->Snapshot().Session.ToString(), Started, Entered);
@@ -359,7 +469,12 @@ void ADskPredictionPeer::ClientFinish_Implementation()
 	if (!bEnabled || HasAuthority() || Replies != 3) { return; }
 	bEnabled = false;
 	Link->Shutdown();
-	UE_LOG(LogTemp, Display, TEXT("DSKPRED CLIENT PASS denied=1 replayed=2 resolved=3"));
+	if (bGrace)
+	{
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE CLIENT PASS enabled=%d action=%s denied=1 resolved=3"),
+			int32(bCompensate), bCompensate ? TEXT("A2") : TEXT("A3"));
+	}
+	else { UE_LOG(LogTemp, Display, TEXT("DSKPRED CLIENT PASS denied=1 replayed=2 resolved=3")); }
 	FPlatformMisc::RequestExitWithStatus(false, 0);
 }
 
@@ -397,6 +512,19 @@ void ADskPredictionMode::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("DskPredictionWaves="), Waves);
 	Waves = FMath::Clamp(Waves, 1, 8);
 	bDisconnect = FParse::Param(FCommandLine::Get(), TEXT("DskPredictionDisconnect"));
+	bGrace = FParse::Param(FCommandLine::Get(), TEXT("DskPredictionGrace"));
+	if (bGrace)
+	{
+		auto* Driver = GetWorld()->GetNetDriver();
+		if (!Driver || bDisconnect || Expected != 2 || Waves != 1)
+		{
+			UE::DreamSkill::Tests::Prediction::Fail(TEXT("grace requires a dedicated driver and one uninterrupted pair"));
+			return;
+		}
+		// Isolated test driver only. More server ticks keep interpolation finer than one-way transport.
+		Driver->SetNetServerMaxTickRate(120);
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE DRIVER maxHz=%d"), Driver->GetNetServerMaxTickRate());
+	}
 	if (bDisconnect && (Expected != 2 || Waves != 1))
 	{
 		UE::DreamSkill::Tests::Prediction::Fail(TEXT("disconnect mode requires one wave of two peers"));
@@ -418,6 +546,7 @@ void ADskPredictionMode::PostLogin(APlayerController* NewPlayer)
 	auto* Peer = GetWorld()->SpawnActor<ADskPredictionPeer>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 	if (!Peer) { Fail(TEXT("cannot spawn peer")); return; }
 	if (bDisconnect && Peers.IsEmpty()) { Peer->ArmDisconnect(); }
+	if (bGrace) { Peer->ConfigureGrace(Peers.IsEmpty()); }
 	if (Waves > 1)
 	{
 		const FGuid Session = Peer->Session();
@@ -518,7 +647,11 @@ void ADskPredictionMode::Logout(AController* Exiting)
 			if (!bSettled || !Peer->Cleanup()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("unclean disconnect")); break; }
 			if (++Closed == Expected && Waves == 1 && !bDisconnect)
 			{
-				UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d contacts=%d"), Expected, Expected, Closed, Closed);
+				if (bGrace)
+				{
+					UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE SERVER PASS players=%d accounts=%d cleaned=%d contacts=%d recovered=1 controls=1"), Expected, Expected, Closed, Closed);
+				}
+				else { UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d contacts=%d"), Expected, Expected, Closed, Closed); }
 				FPlatformMisc::RequestExitWithStatus(false, 0);
 			}
 			break;
