@@ -230,9 +230,14 @@ void ADskPredictionPeer::ClientFinish_Implementation()
 	FPlatformMisc::RequestExitWithStatus(false, 0);
 }
 
+FGuid ADskPredictionPeer::Session() const
+{
+	return Link->Snapshot().Session;
+}
+
 bool ADskPredictionPeer::Cleanup()
 {
-	if (!bEnabled || !HasAuthority()) { return false; }
+	if (!bEnabled || !HasAuthority() || !Complete() || Started != 1 || Entered != 2 || Router->ConsumedInputs() != 2) { return false; }
 	bEnabled = false;
 	Link->Shutdown();
 	const bool bClean = !Host->IsActiveSkill() && !Host->HasPending() && !Link->Snapshot().Session.IsValid()
@@ -256,6 +261,8 @@ void ADskPredictionMode::BeginPlay()
 	if (!UE::DreamSkill::Tests::Prediction::Enabled() || GetNetMode() != NM_DedicatedServer) { return; }
 	FParse::Value(FCommandLine::Get(), TEXT("DskExpectedPlayers="), Expected);
 	Expected = FMath::Clamp(Expected, 1, 8);
+	FParse::Value(FCommandLine::Get(), TEXT("DskPredictionWaves="), Waves);
+	Waves = FMath::Clamp(Waves, 1, 8);
 	Deadline = FPlatformTime::Seconds() + 120.;
 	SetActorTickEnabled(true);
 	UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER LISTEN expected=%d"), Expected);
@@ -271,6 +278,14 @@ void ADskPredictionMode::PostLogin(APlayerController* NewPlayer)
 	Params.Owner = NewPlayer;
 	auto* Peer = GetWorld()->SpawnActor<ADskPredictionPeer>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 	if (!Peer) { Fail(TEXT("cannot spawn peer")); return; }
+	if (Waves > 1)
+	{
+		const FGuid Session = Peer->Session();
+		if (!Session.IsValid() || Sessions.Contains(Session)) { Fail(TEXT("missing or reused session")); return; }
+		if (Wave > 1) { Peer->SetPreviousSession(Sessions[(Wave - 2) * Expected + Peers.Num()]); }
+		Sessions.Add(Session);
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED WAVE JOIN wave=%d slot=%d session=%s"), Wave, Peers.Num(), *Session.ToString());
+	}
 	Peers.Add(Peer);
 }
 
@@ -279,6 +294,36 @@ void ADskPredictionMode::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!Deadline) { return; }
 	if (FPlatformTime::Seconds() > Deadline) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("server timeout")); return; }
+	if (Waves > 1 && bSettled && Closed == Expected)
+	{
+		// Logout fires while the old connection is still attached to the driver. Wait
+		// for the transport, not just the actor callbacks, before admitting a new wave.
+		const auto* Driver = GetWorld()->GetNetDriver();
+		if (!Driver || !Driver->ClientConnections.IsEmpty()) { return; }
+		if (Sessions.Num() != Wave * Expected || Peers.ContainsByPredicate([](const auto& Peer) { return Peer.IsValid(); }))
+		{
+			UE::DreamSkill::Tests::Prediction::Fail(TEXT("session or owner survived wave drain"));
+			return;
+		}
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED WAVE PASS wave=%d players=%d accounts=%d cleaned=%d contacts=%d pending=0 connections=0"),
+			Wave, Expected, Expected, Closed, Closed);
+		if (Wave == Waves)
+		{
+			Deadline = 0.;
+			const int32 Total = Sessions.Num();
+			UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d contacts=%d waves=%d"),
+				Total, Total, Total, Total, Wave);
+			FPlatformMisc::RequestExitWithStatus(false, 0);
+			return;
+		}
+		++Wave;
+		Peers.Reset();
+		Closed = 0;
+		bSettled = false;
+		Deadline = FPlatformTime::Seconds() + 120.;
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER LISTEN expected=%d wave=%d"), Expected, Wave);
+		return;
+	}
 	if (!bSettled && Peers.Num() == Expected)
 	{
 		for (const auto& Peer : Peers) { if (!Peer.IsValid() || !Peer->Complete()) { return; } }
@@ -295,7 +340,7 @@ void ADskPredictionMode::Logout(AController* Exiting)
 		{
 			if (!Peer.IsValid() || Peer->GetOwner() != Exiting) { continue; }
 			if (!bSettled || !Peer->Cleanup()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("unclean disconnect")); break; }
-			if (++Closed == Expected)
+			if (++Closed == Expected && Waves == 1)
 			{
 				UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d contacts=%d"), Expected, Expected, Closed, Closed);
 				FPlatformMisc::RequestExitWithStatus(false, 0);

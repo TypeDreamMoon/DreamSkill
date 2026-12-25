@@ -22,6 +22,8 @@ public:
 	bool Complete() const { return bReported && Impacts == 1; }
 	void Finish();
 	bool Cleanup();
+	FGuid Session() const;
+	void SetPreviousSession(FGuid Previous) { PriorSession = Previous; }
 
 private:
 	UPROPERTY(Transient) TObjectPtr<UDreamSkillComponent> Host;
@@ -34,7 +36,7 @@ private:
 
 	bool bEnabled = false, bRefilled = false, bReported = false;
 	double ReadyAt = 0.;
-	FGuid Denied, Press, Release;
+	FGuid Denied, Press, Release, PriorSession;
 	TWeakObjectPtr<AActor> ContactTarget;
 	int32 Replies = 0, Started = 0, Entered = 0, Impacts = 0;
 };
@@ -53,6 +55,7 @@ public:
 private:
 	TArray<TWeakObjectPtr<ADskPredictionPeer>> Peers;
 	double Deadline = 0.;
-	int32 Expected = 2, Closed = 0;
+	TArray<FGuid> Sessions;
+	int32 Expected = 2, Closed = 0, Wave = 1, Waves = 1;
 	bool bSettled = false;
 };
