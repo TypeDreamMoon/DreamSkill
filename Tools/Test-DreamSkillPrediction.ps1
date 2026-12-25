@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory)][string] $Editor,
     [Parameter(Mandatory)][string] $Project,
     [Parameter(Mandatory)][string] $Output,
-    [ValidateSet('Clean','Lag','Order','Duplicate')][string] $Profile = 'Clean',
+    [ValidateSet('Clean','Lag','Order','Duplicate','Grace')][string] $Profile = 'Clean',
     [ValidateRange(1024,65535)][int] $Port = 17941,
     [ValidateRange(1,8)][int] $Waves = 1,
     [switch] $Disconnect,
@@ -24,11 +24,13 @@ if ([IO.Path]::GetFileName($exe) -notin 'UnrealEditor.exe','UnrealEditor-Cmd.exe
     ![IO.Path]::GetExtension($game).Equals('.uproject',[StringComparison]::OrdinalIgnoreCase)) {
     throw 'Expected a UE editor executable and a dedicated .uproject.'
 }
+if ($Profile -eq 'Grace' -and ($Waves -ne 1 -or $Disconnect)) { throw 'The window comparison uses one uninterrupted pair.' }
 if ($Disconnect -and $Waves -ne 1) { throw 'The active disconnect probe uses one pair only.' }
 $folder = [IO.Path]::GetFullPath($Output)
 if (Test-Path -LiteralPath $folder) { throw 'Select a new report folder.' }
 [void][IO.Directory]::CreateDirectory($folder)
 $settings = switch ($Profile) {
+    'Grace' { @{ PktLag = 22 } }
     'Lag' { @{ PktLag = 75; PktLagVariance = 15; PktLoss = 2 } }
     'Order' { @{ PktOrder = 1 } }
     'Duplicate' { @{ PktDup = 12 } }
@@ -37,6 +39,7 @@ $settings = switch ($Profile) {
 $flags = @('-MULTIHOME=127.0.0.1','-nullrhi','-nosound','-unattended','-nosplash','-NoP4',
     '-NoDreamMCP','-NoDreamShaderEditorBridge','-NoAutoSave','-NoCrashDialog','-NoLiveCoding',
     '-NoSteam','-NoAnalytics','-NoAutoRecompile','-NoPause','-DskPredictionWire')
+if ($Profile -eq 'Grace') { $flags += '-DskPredictionGrace' }
 foreach ($key in $settings.Keys) { $flags += "-$key=$($settings[$key])" }
 $pool = [ordered]@{}
 $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -59,6 +62,7 @@ try {
     $serverMode = @('/Engine/Maps/Entry?game=/Script/DreamSkillGASTests.DskPredictionMode',
         '-server',"-port=$Port",'-DskExpectedPlayers=2',"-DskPredictionWaves=$Waves")
     if ($Disconnect) { $serverMode += '-DskPredictionDisconnect' }
+    if ($Profile -eq 'Grace') { $serverMode += '-LogCmds="LogTemp Verbose"' }
     Start-DreamPredictionPeer 'server' $serverMode
     $details = [ordered]@{}
     $waveTimer = [Diagnostics.Stopwatch]::StartNew()
@@ -88,7 +92,7 @@ try {
                 if ($waveTimer.Elapsed.TotalSeconds -gt $TimeoutSeconds) { throw "Timed out waiting for $name. See $folder" }
                 if (!$p.WaitForExit(150)) { $done = $false; continue }
                 if ($p.ExitCode -ne 0) { throw "$name exited with $($p.ExitCode). See $folder" }
-                if ((Get-PredictionOutput $name) -notmatch 'DSKPRED (DISCONNECT )?(CLIENT|SERVER) PASS') {
+                if ((Get-PredictionOutput $name) -notmatch 'DSKPRED (DISCONNECT |GRACE )?(CLIENT|SERVER) PASS') {
                     throw "No final result from $name. See $folder"
                 }
             }
@@ -104,6 +108,11 @@ try {
         $p = $pool[$name]
         $pass = if ($name -eq 'server') { "DSKPRED SERVER PASS players=$total accounts=$total cleaned=$total contacts=$total" }
                 else { 'DSKPRED CLIENT PASS denied=1 replayed=2 resolved=3' }
+        if ($Profile -eq 'Grace') {
+            $pass = if ($name -eq 'server') {
+                'DSKPRED GRACE SERVER PASS players=2 accounts=2 cleaned=2 contacts=2 recovered=1 controls=1'
+            } else { 'DSKPRED GRACE CLIENT PASS enabled=' }
+        }
         if ($Disconnect -and $name -eq 'server') {
             $pass = 'DSKPRED DISCONNECT SERVER PASS players=2 interrupted=1 completed=1 accounts=2 cleaned=2 contacts=1 pending=0 gas=0 scheduled=0'
             if ($log -notmatch 'DSKPRED DISCONNECT ARMED session=\S+ pending=1 action=A1 gas=1 mana=95' -or
@@ -144,6 +153,15 @@ try {
     if ($interrupted -ne [int]$Disconnect.IsPresent) { throw 'Unexpected interrupted session count.' }
     $completed = $total - $interrupted
     if ($accounts.Count -ne $completed -or @($accounts | Sort-Object -Unique).Count -ne $completed) { throw 'Missing independent authority receipts.' }
+    if ($Profile -eq 'Grace') {
+        $clientResults = @($details.first.events) + @($details.second.events)
+        foreach ($pair in 'enabled=1 action=A2','enabled=0 action=A3') {
+            if (!($clientResults -contains "DSKPRED GRACE CLIENT PASS $pair denied=1 resolved=3") -or
+                @($details.server.events | Where-Object { $_ -like "DSKPRED GRACE ROUTE $pair *" }).Count -ne 1) {
+                throw "The late-window control pair did not produce $pair."
+            }
+        }
+    }
     if ($Waves -gt 1) {
         $prior = @()
         for ($wave = 1; $wave -le $Waves; $wave++) {
