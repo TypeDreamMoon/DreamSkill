@@ -78,7 +78,7 @@ void ADskPredictionPeer::BeginPlay()
 	Set->Fingerprint = TEXT("fe122e16c63546c1a1ed3427dc2a6de9");
 	if (HasAuthority())
 	{
-		ASC->AddAttributeSetSubobject(Attributes);
+		ASC->AddAttributeSetSubobject(Attributes.Get());
 		ASC->InitAbilityActorInfo(this, this);
 		Attributes->SetMana(0.f);
 		auto* Backend = NewObject<UDreamSkillGASBackend>(this);
