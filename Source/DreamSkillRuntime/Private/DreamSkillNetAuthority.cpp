@@ -39,9 +39,20 @@ FName UDreamSkillNetComponent::ValidateInput(const FDreamSkillNetInput& Input) c
 	if (Input.SampleMs < 0 || Input.SampleMs < Clock - 500 || Input.SampleMs > Clock + 100) { return TEXT("Expired"); }
 
 	const auto Current = Routes->Skills->Current();
-	if (Input.Revision != ReplicatedState.Revision || Input.Execution != Current.ExecutionId ||
-		Input.Generation != Current.Generation || Routes->State() != ReplicatedState.State) { return TEXT("StaleSource"); }
+	if (Routes->State() != ReplicatedState.State || Current.ExecutionId != ReplicatedState.Execution ||
+		Current.Generation != ReplicatedState.Generation) { return TEXT("StaleSource"); }
 	if (Input.ReleaseOf && ServerHeld.FindRef(Input.Binding) != Input.ReleaseOf) { return TEXT("NoPress"); }
+	if (Input.Revision != ReplicatedState.Revision || Input.Execution != Current.ExecutionId || Input.Generation != Current.Generation)
+	{
+		// A quick release may have left the owner before it saw the matching press
+		// commit. Carry only that exact press into its immediate committed action.
+		// An unrelated transition, interrupt or old session cannot grant this exception.
+		const auto* Receipt = AcceptedPresses.Find(Input.Binding);
+		if (!Input.ReleaseOf || !Receipt || Receipt->EnteredRevision != ReplicatedState.Revision ||
+			Input.ReleaseOf != Receipt->Press.Sequence || Input.Revision != Receipt->Press.Revision ||
+			Input.Generation != Receipt->Press.Generation || Input.Execution != Receipt->Press.Execution ||
+			Input.SampleMs < Receipt->Press.SampleMs || !Current.ExecutionId.IsValid()) { return TEXT("StaleSource"); }
+	}
 	return NAME_None;
 }
 
@@ -133,6 +144,7 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 						++RecoveredSamples;
 					}
 				}
+				AcceptedPresses.Remove(Packet.Binding);
 				if (Packet.ReleaseOf) { ServerHeld.Remove(Packet.Binding); }
 				else { ServerHeld.Add(Packet.Binding, Packet.Sequence); }
 				++I;
@@ -161,6 +173,7 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 	if (Routes->State() == TEXT("Dead") || Routes->State() == TEXT("Hit") || Routes->State() == TEXT("Recover"))
 	{
 		ServerHeld.Reset();
+		AcceptedPresses.Reset();
 	}
 
 	// A transient refusal can be retried during the input buffer. Resolve only after
@@ -182,7 +195,16 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 			else if (!Trace[Row].Reason.IsNone()) { Reason = Trace[Row].Reason; }
 			break;
 		}
-		const uint32 Seq = Queue[I].Input.Sequence;
+		const auto& Packet = Queue[I].Input;
+		const uint32 Seq = Packet.Sequence;
+		if (!Packet.ReleaseOf && ServerHeld.FindRef(Packet.Binding) == Seq)
+		{
+			if (!Reason.IsNone()) { ServerHeld.Remove(Packet.Binding); }
+			else if (Packet.Revision + 1 == ReplicatedState.Revision && ReplicatedState.Execution.IsValid())
+			{
+				AcceptedPresses.Add(Packet.Binding, FPressReceipt{Packet, ReplicatedState.Revision});
+			}
+		}
 		Queue.RemoveAt(I);
 		Reply(Seq, Reason);
 	}

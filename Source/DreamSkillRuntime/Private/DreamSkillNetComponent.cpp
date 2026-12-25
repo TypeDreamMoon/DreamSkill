@@ -151,6 +151,7 @@ void UDreamSkillNetComponent::Shutdown()
 	InputControls = {};
 	ServerHistory.Clear();
 	Queue.Reset();
+	AcceptedPresses.Reset();
 	ServerHeld.Reset();
 	Player.Reset();
 	Bindings.Reset();
@@ -221,7 +222,7 @@ void UDreamSkillNetComponent::Retire(FName Reason)
 	LocalHeld.Reset();
 	auto Removed = MoveTemp(Pending);
 	Pending.Reset();
-	if (!Routes) { SetComponentTickEnabled(false); }
+	if (!Routes && IsRegistered()) { SetComponentTickEnabled(false); }
 	const auto State = Visible;
 	for (const auto& Pair : Removed) { OnResolution.Broadcast(Pair.Value.Id, Reason, State); }
 }

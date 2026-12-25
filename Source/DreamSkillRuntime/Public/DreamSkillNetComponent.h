@@ -159,6 +159,12 @@ private:
 	int64 SnapshotReceivedMs = 0;
 	FName Rejection;
 	uint32 Sent = 0, Received = 0;
+	struct FPressReceipt
+	{
+		FDreamSkillNetInput Press;
+		uint32 EnteredRevision = 0;
+	};
+	TMap<uint8, FPressReceipt> AcceptedPresses;
 	TMap<uint8, uint32> LocalHeld, ServerHeld;
 	TMap<uint32, FLocal> Pending;
 	TArray<FQueued> Queue;
