@@ -32,22 +32,37 @@ void UDreamSkillNetComponent::ServerInput_Implementation(FDreamSkillNetInput Inp
 	// UE dispatches Server RPCs only from the actor's owning connection. Also pin the
 	// player and session: the same actor may be repossessed before a packet arrives.
 	if (!Routes || bClosing || !SamePlayer() || Input.Session != ReplicatedState.Session
-		|| Input.Sequence <= Received || !Inbound.Take(ServerTime())) { return; }
+		|| Input.Sequence <= Received) { return; }
+	const int64 Arrival = ServerTime();
+	if (!Inbound.Take(Arrival)) { return; }
+	Received = Input.Sequence;
+	if (Queue.Num() >= 32) { return; }
+
+	auto& Entry = Queue.AddDefaulted_GetRef();
+	Entry.Input = Input;
+	Entry.ArrivalMs = Arrival;
+	Entry.TotalLimitMs = FMath::Clamp(InputGraceMs, 0, FDreamSkillNetHistory::MaximumMs);
+	// A paired release can follow a press into the next action for normal routing.
+	// It cannot claim history from a different source on either side of the queue.
+	if (Entry.TotalLimitMs && Input.Execution.IsValid() && Input.Execution == ReplicatedState.Execution &&
+		Input.Generation == ReplicatedState.Generation && Input.Revision == ReplicatedState.Revision)
+	{
+		Entry.NetworkBudgetMs = ServerBudgetMs();
+	}
 	if (Input.ReleaseOf)
 	{
-		UE_LOG(LogTemp, Verbose, TEXT("DreamSkill release ingress sequence=%u server=%lld sample=%lld"),
-			Input.Sequence, ServerTime(), Input.SampleMs);
+		UE_LOG(LogTemp, Verbose, TEXT("DreamSkill release ingress sequence=%u server=%lld sample=%lld budget=%d"),
+			Input.Sequence, Arrival, Input.SampleMs, Entry.NetworkBudgetMs);
 	}
-	Received = Input.Sequence;
-	if (Queue.Num() < 32) { Queue.Add(FQueued{Input}); }
 }
 
-FName UDreamSkillNetComponent::ValidateInput(const FDreamSkillNetInput& Input) const
+FName UDreamSkillNetComponent::ValidateInput(const FDreamSkillNetInput& Input, int64 ArrivalMs, int64 Clock) const
 {
+	if (Input.Session != ReplicatedState.Session) { return TEXT("StaleSource"); }
 	if (Input.Contract != LocalContract) { return TEXT("SetChanged"); }
 	if (!Bindings.IsValidIndex(Input.Binding)) { return TEXT("UnknownInput"); }
-	const int64 Clock = ServerTime();
-	if (Input.SampleMs < 0 || Input.SampleMs < Clock - 500 || Input.SampleMs > Clock + 100)
+	// Require the original packet freshness window both on arrival and on dispatch.
+	if (Clock < ArrivalMs || Input.SampleMs < 0 || Input.SampleMs < Clock - 500 || Input.SampleMs > ArrivalMs + 100)
 	{
 		UE_LOG(LogTemp, Verbose, TEXT("DreamSkill expired sequence=%u server=%lld sample=%lld"), Input.Sequence, Clock, Input.SampleMs);
 		return TEXT("Expired");
@@ -124,19 +139,24 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 	// Input stamps can select a previously observed window, never rewind execution, movement,
 	// cost, targets, immunity, or a completed generation. Validate identity before sampling.
 	const int64 Clock = ServerTime();
-	const int32 Grace = Queue.IsEmpty() ? 0 : ServerBudgetMs();
 	for (int32 I = 0; I < Queue.Num();)
 	{
 		if (Queue[I].Input.Sequence > Through) { break; }
 		if (Queue[I].CommandId) { ++I; continue; }
 		// Router callbacks may enqueue another packet and grow Queue during Push.
-		const auto Packet = Queue[I].Input;
-		FName Reason = ValidateInput(Packet);
+		const auto Entry = Queue[I];
+		const auto& Packet = Entry.Input;
+		FName Reason = ValidateInput(Packet, Entry.ArrivalMs, Clock);
 		if (Reason.IsNone())
 		{
 			const FName Key = Bindings[Packet.Binding];
 			const FName Edge = Packet.ReleaseOf ? FName(*(Key.ToString() + TEXT(".Released"))) : Key;
-			const int32 At = Grace ? ServerHistory.Sample(Routes->Skills->Current(), Clock, Packet.SampleMs, Grace) : INDEX_NONE;
+			const int32 TotalLimit = FMath::Min(Entry.TotalLimitMs, InputGraceMs);
+			const bool bSameAction = Packet.Revision == ReplicatedState.Revision && Packet.Execution == ReplicatedState.Execution
+				&& Packet.Generation == ReplicatedState.Generation;
+			const int32 At = bSameAction && Entry.NetworkBudgetMs > 0
+				? ServerHistory.SampleQueued(Routes->Skills->Current(), Clock, Entry.ArrivalMs, Packet.SampleMs, Entry.NetworkBudgetMs, TotalLimit)
+				: INDEX_NONE;
 			const FName Trigger = Routes->InputMap.FindRef(Key);
 			const FName Logical = Packet.ReleaseOf ? FName(*(Trigger.ToString() + TEXT(".Released"))) : Trigger;
 			if (At >= 0 && InputControls.IsBlocked(ReplicatedState.Slot, ReplicatedState.Action, At, Logical))
@@ -158,7 +178,7 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 					// authored physical window actually contained the server's historical sample.
 					const auto* Skill = Profile->FindSkill(ReplicatedState.Slot);
 					const auto* Source = Skill ? Skill->FindAction(ReplicatedState.Action) : nullptr;
-					if (Source && Routes->Routes.ContainsByPredicate([&](const FDreamSkillRoute& Route)
+					if (Source && Routes->Skills->Snapshot().LocalMs < Source->DurationMs && Routes->Routes.ContainsByPredicate([&](const FDreamSkillRoute& Route)
 					{
 						if (Route.From != ReplicatedState.State || Route.Edge.Trigger != Logical) { return false; }
 						const auto* Window = Source->FindWindow(Route.Edge.Window);
@@ -172,8 +192,9 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 				}
 				if (Packet.ReleaseOf)
 				{
-					UE_LOG(LogTemp, Verbose, TEXT("DreamSkill release dispatch sequence=%u server=%lld sample=%lld age=%lld budget=%d historicalLocal=%d window=%d"),
-						Packet.Sequence, Clock, Packet.SampleMs, Clock - Packet.SampleMs, Grace, At, int32(bAttached));
+					UE_LOG(LogTemp, Verbose, TEXT("DreamSkill release dispatch sequence=%u server=%lld sample=%lld age=%lld budget=%d historicalLocal=%d window=%d transit=%lld queued=%lld totalLimit=%d"),
+						Packet.Sequence, Clock, Packet.SampleMs, Clock - Packet.SampleMs, Entry.NetworkBudgetMs, At, int32(bAttached),
+						Entry.ArrivalMs - Packet.SampleMs, Clock - Entry.ArrivalMs, TotalLimit);
 				}
 				AcceptedPresses.Remove(Packet.Binding);
 				if (Packet.ReleaseOf) { ServerHeld.Remove(Packet.Binding); }

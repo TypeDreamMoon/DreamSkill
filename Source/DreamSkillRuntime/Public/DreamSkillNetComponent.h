@@ -80,8 +80,8 @@ public:
 	bool BindClient(UDreamSkillSet* Set);
 	void Shutdown();
 	bool bAutoStep = true;
-	/** Opt-in. Server additionally caps at observed one-way lag plus one input sampling margin,
-	 * and 150ms. Only the current action's observed input windows are eligible, never world state. */
+	/** Opt-in total age cap including dispatch delay (150 ms maximum). At RPC ingress the
+	 * measured one-way lag plus one sampling margin also bounds transit. Current action only. */
 	UPROPERTY(EditAnywhere, Category="DreamSkill|Network", meta=(ClampMin=0, ClampMax=150))
 	int32 InputGraceMs = 0;
 	int32 CompensatedSamples() const { return RecoveredSamples; }
@@ -142,6 +142,10 @@ private:
 	{
 		FDreamSkillNetInput Input;
 		uint64 CommandId = 0;
+		// Server-only ingress facts. Never serialized or supplied by the owner.
+		int64 ArrivalMs = 0;
+		int32 NetworkBudgetMs = 0;
+		int32 TotalLimitMs = 0;
 	};
 	struct FBudget
 	{
@@ -191,5 +195,5 @@ private:
 	void Publish();
 	void Accept(const FDreamSkillNetState& State);
 	void Reply(uint32 Sequence, FName Reason);
-	FName ValidateInput(const FDreamSkillNetInput& Input) const;
+	FName ValidateInput(const FDreamSkillNetInput& Input, int64 ArrivalMs, int64 Clock) const;
 };
