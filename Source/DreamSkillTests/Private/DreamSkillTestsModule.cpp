@@ -23,7 +23,10 @@ namespace UE::DreamSkill::Tests
 		const int64 Before = FPlatformAtomics::AtomicRead(&GRHIGlobals.ReservedResources.VirtualSize);
 		// A destroyed UWorld can retain its scene until the next GC. Reserve headroom
 		// for the next group of fixtures without raising the graphics driver's budget.
-		if (Before < (int64(96) << 30)) { return; }
+		// VirtualSize is published asynchronously. Also check the number of retired scenes
+		// so an entire batch cannot be queued before the first reported reservation.
+		const int32 Limit = Before >= (int64(96) << 30) ? 3 : 6;
+		if (GNumRetiredDskTestWorlds < Limit) { return; }
 		TGuardValue<bool> Guard(bCheckingDskTestBudget, true);
 		const int32 Count = GNumRetiredDskTestWorlds;
 		GNumRetiredDskTestWorlds = 0;
