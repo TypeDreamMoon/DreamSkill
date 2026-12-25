@@ -44,12 +44,18 @@ namespace UE::DreamSkill::Tests::Soak
 		auto* Host = NewObject<UDreamSkillComponent>(Pawn);
 		auto* Router = NewObject<UDreamSkillRouter>(Pawn);
 		auto* Backend = NewObject<UDskAsyncTestBackend>(Host);
+		// Outer is not an owning reference. Between unequip and the next Equip
+		// the adapter belongs only to the fixture, including the first warmup tick.
+		TStrongObjectPtr<UDskAsyncTestBackend> AdapterOwner(Backend);
 		Host->RegisterComponent();
 		Router->RegisterComponent();
 		if (!World.BeginPlayInTestWorld()) { return Fail(TEXT("begin play")); }
 		auto* PairSet = DuplicateObject<UDreamSkillSet>(Routes.Before.Set.Get(), GetTransientPackage(),
 			MakeUniqueObjectName(GetTransientPackage(), UDreamSkillSet::StaticClass(), TEXT("SoakPair")));
 		if (!PairSet) { return Fail(TEXT("duplicate pair set")); }
+		// The runtime snapshots definitions, not this transient asset. Manual
+		// UWorld::Tick can run full GC before the next use of the same set.
+		TStrongObjectPtr<UDreamSkillSet> SetOwner(PairSet);
 		auto& Role = PairSet->RoleDeclarations.Add(TEXT("Partner"));
 		Role.Name = Role.Source = TEXT("Partner");
 		Role.bExplicit = true;
@@ -162,6 +168,10 @@ namespace UE::DreamSkill::Tests::Soak
 		// Alternate pending and active EndPlay. Do not manually release the last
 		// actor's role, resource lease or scheduler slot to make this test pass.
 		if (!Equip()) { return Fail(TEXT("equip for teardown")); }
+		// From here the live host owns its equipped adapter. Neither fixture
+		// pin nor the asset definition is needed for the actual teardown.
+		SetOwner.Reset();
+		AdapterOwner.Reset();
 		const bool bPending = (Worlds & 1) != 0;
 		Backend->bPending = bPending;
 		const auto Result = Host->Request(TEXT("Edge")).Result;
@@ -172,9 +182,8 @@ namespace UE::DreamSkill::Tests::Soak
 		Dispatches += Clock->NumDispatches();
 		Visits += Clock->NumVisits();
 		Samples += Clock->NumSamples();
-		// Pin only the resource ledger until Deinitialize has been inspected.
-		// This pin goes out of scope before the subsequent weak-serial checks.
-		const TStrongObjectPtr<UDreamSkillResources> HoldCache(Cache);
+		// Observe the ledger without extending the world or the cache lifetime.
+		const TWeakObjectPtr<UDreamSkillResources> CacheLedger(Cache);
 		if (!World.EndPlayInTestWorld()) { return Fail(TEXT("end play")); }
 		ResidualRoles += Table->Num();
 		ResidualHandles += Backend->Live.Num() + int32(Host->HasPending()) + int32(Host->IsActiveSkill());
@@ -183,7 +192,9 @@ namespace UE::DreamSkill::Tests::Soak
 		if (ResidualRoles || ResidualHandles || ResidualScheduled || Backend->bEquipped ||
 			(bPending && !Backend->Aborts.Contains(PendingId))) { return Fail(TEXT("EndPlay retained a cast")); }
 		if (!World.DestroyTestWorld(false)) { return Fail(TEXT("destroy world")); }
-		const auto Final = HoldCache->Stats();
+		const auto* Deinitialized = CacheLedger.Get(true);
+		if (!Deinitialized) { return Fail(TEXT("resource ledger unavailable for teardown inspection")); }
+		const auto Final = Deinitialized->Stats();
 		ResidualResources += Final.Leases + Final.Entries;
 		if (ResidualResources || Final.Loading || Final.Queued || Final.RetainedBytes || Final.PinnedBytes)
 		{
