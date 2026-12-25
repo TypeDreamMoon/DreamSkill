@@ -15,7 +15,8 @@ struct DREAMSKILLPRESENTATION_API FDreamSkillSpaceLimits
 	int32 MaxViews = 4;
 	/** Zero keeps only the authored action-clock deadline. */
 	double MaxReadyMs = 0.;
-	double OverMs = 22., RecoverMs = 16.;
+	/** Leave headroom above a healthy 60 Hz vsync interval so recovery remains reachable. */
+	double OverMs = 22., RecoverMs = 18.;
 	int32 SlowFrames = 6, FastFrames = 45;
 	/** Consecutive full-quality entry misses demote the next request by the same viewer and scene. */
 	int32 MissLimit = 2;

@@ -82,8 +82,8 @@ namespace UE::DreamSkill::Tests::SpaceBudget
 		for (uint64 I = 5; I <= 7; ++I) { Local(I, 8., 0.); }
 		TestTrue(TEXT("Three fast frames are insufficient"), Take(Left.Get()).bLow);
 		Local(8, 19, 0);
-		for (uint64 I = 9; I <= 12; ++I) { Local(I, 16., 0.); }
-		TestFalse(TEXT("Steady recovery promotes a subsequent shot"), Take(Left.Get()).bLow);
+		for (uint64 I = 9; I <= 12; ++I) { Local(I, 1000. / 60., 0.); }
+		TestFalse(TEXT("A locked 60 Hz host can recover the high tier"), Take(Left.Get()).bLow);
 
 		Take(Left.Get(), TEXT("Prism"), true);
 		Take(Left.Get(), TEXT("Prism"), true);
