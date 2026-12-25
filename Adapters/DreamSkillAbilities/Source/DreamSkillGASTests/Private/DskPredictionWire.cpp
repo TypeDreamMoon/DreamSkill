@@ -1,0 +1,262 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DskPredictionWire.h"
+#include "DreamSkillComponent.h"
+#include "DreamSkillGASBackend.h"
+#include "DreamSkillNetComponent.h"
+#include "DreamSkillRouter.h"
+#include "DskNetFixture.h"
+#include "DskTreeCompiler.h"
+#include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "StateTree.h"
+
+namespace UE::DreamSkill::Tests::Prediction
+{
+	static bool Enabled()
+	{
+		FString Address;
+		const TCHAR* Args = FCommandLine::Get();
+		return !GIsEditor && !IsRunningCommandlet() && FParse::Param(Args, TEXT("DskPredictionWire"))
+			&& FParse::Value(Args, TEXT("MULTIHOME="), Address) && Address == TEXT("127.0.0.1");
+	}
+
+	static bool Local(UNetConnection* Connection)
+	{
+		return Connection && Connection->LowLevelGetRemoteAddress(false) == TEXT("127.0.0.1");
+	}
+
+	static void Fail(const FString& Why)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DSKPRED FAIL %s"), *Why);
+		FPlatformMisc::RequestExitWithStatus(false, 1);
+	}
+}
+
+ADskPredictionPeer::ADskPredictionPeer()
+{
+	bReplicates = true;
+	bOnlyRelevantToOwner = true;
+	PrimaryActorTick.bCanEverTick = true;
+	Host = CreateDefaultSubobject<UDreamSkillComponent>(TEXT("Skills"));
+	Router = CreateDefaultSubobject<UDreamSkillRouter>(TEXT("Routes"));
+	Link = CreateDefaultSubobject<UDreamSkillNetComponent>(TEXT("Inputs"));
+}
+
+void ADskPredictionPeer::BeginPlay()
+{
+	Super::BeginPlay();
+	using namespace UE::DreamSkill::Tests::Prediction;
+	if (!Enabled()) { SetActorTickEnabled(false); return; }
+	const auto* Driver = GetWorld()->GetNetDriver();
+	if (!Driver || !Local(HasAuthority() ? GetNetConnection() : Driver->ServerConnection.Get())) { Fail(TEXT("loopback required")); return; }
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && DSK_WITH_TREE
+	bEnabled = true;
+	auto* Set = MakeDskNetSet(this);
+	for (auto& Action : Set->Skills.FindChecked(TEXT("Sword"))->Definition.Actions) { Action.DurationMs = 3500; }
+	Set->Fingerprint = TEXT("fe122e16c63546c1a1ed3427dc2a6de9");
+	if (HasAuthority())
+	{
+		ASC->AddAttributeSetSubobject(Attributes);
+		ASC->InitAbilityActorInfo(this, this);
+		Attributes->SetMana(0.f);
+		auto* Backend = NewObject<UDreamSkillGASBackend>(this);
+		Backend->Costs.Attributes.Add(TEXT("Mana"), UDskGasAttributes::GetManaAttribute());
+		UStateTree* Tree = nullptr;
+		TArray<UE::DreamSkill::Compiler::FIssue> Issues;
+		FString Why;
+		Link->InputGraceMs = 120;
+		if (!UE::DreamSkill::Compiler::BuildSkillTree(*Set, {}, false, Tree, Issues)
+			|| !Host->Equip(Set, Backend, Why) || !Link->StartAuthority(Host, Router, Set, Tree, Why))
+		{
+			Fail(TEXT("wire setup: ") + (Issues.Num() ? Issues[0].Diagnostic.Message : Why));
+			return;
+		}
+		Host->OnStarted.AddWeakLambda(this, [this](FDreamSkillActionHandle) { ++Started; });
+		Host->OnActionEntered.AddWeakLambda(this, [this](FDreamSkillActionHandle) { ++Entered; });
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER READY session=%s"), *Link->Snapshot().Session.ToString());
+		return;
+	}
+	if (!Link->BindClient(Set)) { Fail(TEXT("bind client")); return; }
+	ReadyAt = FPlatformTime::Seconds() + 1.;
+	Link->OnResolution.AddWeakLambda(this, [this](FGuid Id, FName Reason, const FDreamSkillNetState& State)
+	{
+		if (!bEnabled) { return; }
+		const auto Predicted = Link->PresentationCursor();
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED RESULT %d reason=%s authority=%s shown=%s unresolved=%d"),
+			Replies, *Reason.ToString(), *State.State.ToString(), *Predicted.State.ToString(), Predicted.Unresolved);
+		if (Replies == 0 && Id == Denied && Reason == TEXT("Cost") && State.State == TEXT("Idle")
+			&& Predicted.State == State.State && !Predicted.Prediction.IsValid() && Predicted.Unresolved == 0)
+		{
+			++Replies;
+			ServerRefill();
+			return;
+		}
+		if (Replies == 1 && Id == Press && (Reason.IsNone() || Reason == TEXT("Superseded")))
+		{
+			++Replies;
+			return;
+		}
+		if (Replies == 2 && Id == Release && Reason.IsNone() && State.State == TEXT("Sword.A2")
+			&& Predicted.State == State.State && !Predicted.Prediction.IsValid() && Predicted.Unresolved == 0)
+		{
+			++Replies;
+			ServerReconciled();
+			return;
+		}
+		UE::DreamSkill::Tests::Prediction::Fail(TEXT("unexpected resolution: ") + Reason.ToString());
+	});
+#else
+	Fail(TEXT("requires uncooked editor, DreamTree and development tests"));
+#endif
+}
+
+void ADskPredictionPeer::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bEnabled || HasAuthority() || Denied.IsValid() || !Link->Snapshot().Session.IsValid() ||
+		!HasLocalNetOwner() || FPlatformTime::Seconds() < ReadyAt) { return; }
+	Denied = Link->PredictInput(TEXT("IA_Light"));
+	const auto Cursor = Link->PresentationCursor();
+	if (!Denied.IsValid() || Cursor.Prediction != Denied || Cursor.State != TEXT("Sword.A1") ||
+		Link->Snapshot().State != TEXT("Idle") || Host->IsActiveSkill())
+	{
+		UE::DreamSkill::Tests::Prediction::Fail(TEXT("local revocable start"));
+	}
+}
+
+void ADskPredictionPeer::ServerRefill_Implementation()
+{
+	using namespace UE::DreamSkill::Tests::Prediction;
+	if (!bEnabled || !HasAuthority() || !Local(GetNetConnection())) { return; }
+	if (bRefilled || Host->IsActiveSkill() || Attributes->GetMana() != 0.f || Router->ConsumedInputs() || Started)
+	{
+		Fail(TEXT("refusal altered authority"));
+		return;
+	}
+	bRefilled = true;
+	Attributes->SetMana(100.f);
+	ClientRetry();
+}
+
+void ADskPredictionPeer::ClientRetry_Implementation()
+{
+	if (!bEnabled || HasAuthority() || Replies != 1) { return; }
+	Press = Link->PredictInput(TEXT("IA_Light"));
+	Release = Link->PredictInput(TEXT("IA_Light"), true);
+	const auto Cursor = Link->PresentationCursor();
+	if (!Press.IsValid() || !Release.IsValid() || Cursor.Replayed != 2 || Cursor.Prediction != Release ||
+		Cursor.State != TEXT("Sword.A2") || Host->IsActiveSkill())
+	{
+		UE::DreamSkill::Tests::Prediction::Fail(TEXT("rapid tap did not preview both edges"));
+	}
+}
+
+void ADskPredictionPeer::ServerReconciled_Implementation()
+{
+	using namespace UE::DreamSkill::Tests::Prediction;
+	if (!bEnabled || !HasAuthority() || !Local(GetNetConnection())) { return; }
+	if (!bRefilled || bReported || Started != 1 || Entered != 2 || Attributes->GetMana() != 95.f || Router->ConsumedInputs() != 2)
+	{
+		Fail(FString::Printf(TEXT("unexpected accounting starts=%d entered=%d mana=%.1f consumed=%d"),
+			Started, Entered, Attributes->GetMana(), Router->ConsumedInputs()));
+		return;
+	}
+	bReported = true;
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER CONFIRM session=%s starts=%d entered=%d mana=95 consumed=2"),
+		*Link->Snapshot().Session.ToString(), Started, Entered);
+}
+
+void ADskPredictionPeer::Finish()
+{
+	if (bEnabled && HasAuthority() && bReported) { ClientFinish(); }
+}
+
+void ADskPredictionPeer::ClientFinish_Implementation()
+{
+	if (!bEnabled || HasAuthority() || Replies != 3) { return; }
+	bEnabled = false;
+	Link->Shutdown();
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED CLIENT PASS denied=1 replayed=2 resolved=3"));
+	FPlatformMisc::RequestExitWithStatus(false, 0);
+}
+
+bool ADskPredictionPeer::Cleanup()
+{
+	if (!bEnabled || !HasAuthority()) { return false; }
+	bEnabled = false;
+	Link->Shutdown();
+	const bool bClean = !Host->IsActiveSkill() && !Host->HasPending() && !Link->Snapshot().Session.IsValid()
+		&& Router->State().IsNone() && Attributes->GetMana() == 95.f;
+	Host->Unequip();
+	Destroy();
+	return bClean;
+}
+
+ADskPredictionMode::ADskPredictionMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	bStartPlayersAsSpectators = true;
+}
+
+void ADskPredictionMode::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!UE::DreamSkill::Tests::Prediction::Enabled() || GetNetMode() != NM_DedicatedServer) { return; }
+	FParse::Value(FCommandLine::Get(), TEXT("DskExpectedPlayers="), Expected);
+	Expected = FMath::Clamp(Expected, 1, 8);
+	Deadline = FPlatformTime::Seconds() + 120.;
+	SetActorTickEnabled(true);
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER LISTEN expected=%d"), Expected);
+}
+
+void ADskPredictionMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	using namespace UE::DreamSkill::Tests::Prediction;
+	if (!Deadline || !NewPlayer || NewPlayer->IsLocalPlayerController()) { return; }
+	if (!Local(NewPlayer->GetNetConnection()) || Peers.Num() == Expected) { Fail(TEXT("unexpected peer")); return; }
+	FActorSpawnParameters Params;
+	Params.Owner = NewPlayer;
+	auto* Peer = GetWorld()->SpawnActor<ADskPredictionPeer>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (!Peer) { Fail(TEXT("cannot spawn peer")); return; }
+	Peers.Add(Peer);
+}
+
+void ADskPredictionMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!Deadline) { return; }
+	if (FPlatformTime::Seconds() > Deadline) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("server timeout")); return; }
+	if (!bSettled && Peers.Num() == Expected)
+	{
+		for (const auto& Peer : Peers) { if (!Peer.IsValid() || !Peer->Complete()) { return; } }
+		bSettled = true;
+		for (const auto& Peer : Peers) { Peer->Finish(); }
+	}
+}
+
+void ADskPredictionMode::Logout(AController* Exiting)
+{
+	if (Deadline)
+	{
+		for (const auto& Peer : Peers)
+		{
+			if (!Peer.IsValid() || Peer->GetOwner() != Exiting) { continue; }
+			if (!bSettled || !Peer->Cleanup()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("unclean disconnect")); break; }
+			if (++Closed == Expected)
+			{
+				UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d"), Expected, Expected, Closed);
+				FPlatformMisc::RequestExitWithStatus(false, 0);
+			}
+			break;
+		}
+	}
+	Super::Logout(Exiting);
+}

@@ -1,0 +1,57 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "DskGasFixture.h"
+#include "GameFramework/GameModeBase.h"
+#include "DskPredictionWire.generated.h"
+
+class UDreamSkillComponent;
+class UDreamSkillNetComponent;
+class UDreamSkillRouter;
+
+/** Uncooked, explicit loopback-only transport fixture. No project assets or map setup. */
+UCLASS(Transient, NotBlueprintable)
+class ADskPredictionPeer final : public ADskGasFighter
+{
+	GENERATED_BODY()
+public:
+	ADskPredictionPeer();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	bool Complete() const { return bReported; }
+	void Finish();
+	bool Cleanup();
+
+private:
+	UPROPERTY(Transient) TObjectPtr<UDreamSkillComponent> Host;
+	UPROPERTY(Transient) TObjectPtr<UDreamSkillRouter> Router;
+	UPROPERTY(Transient) TObjectPtr<UDreamSkillNetComponent> Link;
+	UFUNCTION(Server, Reliable) void ServerRefill();
+	UFUNCTION(Client, Reliable) void ClientRetry();
+	UFUNCTION(Server, Reliable) void ServerReconciled();
+	UFUNCTION(Client, Reliable) void ClientFinish();
+
+	bool bEnabled = false, bRefilled = false, bReported = false;
+	double ReadyAt = 0.;
+	FGuid Denied, Press, Release;
+	int32 Replies = 0, Started = 0, Entered = 0;
+};
+
+UCLASS(Transient, NotBlueprintable)
+class ADskPredictionMode final : public AGameModeBase
+{
+	GENERATED_BODY()
+public:
+	ADskPredictionMode();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual void Logout(AController* Exiting) override;
+
+private:
+	TArray<TWeakObjectPtr<ADskPredictionPeer>> Peers;
+	double Deadline = 0.;
+	int32 Expected = 2, Closed = 0;
+	bool bSettled = false;
+};
