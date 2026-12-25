@@ -4,6 +4,12 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR && DSK_WITH_TREE
 
+#include "DreamSkillComponent.h"
+#include "DreamSkillRouter.h"
+#include "DreamSkillResources.h"
+#include "DreamSkillScheduler.h"
+#include "UObject/UObjectArray.h"
+#include "UObject/UObjectIterator.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
 #include "Misc/CommandLine.h"
@@ -14,11 +20,24 @@
 
 namespace UE::DreamSkill::Tests::Soak
 {
+	template<typename T>
+	static int32 LiveObjects()
+	{
+		int32 Count = 0;
+		for (TObjectIterator<T> It; It; ++It)
+		{
+			if (!It->IsTemplate()) { ++Count; }
+		}
+		return Count;
+	}
+
 	struct FCheckpoint
 	{
 		int32 Rounds, Worlds, Collected;
 		int64 UsedPhysical, UsedVirtual;
 		double WallSeconds;
+		int32 Claimed, Hosts, Routers, Caches, Clocks;
+		int64 NameTableBytes;
 	};
 
 	class FSoakCommand final : public IAutomationLatentCommand
@@ -83,7 +102,10 @@ namespace UE::DreamSkill::Tests::Soak
 			MaxGcMs = FMath::Max(MaxGcMs, (Now - Start) * 1000.);
 			const auto Memory = FPlatformMemory::GetStats();
 			const auto& Row = History.Add_GetRef(FCheckpoint{Run.Counts.Rounds, Run.Worlds, Run.Collected,
-				int64(Memory.UsedPhysical), int64(Memory.UsedVirtual), Now - Started});
+				int64(Memory.UsedPhysical), int64(Memory.UsedVirtual), Now - Started,
+				GUObjectArray.GetObjectArrayNumMinusAvailable(), LiveObjects<UDreamSkillComponent>(),
+				LiveObjects<UDreamSkillRouter>(), LiveObjects<UDreamSkillResources>(), LiveObjects<UDreamSkillScheduler>(),
+				FName::GetNameTableMemorySize()});
 			if (Run.Collections == 1 || Run.Collections % 8 == 0 || Row.Rounds == Requested || !bCollected)
 			{
 				UE_LOG(LogTemp, Display, TEXT("DSKSOAK progress=%d/%d worlds=%d GC=%d reclaimed=%d survivors=%d resident=%lld"),
@@ -153,6 +175,12 @@ namespace UE::DreamSkill::Tests::Soak
 				Writer->WriteValue(TEXT("usedPhysicalBytes"), Row.UsedPhysical);
 				Writer->WriteValue(TEXT("usedVirtualBytes"), Row.UsedVirtual);
 				Writer->WriteValue(TEXT("wallSeconds"), Row.WallSeconds);
+				Writer->WriteValue(TEXT("estimatedObjectSlots"), Row.Claimed);
+				Writer->WriteValue(TEXT("nameTableBytes"), Row.NameTableBytes);
+				Writer->WriteValue(TEXT("liveHosts"), Row.Hosts);
+				Writer->WriteValue(TEXT("liveRouters"), Row.Routers);
+				Writer->WriteValue(TEXT("liveCaches"), Row.Caches);
+				Writer->WriteValue(TEXT("liveSchedulers"), Row.Clocks);
 				Writer->WriteObjectEnd();
 			}
 			Writer->WriteArrayEnd();
