@@ -72,6 +72,12 @@ namespace UE::DreamSkill::Tests::Soak
 		Track(Cache);
 
 		auto Table = MakeShared<FDreamSkillLeaseTable>();
+		// A shared capture remains safe even if the world aborts at a failed assertion.
+		const auto ImpactCount = MakeShared<int32>(0);
+		Host->OnMarker.AddLambda([ImpactCount](FDreamSkillActionHandle, FName Name, int32 At)
+		{
+			if (Name == TEXT("Impact") && At == 40) { ++*ImpactCount; }
+		});
 		auto Equip = [&]
 		{
 			if (!Host->Equip(PairSet, Backend, Error)) { return false; }
@@ -140,7 +146,9 @@ namespace UE::DreamSkill::Tests::Soak
 			if (Host->Current() != Active || Backend->IsLive(Ticket.Handle) || Backend->Live.Num() != 1 ||
 				!Backend->IsLive(Active) || Table->Num() != 1) { return Fail(TEXT("late commit stole replacement")); }
 			++Counts.LateResults;
+			const int32 BeforeSample = *ImpactCount;
 			if (!Tick(.125f) || Host->Snapshot().LocalMs != 125 || !Tick(.125f) || Host->IsActiveSkill() ||
+				*ImpactCount != BeforeSample + 1 ||
 				!Backend->Live.IsEmpty() || Table->Num() || Clock->NumScheduled() || Host->Stop(Active))
 			{
 				return Fail(TEXT("automatic completion"));
@@ -164,6 +172,9 @@ namespace UE::DreamSkill::Tests::Soak
 		Dispatches += Clock->NumDispatches();
 		Visits += Clock->NumVisits();
 		Samples += Clock->NumSamples();
+		// Pin only the resource ledger until Deinitialize has been inspected.
+		// This pin goes out of scope before the subsequent weak-serial checks.
+		const TStrongObjectPtr<UDreamSkillResources> HoldCache(Cache);
 		if (!World.EndPlayInTestWorld()) { return Fail(TEXT("end play")); }
 		ResidualRoles += Table->Num();
 		ResidualHandles += Backend->Live.Num() + int32(Host->HasPending()) + int32(Host->IsActiveSkill());
@@ -172,8 +183,7 @@ namespace UE::DreamSkill::Tests::Soak
 		if (ResidualRoles || ResidualHandles || ResidualScheduled || Backend->bEquipped ||
 			(bPending && !Backend->Aborts.Contains(PendingId))) { return Fail(TEXT("EndPlay retained a cast")); }
 		if (!World.DestroyTestWorld(false)) { return Fail(TEXT("destroy world")); }
-		// World teardown has deinitialized the resource subsystem; no GC has occurred yet.
-		const auto Final = Cache->Stats();
+		const auto Final = HoldCache->Stats();
 		ResidualResources += Final.Leases + Final.Entries;
 		if (ResidualResources || Final.Loading || Final.Queued || Final.RetainedBytes || Final.PinnedBytes)
 		{
