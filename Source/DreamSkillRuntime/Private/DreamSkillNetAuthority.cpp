@@ -103,12 +103,16 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 		if (bClosing) { bClosing = false; Shutdown(); }
 	};
 
+	// Snapshot this round's ingress limit. New predictions can arrive during debug
+	// callbacks or local resolution; process those at the next authority step.
+	const uint32 Through = Received;
 	// Input stamps can select a previously observed window, never rewind execution, movement,
 	// cost, targets, immunity, or a completed generation. Validate identity before sampling.
 	const int64 Clock = ServerTime();
 	const int32 Grace = Queue.IsEmpty() ? 0 : ServerBudgetMs();
 	for (int32 I = 0; I < Queue.Num();)
 	{
+		if (Queue[I].Input.Sequence > Through) { break; }
 		if (Queue[I].CommandId) { ++I; continue; }
 		// Router callbacks may enqueue another packet and grow Queue during Push.
 		const auto Packet = Queue[I].Input;

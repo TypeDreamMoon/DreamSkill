@@ -192,26 +192,33 @@ void UDreamSkillNetComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
 	if (Routes)
 	{
-		if (!SamePlayer()) { Shutdown(); return; }
+		if (!IsValid(Routes) || !IsValid(Routes->Skills) || !SamePlayer()) { Shutdown(); return; }
 		if (bAutoStep)
 		{
 			FractionMs += DeltaTime * 1000.;
 			const int64 Delta = FMath::FloorToInt64(FractionMs);
 			FractionMs -= Delta;
 			const int64 Now = Routes->NowMs + Delta;
-			StepAuthority(Now, MakeContext ? MakeContext() : FDreamSkillContext{});
+			const auto Session = ReplicatedState.Session;
+			const auto Context = MakeContext ? MakeContext() : FDreamSkillContext{};
+			if (ReplicatedState.Session == Session) { StepAuthority(Now, Context); }
 		}
 	}
 	if (Pending.IsEmpty()) { return; }
 	if (!ProfileCurrent()) { Retire(TEXT("SetChanged")); return; }
-	if (GetNetMode() != NM_Standalone && !GetOwner()->HasLocalNetOwner()) { Retire(TEXT("OwnerChanged")); return; }
+	if (!GetOwner() || (GetNetMode() != NM_Standalone && !GetOwner()->HasLocalNetOwner())) { Retire(TEXT("OwnerChanged")); return; }
 	const int64 Now = ServerTime();
 	TArray<uint32> Expired;
 	for (const auto& Pair : Pending)
 	{
 		if (Now - Pair.Value.At >= 2000) { Expired.Add(Pair.Key); }
 	}
-	for (uint32 Seq : Expired) { Resolve(Seq, TEXT("Timeout")); }
+	const auto Expiring = Visible.Session;
+	for (uint32 Seq : Expired)
+	{
+		if (Visible.Session != Expiring) { break; }
+		Resolve(Seq, TEXT("Timeout"));
+	}
 }
 
 bool UDreamSkillNetComponent::FBudget::Take(int64 Now)
@@ -242,7 +249,12 @@ void UDreamSkillNetComponent::Resolve(uint32 Sequence, FName Reason)
 	if (Pending.RemoveAndCopyValue(Sequence, Local))
 	{
 		if (!Routes && Pending.IsEmpty()) { SetComponentTickEnabled(false); }
-		if (!Reason.IsNone() && LocalHeld.FindRef(Local.Binding) == Sequence) { LocalHeld.Remove(Local.Binding); }
+		// A successful press can be superseded by the automatic Draw -> Hold step
+		// before its acknowledgement arrives. Its eventual physical release is still legal.
+		if (!Reason.IsNone() && Reason != TEXT("Superseded") && LocalHeld.FindRef(Local.Binding) == Sequence)
+		{
+			LocalHeld.Remove(Local.Binding);
+		}
 		const auto State = Visible;
 		OnResolution.Broadcast(Local.Id, Reason, State);
 	}
