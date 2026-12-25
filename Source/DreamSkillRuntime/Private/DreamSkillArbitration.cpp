@@ -147,7 +147,12 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 			{
 				// Window endpoints are in action time. Input lifetime remains on the input clock.
 				// Map the sampled interval back to the first integer tick reaching each boundary.
-				if (LocalMs < PreviousLocalMs || LocalMs < Window->StartMs || PreviousLocalMs >= Window->EndMs)
+				if (LocalMs < PreviousLocalMs || LocalMs < Window->StartMs || (PreviousLocalMs >= Window->EndMs &&
+					!Input.Commands().ContainsByPredicate([&](const FDreamSkillCommand& Cmd)
+					{
+						return !Cmd.bTried && Cmd.At == Now && Cmd.Source == Current &&
+							Cmd.Trigger == Edge.Trigger && Window->Contains(Cmd.AuthoredLocalMs);
+					})))
 				{
 #if WITH_EDITOR
 					if (DebugFiltered) { DebugFiltered(Route, TEXT("OutsideWindow")); }
@@ -189,8 +194,14 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 			if (Item.Order == EOrder::Complete && State != TEXT("Hit")) continue;
 			for (const FDreamSkillCommand& Cmd : Input.Commands())
 			{
-				if (Cmd.Trigger == Edge.Trigger && Cmd.Source == Current && Cmd.Id > Item.Command &&
-					Input.Matches(Cmd, Previous, Now, Item.Open, Item.Close)
+				// A server-verified sample can recover a missed physical window on this
+				// dispatch only. Neither retries nor newly opened sibling windows inherit it.
+				const bool bStamped = Window && Cmd.AuthoredLocalMs >= 0 && !Cmd.bTried && Cmd.At == Now;
+				const bool bInside = bStamped
+					? !bCompleted && Action && Cmd.AuthoredLocalMs <= LocalMs && Window->Contains(Cmd.AuthoredLocalMs) &&
+						Input.Matches(Cmd, Previous, Now, 0, MAX_int64)
+					: Input.Matches(Cmd, Previous, Now, Item.Open, Item.Close);
+				if (Cmd.Trigger == Edge.Trigger && Cmd.Source == Current && Cmd.Id > Item.Command && bInside
 					&& !(Item.Order == EOrder::Interrupt && ImmuneToStagger && ImmuneToStagger(ActionTime(Cmd.At))))
 				{
 					Item.Command = Cmd.Id;

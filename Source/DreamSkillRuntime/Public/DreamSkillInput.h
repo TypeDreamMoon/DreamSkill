@@ -22,6 +22,8 @@ struct DREAMSKILLRUNTIME_API FDreamSkillCommand
 	uint64 PressId = 0;
 	/** One dispatch only, when a press starts a new action before its release can run. */
 	bool bOnEntry = false;
+	/** Optional server-reconstructed action time. Never read from an input packet. */
+	int32 AuthoredLocalMs = INDEX_NONE;
 };
 
 /** Per host. Push before arbitration, consume only after a committed transition, then end the round. */
@@ -31,6 +33,14 @@ struct DREAMSKILLRUNTIME_API FDreamSkillInput
 	/** Returns a monotonic command ID. Zero means invalid input or an unmatched release. */
 	uint64 Push(FName Trigger, int64 At, const FDreamSkillActionHandle& Source);
 	const TArray<FDreamSkillCommand>& Commands() const { return Queue; }
+	/** Record only a just-pushed physical command. Never backdate the router or the command clock. */
+	void SetAuthoritySample(uint64 Id, int32 LocalMs)
+	{
+		if (Id && Queue.Num() && Queue.Last().Id == Id && Queue.Last().Phase != EDreamSkillInputPhase::Signal)
+		{
+			Queue.Last().AuthoredLocalMs = LocalMs;
+		}
+	}
 
 	/** Intersect [Previous, Now], [Open, Close) and command lifetime. Retry only at Now.
 	 * Signals and zero-buffer inputs are point events available in their first round only.
