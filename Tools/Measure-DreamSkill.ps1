@@ -12,6 +12,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Editor')][string] $Project,
     [Parameter(Mandatory,ParameterSetName='Package')][string] $GameExecutable,
     [ValidateSet(30,60,120)][int] $Hz = 60,
+    [Parameter(ParameterSetName='Package')][switch] $ColdStart,
     [Parameter(Mandatory)][string] $Output,
     [Parameter(Mandatory)][ValidateSet('Rates','Scale','Soak','Travel','Profiler','Checks','Full','Low','Field','Late','Auto','Pressure','Trace')][string] $Mode,
     [ValidateRange(1,120)][int] $Cycles = 24,
@@ -62,6 +63,7 @@ if ($package) {
     # Keep profiling data and user configuration in this run's directory.
     $flags += ('-UserDir="' + (Join-Path $folder 'Runtime') + '"')
     $flags += '-culture=en'
+    if (!$ColdStart) { $flags += '-DreamSkillWarmField' }
 } else { $arguments += ('"' + $game + '"') }
 if ($filters.ContainsKey($Mode)) {
     $arguments += @('/Engine/Maps/Entry',('-ExecCmds="Automation RunTests ' + $filters[$Mode] + ';SoftQuit"'),
@@ -105,9 +107,7 @@ else {
     else { $arguments += @('-UseFixedTimeStep',"-FPS=$Hz") }
     if ($Mode -eq 'Trace') {
         if ($package) {
-            # Start after engine initialization. Never put a caller-controlled path in ExecCmds.
-            $traceLeaf = 'Court-' + [guid]::NewGuid().ToString('N') + '.utrace'
-            $arguments += ('-ExecCmds="Trace.File ' + $traceLeaf + ' default"')
+            $arguments += @('-tracetailmb=64',('-DreamSkillTraceSnapshot="' + (Join-Path $folder 'court.utrace') + '"'))
         } else {
             $arguments += @('-trace=cpu,frame,bookmark,gpu',('-tracefile="' + (Join-Path $folder 'court.utrace') + '"'))
         }
@@ -188,6 +188,10 @@ switch ($Mode) {
         if (!$result.retainedFrames -or !$result.sessionHotspots.Count) { throw 'No recorded skill work.' }
     }
     default {
+        if ($package -and (($ColdStart -and $result.fieldWarmupFrames) -or
+            (!$ColdStart -and ($result.fieldWarmupFrames -lt 3 -or !$text.Contains('DSKGPU field ready'))))) {
+            throw 'The requested field warmup was not observed.'
+        }
         if ([bool]$result.cooked -ne $package -or ($Mode -ne 'Pressure' -and
             (!$result.fixedStep -or [Math]::Abs($result.fixedStepMs - 1000.0/$Hz) -gt 0.01))) {
             throw 'Unexpected runtime or simulation frequency.'
@@ -204,15 +208,6 @@ switch ($Mode) {
             Write-Warning 'At least one device counter was unavailable. Do not infer GPU time or VRAM usage from missing samples.'
         }
         if ($Mode -eq 'Trace') {
-            if ($package) {
-                $capture = [regex]::Match($text,'Trace started \(writing to file "([^"]+)"\)').Groups[1].Value
-                if (!$capture -or [IO.Path]::GetFileName($capture) -ne $traceLeaf) { throw 'Could not identify the requested trace.' }
-                $from = [IO.Path]::GetFullPath($capture, (Split-Path -Parent $exe))
-                if (!$from.StartsWith($folder + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-                    throw "Expected this run's profiling directory."
-                }
-                Copy-Item -LiteralPath $from -Destination (Join-Path $folder 'court.utrace')
-            }
             $profile = Get-Content -LiteralPath (Join-Path $folder 'profile.json') -Raw -Encoding utf8 | ConvertFrom-Json
             if (!$profile.closedFrames -or !$profile.sessionHotspots.Count -or !(Get-Item -LiteralPath (Join-Path $folder 'court.utrace')).Length) {
                 throw 'Missing timing or Insights capture.'
