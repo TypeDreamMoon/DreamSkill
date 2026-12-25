@@ -71,6 +71,43 @@ namespace UE::DreamSkill::Tests::NetHistory
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetIngressHistory, "DreamSkill.Net.Prediction.IngressBudget",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FDskNetIngressHistory::RunTest(const FString&)
+	{
+		FDreamSkillNetHistory History;
+		FDreamSkillActionHandle Handle{FGuid::NewGuid(), FGuid::NewGuid(), TEXT("A1"), 1, 1};
+		History.Record(Handle, 13880, 576);
+		History.Record(Handle, 13904, 600);
+		// 35 ms in transit, then a 16 ms server step. An early release still meets
+		// the 47 ms measured network budget even though total elapsed time is 51 ms.
+		auto Read = [&](int64 Now, int64 Ingress, int32 Network, int32 Limit)
+		{
+			return History.SampleQueued(Handle, Now, Ingress, 13888, Network, Limit);
+		};
+		TestEqual(TEXT("Transit excludes local scheduling"), Read(13939, 13923, 47, 120), 584);
+		TestEqual(TEXT("Inclusive network and total limits"), Read(13939, 13923, 35, 51), 584);
+		TestEqual(TEXT("Network budget missed by one"), Read(13939, 13923, 34, 120), INDEX_NONE);
+		TestEqual(TEXT("Configured total limit missed by one"), Read(13939, 13923, 47, 50), INDEX_NONE);
+		TestEqual(TEXT("Disabled before dispatch"), Read(13939, 13923, 47, 0), INDEX_NONE);
+		TestEqual(TEXT("No ping at ingress"), Read(13939, 13923, 0, 120), INDEX_NONE);
+		TestEqual(TEXT("Queue cannot exceed history continuity"), Read(14004, 13923, 47, 120), INDEX_NONE);
+		TestEqual(TEXT("Inclusive queue edge"), Read(14003, 13923, 47, 120), 584);
+		TestEqual(TEXT("Hard total limit inclusive"), Read(14038, 13980, 100, 250), 584);
+		TestEqual(TEXT("Hard total limit exceeded"), Read(14039, 13980, 100, 250), INDEX_NONE);
+		TestEqual(TEXT("Dispatch clock went backwards"), Read(13922, 13923, 47, 120), INDEX_NONE);
+		TestEqual(TEXT("Future input at ingress"), Read(13939, 13887, 47, 120), INDEX_NONE);
+		++Handle.Generation;
+		TestEqual(TEXT("New action after ingress"), Read(13939, 13923, 47, 120), INDEX_NONE);
+		--Handle.Generation;
+		History.Clear();
+		TestEqual(TEXT("Session retired before dispatch"), Read(13939, 13923, 47, 120), INDEX_NONE);
+		History.Record(Handle, 13808, 504);
+		History.Record(Handle, 13889, 585);
+		TestEqual(TEXT("Still no interpolation across a hitch"), Read(13939, 13923, 47, 120), INDEX_NONE);
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetLateArbitration, "DreamSkill.Net.Prediction.LateWindow",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FDskNetLateArbitration::RunTest(const FString&)
