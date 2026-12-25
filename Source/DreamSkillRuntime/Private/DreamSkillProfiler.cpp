@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillProfiler.h"
+#include "DreamSkillEffectProfile.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/IConsoleManager.h"
@@ -38,6 +39,9 @@ namespace UE::DreamSkill::Profiling
 			TMap<FName, FHotspot> Keys[PhaseCount];
 			int32 NumKeys = 0;
 			FDelegateHandle FrameHook;
+			FEffectProfile::FChanged ToggleFX;
+			TMap<FName, FEffectSample> Effects;
+			uint64 MissedFX = 0;
 			void Flush()
 			{
 				const uint64 Now = FPlatformTime::Cycles64();
@@ -51,6 +55,48 @@ namespace UE::DreamSkill::Profiling
 			}
 		};
 		FStream Stream;
+	}
+
+	FEffectProfile::FChanged& FEffectProfile::OnChanged() { return Stream.ToggleFX; }
+
+	bool FEffectProfile::Observe(uint64 Recording, FName System)
+	{
+		if (!Recording || Recording != FRecorder::Recording() || System.IsNone()) { return false; }
+		auto* Item = Stream.Effects.Find(System);
+		if (!Item)
+		{
+			if (Stream.Effects.Num() >= FRecorder::MaxHotspots) { ++Stream.MissedFX; return false; }
+			Item = &Stream.Effects.Add(System);
+			Item->System = System;
+		}
+		++Item->Observations;
+		return true;
+	}
+
+	void FEffectProfile::Dispatch(uint64 Recording, FName System, uint64 Microseconds)
+	{
+		if (!Recording || Recording != FRecorder::Recording()) { return; }
+		if (auto* Item = Stream.Effects.Find(System))
+		{
+			++Item->Dispatches;
+			Item->TotalUs += Microseconds;
+			Item->PeakUs = FMath::Max(Item->PeakUs, Microseconds);
+		}
+	}
+
+	void FEffectProfile::Read(TArray<FEffectSample>& Out, uint64& Dropped)
+	{
+		Out.Reset();
+		Dropped = 0;
+		if (!IsInGameThread()) { return; }
+		Dropped = Stream.MissedFX;
+		Stream.Effects.GenerateValueArray(Out);
+		Out.Sort([](const FEffectSample& A, const FEffectSample& B)
+		{
+			if (A.TotalUs != B.TotalUs) { return A.TotalUs > B.TotalUs; }
+			if (A.Dispatches != B.Dispatches) { return A.Dispatches > B.Dispatches; }
+			return A.System.LexicalLess(B.System);
+		});
 	}
 
 	FString FRecorder::Name(EPhase Phase)
@@ -111,6 +157,9 @@ namespace UE::DreamSkill::Profiling
 		Stream.Count = 0;
 		Stream.NumKeys = 0;
 		Stream.Unattributed = 0;
+		Stream.Effects.Reset();
+		Stream.MissedFX = 0;
+		Stream.ToggleFX.Broadcast(Stream.Token);
 		Stream.History.Reset(Capacity);
 		Stream.Current = {};
 		Stream.InitialMemory = Stream.FinalMemory = FPlatformMemory::GetStats().UsedPhysical;
@@ -135,6 +184,7 @@ namespace UE::DreamSkill::Profiling
 		Stream.FinalMemory = FPlatformMemory::GetStats().UsedPhysical;
 		Stream.Token = 0;
 		Stream.Active = nullptr;
+		Stream.ToggleFX.Broadcast(0);
 		return true;
 	}
 
@@ -181,6 +231,26 @@ namespace UE::DreamSkill::Profiling
 		W->WriteValue(TEXT("closedFrames"), Total);
 		W->WriteValue(TEXT("retainedFrames"), Frames.Num());
 		W->WriteValue(TEXT("unattributedCalls"), Dropped);
+		TArray<FEffectSample> Effects;
+		uint64 SkippedEffects = 0;
+		FEffectProfile::Read(Effects, SkippedEffects);
+		W->WriteValue(TEXT("untrackedEffectSamples"), SkippedEffects);
+		W->WriteValue(TEXT("effectScope"), TEXT("Niagara GPU simulation dispatches received for tracked components. Excludes raster, CPU simulation and unattributed packets."));
+		W->WriteArrayStart(TEXT("effects"));
+		for (const auto& FX : Effects)
+		{
+			W->WriteObjectStart();
+			W->WriteValue(TEXT("system"), FX.System.ToString());
+			W->WriteValue(TEXT("observations"), FX.Observations);
+			W->WriteValue(TEXT("dispatches"), FX.Dispatches);
+			if (FX.Dispatches)
+			{
+				W->WriteValue(TEXT("totalGpuUs"), FX.TotalUs);
+				W->WriteValue(TEXT("peakDispatchUs"), FX.PeakUs);
+			}
+			W->WriteObjectEnd();
+		}
+		W->WriteArrayEnd();
 		W->WriteArrayStart(TEXT("frames"));
 		for (const auto& Frame : Frames)
 		{
