@@ -2,6 +2,8 @@
 
 #include "DskPredictionWire.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillCombatComponent.h"
+#include "Components/SphereComponent.h"
 #include "DreamSkillGASBackend.h"
 #include "DreamSkillNetComponent.h"
 #include "DreamSkillRouter.h"
@@ -58,7 +60,21 @@ void ADskPredictionPeer::BeginPlay()
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && DSK_WITH_TREE
 	bEnabled = true;
 	auto* Set = MakeDskNetSet(this);
-	for (auto& Action : Set->Skills.FindChecked(TEXT("Sword"))->Definition.Actions) { Action.DurationMs = 3500; }
+	auto& Definition = Set->Skills.FindChecked(TEXT("Sword"))->Definition;
+	auto& Hit = Definition.Hits.AddDefaulted_GetRef();
+	Hit.Id = TEXT("Impact");
+	Hit.Origin = TEXT("Self");
+	Hit.RadiusCm = 100.f;
+	for (auto& Action : Definition.Actions)
+	{
+		Action.DurationMs = 3500;
+		if (Action.Id == TEXT("A2"))
+		{
+			auto& Event = Action.HitEvents.AddDefaulted_GetRef();
+			Event.Hit = Hit.Id;
+			Event.StartMs = 0;
+		}
+	}
 	Set->Fingerprint = TEXT("fe122e16c63546c1a1ed3427dc2a6de9");
 	if (HasAuthority())
 	{
@@ -70,9 +86,36 @@ void ADskPredictionPeer::BeginPlay()
 		UStateTree* Tree = nullptr;
 		TArray<UE::DreamSkill::Compiler::FIssue> Issues;
 		FString Why;
+		// One isolated physical target per connection. Even if the fixtures overlap in
+		// space, a query cannot touch another peer's contact account.
+		AActor* Target = GetWorld()->SpawnActor<AActor>();
+		if (!Target) { Fail(TEXT("spawn target")); return; }
+		ContactTarget = Target;
+		auto* Shape = NewObject<USphereComponent>(Target);
+		Target->SetRootComponent(Shape);
+		Shape->InitSphereRadius(20.f);
+		Shape->SetCollisionObjectType(ECC_Pawn);
+		Shape->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Shape->SetCollisionResponseToAllChannels(ECR_Block);
+		Shape->RegisterComponent();
+		Target->SetActorLocation(FVector(40, 0, 0));
+		auto* Combat = NewObject<UDreamSkillCombatComponent>(this);
+		Combat->RegisterComponent();
+		Combat->CanTarget = [Victim = ContactTarget](FName, AActor& Candidate) { return &Candidate == Victim.Get(); };
+		Combat->ApplyEffect = [Victim = ContactTarget](const FDreamSkillImpact& Value)
+		{
+			return Victim.IsValid() && Value.Target == Victim && Value.Hit == TEXT("Impact");
+		};
+		Combat->OnImpact.AddWeakLambda(this, [this](const FDreamSkillImpact& Value)
+		{
+			if (++Impacts != 1 || Value.Target != ContactTarget || Value.Handle.ActionId != TEXT("A2"))
+			{
+				UE::DreamSkill::Tests::Prediction::Fail(TEXT("duplicate or wrong contact"));
+			}
+		});
 		Link->InputGraceMs = 120;
 		if (!UE::DreamSkill::Compiler::BuildSkillTree(*Set, {}, false, Tree, Issues)
-			|| !Host->Equip(Set, Backend, Why) || !Link->StartAuthority(Host, Router, Set, Tree, Why))
+			|| !Host->Equip(Set, Backend, Why) || !Combat->Bind(Host, Router) || !Link->StartAuthority(Host, Router, Set, Tree, Why))
 		{
 			Fail(TEXT("wire setup: ") + (Issues.Num() ? Issues[0].Diagnostic.Message : Why));
 			return;
@@ -119,6 +162,7 @@ void ADskPredictionPeer::BeginPlay()
 void ADskPredictionPeer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bEnabled && !HasAuthority() && Host->IsActiveSkill()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("client gameplay")); return; }
 	if (!bEnabled || HasAuthority() || Denied.IsValid() || !Link->Snapshot().Session.IsValid() ||
 		!HasLocalNetOwner() || FPlatformTime::Seconds() < ReadyAt) { return; }
 	Denied = Link->PredictInput(TEXT("IA_Light"));
@@ -194,6 +238,7 @@ bool ADskPredictionPeer::Cleanup()
 	const bool bClean = !Host->IsActiveSkill() && !Host->HasPending() && !Link->Snapshot().Session.IsValid()
 		&& Router->State().IsNone() && Attributes->GetMana() == 95.f;
 	Host->Unequip();
+	if (ContactTarget.IsValid()) { ContactTarget->Destroy(); }
 	Destroy();
 	return bClean;
 }
@@ -252,7 +297,7 @@ void ADskPredictionMode::Logout(AController* Exiting)
 			if (!bSettled || !Peer->Cleanup()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("unclean disconnect")); break; }
 			if (++Closed == Expected)
 			{
-				UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d"), Expected, Expected, Closed);
+				UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d contacts=%d"), Expected, Expected, Closed, Closed);
 				FPlatformMisc::RequestExitWithStatus(false, 0);
 			}
 			break;

@@ -19,7 +19,7 @@ public:
 	ADskPredictionPeer();
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
-	bool Complete() const { return bReported; }
+	bool Complete() const { return bReported && Impacts == 1; }
 	void Finish();
 	bool Cleanup();
 
@@ -35,7 +35,8 @@ private:
 	bool bEnabled = false, bRefilled = false, bReported = false;
 	double ReadyAt = 0.;
 	FGuid Denied, Press, Release;
-	int32 Replies = 0, Started = 0, Entered = 0;
+	TWeakObjectPtr<AActor> ContactTarget;
+	int32 Replies = 0, Started = 0, Entered = 0, Impacts = 0;
 };
 
 UCLASS(Transient, NotBlueprintable)
