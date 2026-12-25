@@ -48,6 +48,28 @@ if (Show->Bind(Host, Set) && Show->SetViewer(PC, EDreamSkillViewPolicy::Full)
 
 The [network test](../../Adapters/DreamSkillAbilities/Source/DreamSkillGASTests/Private/DskStarfallWireProbe.cpp) drives two clients from a single server cast. Its test clock and preload window are local verification aids. Projects provide their own replication and preloading strategy.
 
+## Budget an independent presentation
+
+Create one [output budget](../../Source/DreamSkillPresentation/Public/DreamSkillSpaceBudget.h) for the participating local players in a game instance. Keep the pool alive across casts. Assign it to each approved scene binding **before** calling BindSpace. Omitting the pool preserves the authored sizes and deadlines.
+
+~~~cpp
+FDreamSkillSpaceLimits Limits;
+Limits.TotalBytes = 3 * 1024 * 1024;
+Limits.ViewerBytes = 2 * 1024 * 1024;
+Limits.MaxViews = 2;
+Limits.MaxReadyMs = 300.;
+auto Pool = MakeShared<FDreamSkillSpaceBudget>(Limits);
+Ocean.Budget = Pool;
+Ocean.SceneLimitBytes = 2 * 1024 * 1024;
+~~~
+
+On the game thread, call `Pool->Observe(GFrameCounter, WallMs, GpuMs)` once per host frame with measured, undilated frame times in milliseconds. Zero means the channel has no measurement. Pass a ULocalPlayer as the fourth argument to report pressure isolated to one viewer. [Glass Court](../../Adapters/DreamSkillPlayground/Source/DreamSkillPlayground/Private/DreamCourtMode.cpp) samples wall time and the latest GPU frame when adaptive mode is enabled.
+
+- Six consecutive samples of at least 22 ms request the lower tier. Recovery takes 45 consecutive samples at or below 16 ms. Both thresholds and streak lengths are configurable. A duplicate sample cannot extend a streak. Only a new request changes size.
+- A pending prewarm reserves bytes and a view slot. The most restrictive remaining scene, player or shared limit applies. Full uses 2,073,600 bytes here. A second seat in the example above receives LowBudget at 518,400 bytes. The low tier also excludes effects marked `Budget = false`. If the low output cannot fit, the declared battlefield fallback starts without allocating an independent view.
+- MaxReadyMs applies to warmup wall time starting at Prepare. Zero leaves only the authored action-clock deadline. Repeated first-frame misses for the same player and scene reduce the next attempt until a frame is accepted. Use CancelPrewarm for abandoned casts, including those already ready.
+- Inspect `Show->SpaceStatus(PC)` for BudgetReason, BudgetLimitBytes, ReservedBytes, PeakBytes, ReadyMs, ShowAtMs and the denial or timeout flags. `Pool->Snapshot()` totals reservations across all participants. The byte values cover BGRA8 outputs only. Use the GPU profiler separately for transient allocations, mesh data and frame cost. All quality decisions are local and leave payment, hit timing and movement authority on the host.
+
 ## Effect tracks
 
 A timed action with View can carry an Effects block. Each named event requires Kind, Start and End. Markers and offsets use the same action clock as the hit query. The end is exclusive and cannot exceed Recover. FadeIn and FadeOut use local durations. The normalized linear envelope multiplies Strength. All events are cosmetic and optional.
