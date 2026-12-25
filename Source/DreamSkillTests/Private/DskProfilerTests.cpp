@@ -12,6 +12,11 @@
 
 namespace UE::DreamSkill::Profiling::Tests
 {
+	static void SampleSubContact()
+	{
+		DSK_PROFILE_NAMED(Collision, TEXT("Sword"));
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskProfileNested, "DreamSkill.Performance.Recorder.Nested",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -25,7 +30,7 @@ namespace UE::DreamSkill::Profiling::Tests
 			DSK_PROFILE_NAMED(Execution, TEXT("Cast"));
 			{
 				DSK_PROFILE_NAMED(Collision, TEXT("Sword"));
-				{ DSK_PROFILE_NAMED(Collision, TEXT("Sword")); }
+				SampleSubContact();
 			}
 			{ DSK_PROFILE_SCOPE(Animation); }
 		}
