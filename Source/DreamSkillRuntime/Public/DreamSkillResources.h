@@ -48,6 +48,7 @@ private:
 	{
 		FGuid Generation;
 		TSharedPtr<FStreamableHandle> Stream;
+		TWeakObjectPtr<UObject> Asset;
 		EDreamSkillLoadTier Tier = EDreamSkillLoadTier::Normal;
 		EDreamSkillLoadState State = EDreamSkillLoadState::Queued;
 		int32 Users = 0;
@@ -57,6 +58,7 @@ private:
 
 	TMap<FSoftObjectPath, FEntry> Entries;
 	TMap<FGuid, FSoftObjectPath> Leases;
+	TSet<FSoftObjectPath> Pending;
 	int64 Budget = 64ll * 1024 * 1024;
 	int64 Retained = 0;
 	int32 MaxLoading = 8;

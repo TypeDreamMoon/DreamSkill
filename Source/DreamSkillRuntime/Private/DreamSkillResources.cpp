@@ -34,6 +34,17 @@ FGuid UDreamSkillResources::Acquire(const FSoftObjectPath& Path, EDreamSkillLoad
 		EstimateBytes < 0 || EstimateBytes > MaxCharge || Leases.Num() >= MaxLeases) { return {}; }
 
 	FEntry* Row = Entries.Find(Path);
+	if (Row && Row->State == EDreamSkillLoadState::Ready && !Row->Asset.IsValid())
+	{
+		// Asset reimport or force deletion can invalidate an otherwise pinned object.
+		if (Row->Users > 0) { return {}; }
+		Retained -= Row->Bytes;
+		auto Old = MoveTemp(Row->Stream);
+		Entries.Remove(Path);
+		++Evicted;
+		if (Old && Old->IsActive()) { Old->ReleaseHandle(); }
+		Row = nullptr;
+	}
 	if (!Row)
 	{
 		if (Entries.Num() >= MaxEntries) { Evict(0); }
@@ -42,6 +53,7 @@ FGuid UDreamSkillResources::Acquire(const FSoftObjectPath& Path, EDreamSkillLoad
 		Row->Generation = FGuid::NewGuid();
 		Row->Tier = Tier;
 		Row->Order = ++Order;
+		Pending.Add(Path);
 	}
 	else
 	{
@@ -74,21 +86,21 @@ void UDreamSkillResources::Pump()
 	using namespace UE::DreamSkill::Resources;
 	if (bClosed || bPumping || !GetWorld() || GetWorld()->bIsTearingDown) { return; }
 	TGuardValue<bool> Guard(bPumping, true);
-	while (!bClosed && Loading < MaxLoading)
+	while (!bClosed && Loading < MaxLoading && !Pending.IsEmpty())
 	{
 		FEntry* Candidate = nullptr;
 		FSoftObjectPath Path;
-		for (auto& Pair : Entries)
+		// Avoid walking the entire resident cache for each new request.
+		for (const auto& QueuedPath : Pending)
 		{
-			FEntry& Row = Pair.Value;
-			if (Row.State == EDreamSkillLoadState::Queued &&
-				(!Candidate || Row.Tier > Candidate->Tier || (Row.Tier == Candidate->Tier && Row.Order < Candidate->Order)))
+			auto& Row = Entries.FindChecked(QueuedPath);
+			if (!Candidate || Row.Tier > Candidate->Tier || (Row.Tier == Candidate->Tier && Row.Order < Candidate->Order))
 			{
 				Candidate = &Row;
-				Path = Pair.Key;
+				Path = QueuedPath;
 			}
 		}
-		if (!Candidate) { return; }
+		Pending.Remove(Path);
 
 		const FGuid Generation = Candidate->Generation;
 		Candidate->State = EDreamSkillLoadState::Loading;
@@ -101,13 +113,13 @@ void UDreamSkillResources::Pump()
 		Params.OnCancel = Params.OnComplete;
 		// Retain the unmanaged handle until the last user releases and the cache evicts.
 		auto Stream = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Params), TEXT("DreamSkill.Preload"));
-		auto* Pending = Entries.Find(Path);
-		if (!Pending || Pending->Generation != Generation)
+		auto* Dispatched = Entries.Find(Path);
+		if (!Dispatched || Dispatched->Generation != Generation)
 		{
 			if (Stream && Stream->IsActive()) { Stream->CancelHandle(); }
 			continue;
 		}
-		Pending->Stream = Stream;
+		Dispatched->Stream = Stream;
 		if (!Stream || Stream->WasCanceled()) { Resolve(Stream, Path, Generation); }
 	}
 }
@@ -121,6 +133,7 @@ void UDreamSkillResources::Resolve(TSharedPtr<FStreamableHandle> Stream, FSoftOb
 	if (IsValid(Asset))
 	{
 		Row->State = EDreamSkillLoadState::Ready;
+		Row->Asset = Asset;
 		const SIZE_T Size = Asset->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
 		Row->Bytes = FMath::Max<int64>(Row->Bytes, FMath::Clamp<int64>(int64(Size), 1024, UE::DreamSkill::Resources::MaxCharge));
 	}
@@ -132,7 +145,8 @@ EDreamSkillLoadState UDreamSkillResources::State(FGuid Lease) const
 {
 	const auto* Path = Leases.Find(Lease);
 	const auto* Entry = Path ? Entries.Find(*Path) : nullptr;
-	return Entry ? Entry->State : EDreamSkillLoadState::Invalid;
+	if (!Entry) { return EDreamSkillLoadState::Invalid; }
+	return Entry->State == EDreamSkillLoadState::Ready && !Entry->Asset.IsValid() ? EDreamSkillLoadState::Failed : Entry->State;
 }
 
 UObject* UDreamSkillResources::Find(FGuid Lease) const
@@ -140,8 +154,7 @@ UObject* UDreamSkillResources::Find(FGuid Lease) const
 	const auto* Path = Leases.Find(Lease);
 	const auto* Row = Path ? Entries.Find(*Path) : nullptr;
 	if (!Row || Row->State != EDreamSkillLoadState::Ready || !Row->Stream || !Row->Stream->IsActive()) { return nullptr; }
-	auto* Asset = Row->Stream->GetLoadedAsset();
-	return IsValid(Asset) ? Asset : nullptr;
+	return Row->Asset.Get();
 }
 
 bool UDreamSkillResources::Release(FGuid Lease)
@@ -151,7 +164,7 @@ bool UDreamSkillResources::Release(FGuid Lease)
 	if (!IsInGameThread() || !Leases.RemoveAndCopyValue(Lease, Path)) { return false; }
 	auto& Row = Entries.FindChecked(Path);
 	if (--Row.Users > 0) { return true; }
-	if (Row.State == EDreamSkillLoadState::Ready)
+	if (Row.State == EDreamSkillLoadState::Ready && Row.Asset.IsValid())
 	{
 		Row.Order = ++Order;
 		Retained += Row.Bytes;
@@ -161,6 +174,7 @@ bool UDreamSkillResources::Release(FGuid Lease)
 	const bool bLoading = Row.State == EDreamSkillLoadState::Loading;
 	if (bLoading) { --Loading; }
 	if (bLoading || Row.State == EDreamSkillLoadState::Queued) { ++Canceled; }
+	if (Row.State == EDreamSkillLoadState::Queued) { Pending.Remove(Path); }
 	auto Stream = MoveTemp(Row.Stream);
 	Entries.Remove(Path); // Cancel may synchronously run the delegate.
 	if (Stream && Stream->IsActive()) { Stream->CancelHandle(); }
@@ -188,6 +202,21 @@ void UDreamSkillResources::Trim()
 
 void UDreamSkillResources::Evict(int64 Limit)
 {
+	if (Retained > 0 && Limit == 0)
+	{
+		// World transitions and explicit flushes should be linear in cached paths.
+		TArray<TSharedPtr<FStreamableHandle>> Retire;
+		for (auto It = Entries.CreateIterator(); It; ++It)
+		{
+			if (It.Value().Users || It.Value().State != EDreamSkillLoadState::Ready) { continue; }
+			Retire.Add(MoveTemp(It.Value().Stream));
+			Retained -= It.Value().Bytes;
+			It.RemoveCurrent();
+			++Evicted;
+		}
+		for (auto& Item : Retire) { if (Item && Item->IsActive()) { Item->ReleaseHandle(); } }
+		return;
+	}
 	while (Retained > Limit)
 	{
 		uint64 Oldest = MAX_uint64;
@@ -226,8 +255,9 @@ FDreamSkillResourceStats UDreamSkillResources::Stats() const
 	{
 		const auto& Row = Pair.Value;
 		Result.Queued += Row.State == EDreamSkillLoadState::Queued;
-		Result.Ready += Row.State == EDreamSkillLoadState::Ready;
-		Result.Failed += Row.State == EDreamSkillLoadState::Failed;
+		const bool bExpired = Row.State == EDreamSkillLoadState::Ready && !Row.Asset.IsValid();
+		Result.Ready += Row.State == EDreamSkillLoadState::Ready && !bExpired;
+		Result.Failed += Row.State == EDreamSkillLoadState::Failed || bExpired;
 		if (Row.Users) { Result.PinnedBytes += Row.Bytes; }
 	}
 	return Result;
@@ -237,6 +267,7 @@ void UDreamSkillResources::Deinitialize()
 {
 	bClosed = true;
 	Leases.Reset();
+	Pending.Reset();
 	auto Previous = MoveTemp(Entries);
 	Retained = 0;
 	Loading = 0;
