@@ -28,6 +28,12 @@ namespace UE::DreamSkill::Profiling
 
 	namespace
 	{
+		struct FBucket : FHotspot
+		{
+			uint64 FrameOrdinal = 0;
+			uint32 FrameCalls = 0;
+		};
+
 		struct FStream
 		{
 			uint64 Next = 0, Token = 0, Count = 0, Unattributed = 0;
@@ -36,7 +42,7 @@ namespace UE::DreamSkill::Profiling
 			uint64 InitialMemory = 0, FinalMemory = 0;
 			FFrame Current;
 			TArray<FFrame> History;
-			TMap<FName, FHotspot> Keys[PhaseCount];
+			TMap<FName, FBucket> Keys[PhaseCount];
 			int32 NumKeys = 0;
 			FDelegateHandle FrameHook;
 			FEffectProfile::FChanged ToggleFX;
@@ -133,7 +139,7 @@ namespace UE::DreamSkill::Profiling
 		Stream.Current.TotalSelfMs += Self;
 		if (!Key.IsNone())
 		{
-			FHotspot* Item = Stream.Keys[Index].Find(Key);
+			auto* Item = Stream.Keys[Index].Find(Key);
 			if (!Item && Stream.NumKeys < FRecorder::MaxHotspots)
 			{
 				Item = &Stream.Keys[Index].Add(Key);
@@ -142,6 +148,17 @@ namespace UE::DreamSkill::Profiling
 				++Stream.NumKeys;
 			}
 			if (!Item) { ++Stream.Unattributed; return; }
+			if (Item->FrameOrdinal != Stream.Count)
+			{
+				Item->FrameOrdinal = Stream.Count;
+				Item->FrameCalls = 0;
+			}
+			if (++Item->FrameCalls > Item->MaxCallsPerFrame)
+			{
+				Item->MaxCallsPerFrame = Item->FrameCalls;
+				Item->BusiestFrame = GFrameCounter;
+			}
+			if (!Item->Calls || Self > Item->PeakSelfMs) { Item->PeakFrame = GFrameCounter; }
 			++Item->Calls;
 			Item->SelfMs += Self;
 			Item->PeakSelfMs = FMath::Max(Item->PeakSelfMs, Self);
@@ -282,6 +299,9 @@ namespace UE::DreamSkill::Profiling
 			W->WriteValue(TEXT("calls"), Hot.Calls);
 			W->WriteValue(TEXT("selfMs"), Hot.SelfMs);
 			W->WriteValue(TEXT("peakCallSelfMs"), Hot.PeakSelfMs);
+			W->WriteValue(TEXT("peakFrame"), Hot.PeakFrame);
+			W->WriteValue(TEXT("maxCallsPerFrame"), Hot.MaxCallsPerFrame);
+			W->WriteValue(TEXT("busiestFrame"), Hot.BusiestFrame);
 			W->WriteObjectEnd();
 		}
 		W->WriteArrayEnd();

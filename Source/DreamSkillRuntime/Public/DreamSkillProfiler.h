@@ -45,6 +45,8 @@ namespace UE::DreamSkill::Profiling
 		FName Key;
 		int64 Calls = 0;
 		double SelfMs = 0., PeakSelfMs = 0.;
+		uint64 PeakFrame = 0, BusiestFrame = 0;
+		uint32 MaxCallsPerFrame = 0;
 	};
 
 	/** Main-thread capture, shared across worlds in this process. Immutable copies only.

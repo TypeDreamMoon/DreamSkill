@@ -50,6 +50,10 @@ namespace UE::DreamSkill::Profiling::Tests
 			Sum += Item.SelfMs;
 			TestTrue(TEXT("Mean and peak are consistent"), Item.PeakSelfMs <= Item.SelfMs && Item.SelfMs >= 0.);
 		}
+		TestTrue(TEXT("Repeated contacts retain the busiest frame and peak location"), Keys.ContainsByPredicate([&](const FHotspot& Hot)
+		{
+			return Hot.Key == TEXT("Sword") && Hot.MaxCallsPerFrame == 2 && Hot.PeakFrame == Frame.Number && Hot.BusiestFrame == Frame.Number;
+		}));
 		TestTrue(TEXT("Nested costs count once"), FMath::IsNearlyEqual(Sum, Frame.TotalSelfMs, 1.e-7) &&
 			Frame.TotalSelfMs <= Frame.IntervalMs && !Dropped);
 		const auto File = FPaths::ProjectSavedDir() / (TEXT("Profiler-") + FGuid::NewGuid().ToString() + TEXT(".json"));
