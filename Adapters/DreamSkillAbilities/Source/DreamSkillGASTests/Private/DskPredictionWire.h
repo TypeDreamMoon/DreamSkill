@@ -36,6 +36,7 @@ private:
 	UFUNCTION(Server, Reliable) void ServerRefill();
 	UFUNCTION(Client, Reliable) void ClientRetry(FGuid Retired, bool bLeaveDuringCast);
 	UFUNCTION(Client, Reliable) void ClientDisconnectNow();
+	void SubmitTap(FGuid Retired);
 	bool ActiveGAS() const;
 	UFUNCTION(Server, Reliable) void ServerReconciled(FGuid Rejected);
 	UFUNCTION(Client, Reliable) void ClientFinish();
@@ -45,7 +46,7 @@ private:
 	FGuid Denied, Press, Release, PriorSession;
 	TWeakObjectPtr<AActor> ContactTarget;
 	int32 Replies = 0, Started = 0, Entered = 0, Impacts = 0, Ended = 0;
-	bool bInterrupt = false, bArmed = false;
+	bool bInterrupt = false, bArmed = false, bSubmitTap = false;
 };
 
 UCLASS(Transient, NotBlueprintable)

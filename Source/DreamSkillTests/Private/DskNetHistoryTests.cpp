@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillNetHistory.h"
+#include "DreamSkillNetClock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "DreamSkillArbitration.h"
@@ -8,6 +9,37 @@
 
 namespace UE::DreamSkill::Tests::NetHistory
 {
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetInputClock, "DreamSkill.Net.Prediction.InputClock",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FDskNetInputClock::RunTest(const FString&)
+	{
+		FDreamSkillNetClock Clock;
+		const auto A = FGuid::NewGuid(), B = FGuid::NewGuid();
+		TestEqual(TEXT("No owner snapshot"), Clock.Request({}, 5.), uint32(0));
+		TestFalse(TEXT("Early ownership alone cannot start input"), Clock.Ready(1000, 5.));
+		const auto First = Clock.Request(A, 5.);
+		TestTrue(TEXT("Warm-up requested"), First != 0);
+		TestEqual(TEXT("Limit repeated startup ticks"), Clock.Request(A, 5.1), uint32(0));
+		TestFalse(TEXT("Reject overly delayed clock response"), Clock.Receive(A, First, 18000, 1000, 5.49));
+		const auto Retry = Clock.Request(A, 5.5);
+		TestTrue(TEXT("Recover from a dropped sample"), Retry != 0 && Retry != First);
+		TestFalse(TEXT("Out of order"), Clock.Receive(A, First, 18000, 1000, 5.58));
+		TestFalse(TEXT("Wrong session"), Clock.Receive(B, Retry, 18000, 1000, 5.58));
+		TestTrue(TEXT("Current sample"), Clock.Receive(A, Retry, 18000, 2000, 5.6));
+		TestFalse(TEXT("Ignore a duplicate"), Clock.Receive(A, Retry, 20000, 1000, 5.61));
+		TestTrue(TEXT("Input gate opens"), Clock.Ready(2010, 5.61));
+		// Idle snapshot stamped at 17s. The client advanced 1.6s while the server advanced only 1s.
+		TestEqual(TEXT("Fresh sample replaces idle extrapolation"), Clock.Estimate(2010, 17000, 400, TOptional<int64>(18610)), int64(18040));
+		TestEqual(TEXT("GameState unavailable"), Clock.Estimate(2010, 17000, 400, {}), int64(18040));
+		TestEqual(TEXT("Later action snapshot takes over"), Clock.Estimate(2050, 18080, 2040, {}), int64(18090));
+		TestFalse(TEXT("Paused local clock cannot hold a ready sample"), Clock.Ready(2010, 6.));
+		TestFalse(TEXT("World jump invalidates readiness"), Clock.Ready(2100, 5.61));
+		TestTrue(TEXT("Next session has its own probe"), Clock.Request(B, 6.) != 0);
+		TestFalse(TEXT("No carryover"), Clock.Ready(2010, 6.01));
+		TestEqual(TEXT("No server time from a previous owner"), Clock.Estimate(1020, 50, 1010, {}), int64(60));
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskNetServerSamples, "DreamSkill.Net.Prediction.ActionHistory",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FDskNetServerSamples::RunTest(const FString&)

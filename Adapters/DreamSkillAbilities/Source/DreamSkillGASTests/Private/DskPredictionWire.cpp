@@ -201,8 +201,15 @@ void ADskPredictionPeer::Tick(float DeltaSeconds)
 		ClientDisconnectNow();
 	}
 	if (bEnabled && !HasAuthority() && Host->IsActiveSkill()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("client gameplay")); return; }
-	if (!bEnabled || HasAuthority() || Denied.IsValid() || !Link->Snapshot().Session.IsValid() ||
-		!HasLocalNetOwner() || FPlatformTime::Seconds() < ReadyAt) { return; }
+	if (!bEnabled || HasAuthority() || (Denied.IsValid() && !bSubmitTap) || !Link->Snapshot().Session.IsValid() ||
+		!HasLocalNetOwner() || FPlatformTime::Seconds() < ReadyAt || !Link->PrepareInputClock()) { return; }
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED CLOCK READY phase=%d session=%s"), Replies, *Link->Snapshot().Session.ToString());
+	if (bSubmitTap)
+	{
+		bSubmitTap = false;
+		SubmitTap(PriorSession);
+		return;
+	}
 	Denied = Link->PredictInput(TEXT("IA_Light"));
 	const auto Cursor = Link->PresentationCursor();
 	if (!Denied.IsValid() || Cursor.Prediction != Denied || Cursor.State != TEXT("Sword.A1") ||
@@ -230,6 +237,12 @@ void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired, bool bLeaveDu
 {
 	if (!bEnabled || HasAuthority() || Replies != 1) { return; }
 	bInterrupt = bLeaveDuringCast;
+	PriorSession = Retired;
+	bSubmitTap = true;
+}
+
+void ADskPredictionPeer::SubmitTap(FGuid Retired)
+{
 	Press = Link->PredictInput(TEXT("IA_Light"));
 	if (bInterrupt)
 	{
@@ -256,7 +269,6 @@ void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired, bool bLeaveDu
 			UE::DreamSkill::Tests::Prediction::Fail(TEXT("receipt from prior connection crossed sessions"));
 			return;
 		}
-		PriorSession = Retired;
 		UE_LOG(LogTemp, Display, TEXT("DSKPRED STALE PASS previous=%s active=%s unresolved=2"),
 			*Retired.ToString(), *Before.Session.ToString());
 	}
