@@ -237,7 +237,8 @@ namespace UE::DreamSkill::Simulation
 				if (Problem.IsNone())
 				{
 					Row.Result = Action ? E::CommittedRunning : E::CommittedFinished;
-					Row.bConsumed = Choice.CommandId && Input.Consume(Choice.CommandId);
+					Row.bConsumed = Choice.CommandId && (Action && !Row.bFallback
+						? Input.ConsumeStarted(Choice.CommandId, Handle, Step.Now) : Input.Consume(Choice.CommandId));
 					if (Row.bConsumed) { ++Consumed; }
 				}
 				else

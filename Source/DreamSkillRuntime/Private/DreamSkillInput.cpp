@@ -117,6 +117,30 @@ bool FDreamSkillInput::Consume(uint64 Id)
 	return Queue.RemoveAll([Id](const FDreamSkillCommand& Command) { return Command.Id == Id; }) != 0;
 }
 
+bool FDreamSkillInput::ConsumeStarted(uint64 Id, const FDreamSkillActionHandle& Current, int64 Now)
+{
+	const auto* Press = Queue.FindByPredicate([Id](const auto& Cmd) { return Cmd.Id == Id; });
+	if (!Press) { return false; }
+	if (Press->Phase == EDreamSkillInputPhase::Pressed && !Press->bTried && Press->At <= Now &&
+		Current.ExecutionId.IsValid() && Current != Press->Source)
+	{
+		// A hitch may deliver both edges while the old action (often Idle) still owns the
+		// queue. Only a committed press can transfer its matching release. Do not carry
+		// deferred/retried commands or give a stale release another charge window.
+		for (auto& Cmd : Queue)
+		{
+			if (Cmd.Phase != EDreamSkillInputPhase::Released || Cmd.PressId != Id ||
+				Cmd.Source != Press->Source || Cmd.At > Now || Cmd.bTried || Cmd.Id == ReservedId) { continue; }
+			Cmd.Source = Current;
+			Cmd.At = Now; // The new action starts now. Its first local instant is zero.
+			Cmd.bOnEntry = true;
+			Cmd.AuthoredLocalMs = INDEX_NONE;
+			break;
+		}
+	}
+	return Consume(Id);
+}
+
 void FDreamSkillInput::EndRound(int64 Now, const FDreamSkillActionHandle& Current, uint64 Reserved)
 {
 	bool bFound = false;
@@ -130,6 +154,12 @@ void FDreamSkillInput::EndRound(int64 Now, const FDreamSkillActionHandle& Curren
 			return false;
 		}
 		if (Command.Id == ReservedId && bReservedSuperseded) return true;
+		if (Command.bOnEntry)
+		{
+			// Even with a zero-length buffer, the release has not yet had a chance to run.
+			Command.bOnEntry = false;
+			return false;
+		}
 		if (Now < Command.At) return false;
 		return Command.Phase == EDreamSkillInputPhase::Signal || Now - Command.At >= LifetimeMs;
 	});

@@ -203,7 +203,8 @@ void UDreamSkillRouter::FinishAttempt(int32 Index, FDreamSkillRouteTrace& Row, F
 	}
 	else if (Reply.Committed())
 	{
-		Row.bConsumed = Row.CommandId != 0 && Input.Consume(Row.CommandId);
+		Row.bConsumed = Row.CommandId != 0 && (Reply.Result == E::CommittedRunning && !Row.bFallback
+			? Input.ConsumeStarted(Row.CommandId, Skills->Current(), NowMs) : Input.Consume(Row.CommandId));
 		if (Row.bConsumed)
 		{
 			++ConsumptionCount;
