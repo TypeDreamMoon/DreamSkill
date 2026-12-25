@@ -15,6 +15,27 @@
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "PipelineStateCache.h"
+
+namespace UE::GlassCourt
+{
+	// A scheduled first shot is on the same critical path as a visible mesh.
+	// Ask the engine to prioritize unfinished work. Never wait on a shader task here.
+	static bool PendingPrismPSO(UPrimitiveComponent& Mesh)
+	{
+#if UE_WITH_PSO_PRECACHING
+		if (Mesh.IsPSOPrecaching())
+		{
+			if (Mesh.GetPSOPrecacheComponentData().IsPSOPrecacheCalled())
+			{
+				Mesh.CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest);
+			}
+			return Mesh.IsPSOPrecaching();
+		}
+#endif
+		return false;
+	}
+}
 
 void ADreamCourtFighter::DropPrismPlan()
 {
@@ -78,6 +99,8 @@ void ADreamCourtFighter::BindPrism()
 		auto* Grip = Proxy.FindComponentByClass<UStaticMeshComponent>();
 		if (!Grip) { return false; }
 		UE::GlassCourt::Forge(*Weak,*Grip);
+		UE::GlassCourt::PendingPrismPSO(*Body);
+		UE::GlassCourt::PendingPrismPSO(*Grip);
 		return true;
 	};
 	Binding.bAnchorToOwner = true;
@@ -102,18 +125,39 @@ void ADreamCourtFighter::BindPrism()
 		POV.Rotation.Roll += .35f*Swell*FMath::Sin(.052f*Ms) + Accent*1.8f;
 		POV.FOV += Accent*3.5f;
 	};
-	Binding.AcceptFrame = [Weak](UTextureRenderTarget2D& Target, AActor& Proxy)
+	Binding.AcceptFrame = [Weak, LastReason = FName()](UTextureRenderTarget2D& Target, AActor& Proxy) mutable
 	{
-		if (!Weak.IsValid() || Weak->GetWorld()==Proxy.GetWorld() || !Target.GameThread_GetRenderTargetResource()) { return false; }
+		const auto Reject = [&](FName Reason)
+		{
+			if (LastReason != Reason)
+			{
+				LastReason = Reason;
+#if !UE_BUILD_SHIPPING
+				if (Weak.IsValid() && Weak->Court && Weak->Court->bProbe)
+				{
+					UE_LOG(LogTemp, Display, TEXT("DSKCOURT candidate waiting=%s width=%d height=%d"), *Reason.ToString(), Target.SizeX, Target.SizeY);
+				}
+#endif
+			}
+			return false;
+		};
+		if (!Weak.IsValid() || Weak->GetWorld() == Proxy.GetWorld()) { return Reject(TEXT("OwnerWorld")); }
+		if (Target.SizeX <= 0 || Target.SizeY <= 0 || !Target.GameThread_GetRenderTargetResource()) { return Reject(TEXT("Surface")); }
 		auto* Body = Cast<UPoseableMeshComponent>(Proxy.GetRootComponent());
 		auto* Blade = Proxy.FindComponentByClass<UStaticMeshComponent>();
-		if (!Body || !Blade || !Body->IsRegistered() || !Blade->IsRegistered() ||
-			Body->GetSkinnedAsset()!=Weak->GetMesh()->GetSkinnedAsset() || Blade->GetAttachParent()!=Body ||
-			Blade->GetStaticMesh()!=Weak->Weapon->GetStaticMesh() || Blade->GetAttachSocketName()!=TEXT("hand_r")) { return false; }
-#if UE_WITH_PSO_PRECACHING
-		if (Body->IsPSOPrecaching() || Blade->IsPSOPrecaching()) { return false; }
-#endif
-		return Target.SizeX>0 && Body->GetNumMaterials()>0 && Blade->GetMaterial(0)!=nullptr;
+		if (!Body || !Body->IsRegistered() || !Body->GetSkinnedAsset() ||
+			Body->GetSkinnedAsset() != Weak->GetMesh()->GetSkinnedAsset()) { return Reject(TEXT("ActorMesh")); }
+		if (!Blade || !Blade->IsRegistered() || !Blade->GetStaticMesh() || Blade->GetAttachParent() != Body ||
+			Blade->GetStaticMesh() != Weak->Weapon->GetStaticMesh() ||
+			Blade->GetAttachSocketName() != TEXT("hand_r")) { return Reject(TEXT("WeaponAttachment")); }
+		const bool bBodyPending = UE::GlassCourt::PendingPrismPSO(*Body);
+		const bool bWeaponPending = UE::GlassCourt::PendingPrismPSO(*Blade);
+		if (bBodyPending || bWeaponPending)
+		{
+			return Reject(bBodyPending ? (bWeaponPending ? TEXT("BothPSOs") : TEXT("BodyPSO")) : TEXT("WeaponPSO"));
+		}
+		if (Body->GetNumMaterials() <= 0 || !Body->GetMaterial(0) || !Blade->GetMaterial(0)) { return Reject(TEXT("Material")); }
+		return true;
 	};
 	if (!Show->BindSpace(PC, TEXT("Prism"), Binding)) { Court->Signal(TEXT("Prism unavailable")); }
 }
