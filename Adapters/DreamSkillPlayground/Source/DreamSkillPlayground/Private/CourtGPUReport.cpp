@@ -31,6 +31,9 @@ bool FCourtGPUProbe::Write(const ADreamCourtMode& Court, const TCHAR* Failure) c
 	W->WriteValue(TEXT("viewportHeight"), ViewportSize.Y);
 	W->WriteValue(TEXT("fixedStep"), FApp::UseFixedTimeStep());
 	if (FApp::UseFixedTimeStep()) { W->WriteValue(TEXT("fixedStepMs"), FApp::GetFixedDeltaTime() * 1000.); }
+	W->WriteValue(TEXT("fieldWarmupFrames"), FieldFrames);
+	W->WriteValue(TEXT("fieldWarmupMs"), FieldWallMs);
+	W->WriteValue(TEXT("fieldPeakOutstandingPSOs"), PeakOutstanding);
 	W->WriteValue(TEXT("frames"), Samples.Num());
 	W->WriteValue(TEXT("novaHits"), Court.Events.FindRef(TEXT("NovaHit")));
 	W->WriteValue(TEXT("executionHits"), Court.Events.FindRef(TEXT("ExecutionHit")));

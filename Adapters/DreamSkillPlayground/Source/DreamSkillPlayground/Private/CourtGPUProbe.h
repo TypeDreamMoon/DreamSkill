@@ -14,6 +14,7 @@ class ADreamCourtMode;
 class FCourtGPUProbe final
 {
 public:
+	static bool FieldReady(ADreamCourtMode& Court);
 	static bool Tick(ADreamCourtMode& Court, const FDreamSkillSpaceStatus& Space);
 	static bool Finish(ADreamCourtMode& Court, const TCHAR* Failure = nullptr);
 	bool ExpectedFallback(const FDreamSkillSpaceStatus& Space) const;
@@ -40,6 +41,9 @@ private:
 	TArray<FSample> Samples;
 	TOptional<FDreamSkillSpaceStatus> Returns[2];
 	double Previous = 0;
+	double FieldStart = 0., FieldWallMs = 0.;
+	uint32 PeakOutstanding = 0;
+	int32 FieldFrames = 0, ReadyFrames = 0;
 	bool bTruncated = false;
 };
 #endif

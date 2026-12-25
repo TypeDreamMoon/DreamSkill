@@ -4,6 +4,7 @@
 #include "DreamSkillComponent.h"
 #include "DreamSkillDefinition.h"
 #include "CourtAfterlight.h"
+#include "CourtGPUProbe.h"
 #include "DreamSkillPresentationComponent.h"
 #include "DynamicRHI.h"
 #include "Engine/World.h"
@@ -224,6 +225,9 @@ void ADreamCourtMode::Tick(float Delta)
 {
 	Super::Tick(Delta);
 	if (!bReady || !IsValid(Hero) || !IsValid(Boss)) { return; }
+#if !UE_BUILD_SHIPPING
+	if (!Frame && bCinema && !FCourtGPUProbe::FieldReady(*this)) { return; }
+#endif
 	++Frame;
 	if (bAdaptiveStage && StageBudget)
 	{

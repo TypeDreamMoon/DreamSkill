@@ -5,6 +5,9 @@
 #if !UE_BUILD_SHIPPING
 #include "DreamCourt.h"
 #include "DreamSkillDefinition.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "ShaderPipelineCache.h"
 #include "DynamicRHI.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -15,6 +18,44 @@
 #include "Misc/Paths.h"
 #include "RenderTimer.h"
 #include "UnrealClient.h"
+
+bool FCourtGPUProbe::FieldReady(ADreamCourtMode& Court)
+{
+	// Only the unattended benchmark can request a warm battlefield. No cut, skill,
+	// realm request or gameplay timer is running yet. The world keeps rendering.
+	if (!Court.bProbe || !Court.bCinema || !FApp::IsUnattended() || !FParse::Param(FCommandLine::Get(), TEXT("DreamSkillWarmField"))) { return true; }
+	if (!Court.GPUProbe)
+	{
+		FString Path;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("DreamSkillGPUReport="), Path)) { return true; }
+		Court.GPUProbe = MakeShared<FCourtGPUProbe>();
+		Court.GPUProbe->FieldStart = FPlatformTime::Seconds();
+	}
+	auto& Probe = *Court.GPUProbe;
+	++Probe.FieldFrames;
+	const uint32 Outstanding = FShaderPipelineCache::NumPrecompilesRemaining();
+	Probe.PeakOutstanding = FMath::Max(Probe.PeakOutstanding, Outstanding);
+	bool bReady = Outstanding == 0;
+#if UE_WITH_PSO_PRECACHING
+	for (const auto* Actor : {Court.Hero.Get(), Court.Boss.Get()})
+	{
+		bReady &= !Actor->GetMesh()->IsPSOPrecaching() && !Actor->Weapon->IsPSOPrecaching();
+	}
+#endif
+	Probe.ReadyFrames = bReady ? Probe.ReadyFrames + 1 : 0;
+	Probe.FieldWallMs = (FPlatformTime::Seconds() - Probe.FieldStart) * 1000.;
+	if (Probe.FieldWallMs > 60000.)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DSKGPU FAIL battlefield warmup timed out, remaining=%u"), Outstanding);
+		Court.bProbe = false;
+		FPlatformMisc::RequestExitWithStatus(false, 44);
+		return false;
+	}
+	if (Probe.ReadyFrames < 3) { return false; }
+	UE_LOG(LogTemp, Display, TEXT("DSKGPU field ready wallMs=%.3f frames=%d peakOutstanding=%u"),
+		Probe.FieldWallMs, Probe.FieldFrames, Probe.PeakOutstanding);
+	return true;
+}
 
 bool FCourtGPUProbe::Tick(ADreamCourtMode& Court, const FDreamSkillSpaceStatus& Space)
 {
@@ -37,7 +78,7 @@ bool FCourtGPUProbe::Tick(ADreamCourtMode& Court, const FDreamSkillSpaceStatus& 
 			return false;
 		}
 		auto& Report = Court.GPUProbe;
-		Report = MakeShared<FCourtGPUProbe>();
+		if (!Report) { Report = MakeShared<FCourtGPUProbe>(); }
 		Report->Path = MoveTemp(Path);
 		Report->Tier = MoveTemp(Tier);
 		Report->Samples.Reserve(Court.bCinema ? 1200 : 2400);
