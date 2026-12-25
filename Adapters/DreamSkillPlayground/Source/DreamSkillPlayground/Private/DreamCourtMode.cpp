@@ -232,7 +232,7 @@ void ADreamCourtMode::Tick(float Delta)
 		const double Now = FPlatformTime::Seconds();
 		if (BudgetLastFrame > 0.)
 		{
-			const double GPU = GDynamicRHI ? FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()) : 0.;
+			const double GPU = GDynamicRHI ? FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()) : 0.;
 			StageBudget->Observe(GFrameCounter, (Now - BudgetLastFrame) * 1000., GPU);
 		}
 		BudgetLastFrame = Now;
