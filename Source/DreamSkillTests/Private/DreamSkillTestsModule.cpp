@@ -14,19 +14,19 @@
 
 namespace UE::DreamSkill::Tests
 {
-	static int32 Retired = 0;
-	static bool bInCheck = false;
+	static int32 GNumRetiredDskTestWorlds = 0;
+	static bool bCheckingDskTestBudget = false;
 
 	void CheckTestWorldBudget()
 	{
-		if (!IsInGameThread() || !Retired || bInCheck || IsGarbageCollecting() || IsEngineExitRequested()) { return; }
+		if (!IsInGameThread() || !GNumRetiredDskTestWorlds || bCheckingDskTestBudget || IsGarbageCollecting() || IsEngineExitRequested()) { return; }
 		const int64 Before = FPlatformAtomics::AtomicRead(&GRHIGlobals.ReservedResources.VirtualSize);
 		// A destroyed UWorld can retain its scene until the next GC. Reserve headroom
 		// for the next group of fixtures without raising the graphics driver's budget.
 		if (Before < (int64(96) << 30)) { return; }
-		TGuardValue<bool> Guard(bInCheck, true);
-		const int32 Count = Retired;
-		Retired = 0;
+		TGuardValue<bool> Guard(bCheckingDskTestBudget, true);
+		const int32 Count = GNumRetiredDskTestWorlds;
+		GNumRetiredDskTestWorlds = 0;
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 		FlushRenderingCommands();
 		const int64 After = FPlatformAtomics::AtomicRead(&GRHIGlobals.ReservedResources.VirtualSize);
@@ -45,7 +45,7 @@ class FDreamSkillTestsModule final : public IModuleInterface
 			if (bCleanupResources && World && World->WorldType == EWorldType::Game && GIsAutomationTesting &&
 				FAutomationTestFramework::Get().GetCurrentTestFullPath().StartsWith(TEXT("DreamSkill")))
 			{
-				++UE::DreamSkill::Tests::Retired;
+				++UE::DreamSkill::Tests::GNumRetiredDskTestWorlds;
 			}
 		});
 		Completed = FAutomationTestFramework::Get().OnTestEndEvent.AddLambda([](FAutomationTestBase* Test)
