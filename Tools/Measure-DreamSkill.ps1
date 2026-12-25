@@ -6,10 +6,12 @@ Run one DreamSkill measurement in a built, idle desktop test project.
 Use a fresh output directory. The game profiling tiers require the optional, prepared Glass Court playground.
 Use a directory containing the two temperature skill sets for -TemperatureSources, or omit it for built-in fixtures.
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Editor')]
 param(
-    [Parameter(Mandatory)][string] $Editor,
-    [Parameter(Mandatory)][string] $Project,
+    [Parameter(Mandatory,ParameterSetName='Editor')][string] $Editor,
+    [Parameter(Mandatory,ParameterSetName='Editor')][string] $Project,
+    [Parameter(Mandatory,ParameterSetName='Package')][string] $GameExecutable,
+    [ValidateSet(30,60,120)][int] $Hz = 60,
     [Parameter(Mandatory)][string] $Output,
     [Parameter(Mandatory)][ValidateSet('Rates','Scale','Soak','Travel','Profiler','Checks','Full','Low','Field','Late','Auto','Pressure','Trace')][string] $Mode,
     [ValidateRange(1,120)][int] $Cycles = 24,
@@ -21,11 +23,24 @@ param(
     [string] $TemperatureSources
 )
 $ErrorActionPreference = 'Stop'
-$exe = (Resolve-Path -LiteralPath $Editor).Path
-$game = (Resolve-Path -LiteralPath $Project).Path
-if ([IO.Path]::GetFileName($exe) -notin 'UnrealEditor.exe','UnrealEditor-Cmd.exe' -or
-    ![IO.Path]::GetExtension($game).Equals('.uproject',[StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Expected a UE editor executable and a dedicated .uproject.'
+$package = $PSCmdlet.ParameterSetName -eq 'Package'
+$cinema = $Mode -in 'Full','Low','Field','Late','Auto','Pressure','Trace'
+if ($PSBoundParameters.ContainsKey('Hz') -and (!$cinema -or $Mode -eq 'Pressure')) {
+    throw 'Use -Hz only for fixed-step cinematics.'
+}
+if ($package) {
+    $exe = (Resolve-Path -LiteralPath $GameExecutable).Path
+    if (!$cinema -or $exe -notmatch '[\\/]Binaries[\\/]Win64[\\/][^\\/]+\.exe$' -or
+        [IO.Path]::GetFileName($exe) -in 'UnrealEditor.exe','UnrealEditor-Cmd.exe') {
+        throw 'Supply the inner Development game executable in Binaries/Win64 and a cinematic mode.'
+    }
+} else {
+    $exe = (Resolve-Path -LiteralPath $Editor).Path
+    $game = (Resolve-Path -LiteralPath $Project).Path
+    if ([IO.Path]::GetFileName($exe) -notin 'UnrealEditor.exe','UnrealEditor-Cmd.exe' -or
+        ![IO.Path]::GetExtension($game).Equals('.uproject',[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Expected a UE editor executable and a dedicated .uproject.'
+    }
 }
 if (($QuietWorldLogs -or $RoundsPerWorld) -and $Mode -ne 'Soak') { throw 'Use -QuietWorldLogs and -RoundsPerWorld only for Soak.' }
 if ($ReverseOrder -and $Mode -ne 'Scale') { throw 'Use -ReverseOrder only for Scale.' }
@@ -42,7 +57,12 @@ $groups = @('DreamSkill.Performance.','DreamSkill.Stability.','DreamSkill.Resour
 $filters = @{ Checks=($groups -join '+'); Rates='DreamSkill.FrameRate.'; Scale='DreamSkillScale.WorldHosts'; Soak='DreamSkillSoak.Worlds'; Profiler='DreamSkillCapture.Profiler' }
 $flags = @('-unattended','-nop4','-NoLiveCoding','-NoAutoSave','-NoDreamShaderEditorBridge','-NoDreamMCP',
     '-nosound','-NoCrashDialog','-nosplash','-NoSteam','-NoAutoRecompile','-NoAnalytics','-NoPause',('-abslog="' + $log + '"'))
-$arguments = @('"' + $game + '"')
+$arguments = @()
+if ($package) {
+    # Keep profiling data and user configuration in this run's directory.
+    $flags += ('-UserDir="' + (Join-Path $folder 'Runtime') + '"')
+    $flags += '-culture=en'
+} else { $arguments += ('"' + $game + '"') }
 if ($filters.ContainsKey($Mode)) {
     $arguments += @('/Engine/Maps/Entry',('-ExecCmds="Automation RunTests ' + $filters[$Mode] + ';SoftQuit"'),
         ('-ReportExportPath="' + $report + '"'))
@@ -82,10 +102,16 @@ else {
         # Exercise policy under a real frame limiter without injecting synthetic GPU counters.
         $arguments += '-ExecCmds="t.MaxFPS 30"'
     }
-    else { $arguments += @('-UseFixedTimeStep','-FPS=60') }
+    else { $arguments += @('-UseFixedTimeStep',"-FPS=$Hz") }
     if ($Mode -eq 'Trace') {
-        $arguments += @('-trace=cpu,frame,bookmark,gpu',('-tracefile="' + (Join-Path $folder 'court.utrace') + '"'),
-            ('-DreamSkillProfileReport="' + (Join-Path $folder 'profile.json') + '"'))
+        if ($package) {
+            # Start after engine initialization. Never put a caller-controlled path in ExecCmds.
+            $traceLeaf = 'Court-' + [guid]::NewGuid().ToString('N') + '.utrace'
+            $arguments += ('-ExecCmds="Trace.File ' + $traceLeaf + ' default"')
+        } else {
+            $arguments += @('-trace=cpu,frame,bookmark,gpu',('-tracefile="' + (Join-Path $folder 'court.utrace') + '"'))
+        }
+        $arguments += ('-DreamSkillProfileReport="' + (Join-Path $folder 'profile.json') + '"')
     }
 }
 $process = Start-Process -FilePath $exe -ArgumentList ($arguments + $flags) -WorkingDirectory (Split-Path -Parent $exe) -WindowStyle Hidden -PassThru
@@ -162,6 +188,10 @@ switch ($Mode) {
         if (!$result.retainedFrames -or !$result.sessionHotspots.Count) { throw 'No recorded skill work.' }
     }
     default {
+        if ([bool]$result.cooked -ne $package -or ($Mode -ne 'Pressure' -and
+            (!$result.fixedStep -or [Math]::Abs($result.fixedStepMs - 1000.0/$Hz) -gt 0.01))) {
+            throw 'Unexpected runtime or simulation frequency.'
+        }
         if (!$result.probePassed -or $result.novaHits -ne 2 -or $result.executionHits -ne 2 -or $result.truncated -or $result.tier -ne $tier -or $result.returns.Count -ne 2 -or
             @($result.returns | Where-Object { $_.remainingOutputBytes -or $_.remainingReservedBytes -or !$_.released }).Count) {
             throw 'Incomplete cinematic returns.'
@@ -174,8 +204,17 @@ switch ($Mode) {
             Write-Warning 'At least one device counter was unavailable. Do not infer GPU time or VRAM usage from missing samples.'
         }
         if ($Mode -eq 'Trace') {
+            if ($package) {
+                $capture = [regex]::Match($text,'Trace started \(writing to file "([^"]+)"\)').Groups[1].Value
+                if (!$capture -or [IO.Path]::GetFileName($capture) -ne $traceLeaf) { throw 'Could not identify the requested trace.' }
+                $from = [IO.Path]::GetFullPath($capture, (Split-Path -Parent $exe))
+                if (!$from.StartsWith($folder + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+                    throw "Expected this run's profiling directory."
+                }
+                Copy-Item -LiteralPath $from -Destination (Join-Path $folder 'court.utrace')
+            }
             $profile = Get-Content -LiteralPath (Join-Path $folder 'profile.json') -Raw -Encoding utf8 | ConvertFrom-Json
-            if (!$profile.closedFrames -or !$profile.sessionHotspots.Count -or !(Test-Path -LiteralPath (Join-Path $folder 'court.utrace'))) {
+            if (!$profile.closedFrames -or !$profile.sessionHotspots.Count -or !(Get-Item -LiteralPath (Join-Path $folder 'court.utrace')).Length) {
                 throw 'Missing timing or Insights capture.'
             }
         }
