@@ -3,6 +3,7 @@
 #include "SDskProfiler.h"
 #include "DskSlate.h"
 #include "DreamSkillComponent.h"
+#include "DreamSkillEffectProfile.h"
 #include "DreamSkillResources.h"
 #include "DreamSkillScheduler.h"
 #include "DreamSkillProjectile.h"
@@ -221,7 +222,7 @@ namespace UE::DreamSkill::Editor
 		Phases->ClearChildren();
 		Hotspots->ClearChildren();
 		Phases->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("阶段 · 独占 ms"), TEXT("次数     P50     P95    单次峰值"), FStyleColors::Foreground)];
-		Hotspots->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("会话热点"), TEXT("次数       累计 ms"), FStyleColors::Foreground)];
+		Hotspots->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("会话热点"), TEXT("次数    累计 ms    峰值 ms"), FStyleColors::Foreground)];
 		for (int32 I = 0; I < Profiling::PhaseCount; ++I)
 		{
 			Values.Reset();
@@ -243,7 +244,24 @@ namespace UE::DreamSkill::Editor
 			const auto& Hot = Items[I];
 			Hotspots->AddSlot().AutoHeight().Padding(6, 2)
 			[Row(Label(Hot.Phase) + TEXT("    /    ") + Hot.Key.ToString(),
-				FString::Printf(TEXT("%8lld   %10.3f"), Hot.Calls, Hot.SelfMs), Tint(int32(Hot.Phase)))];
+				FString::Printf(TEXT("%7lld   %8.3f   %8.3f"), Hot.Calls, Hot.SelfMs, Hot.PeakSelfMs), Tint(int32(Hot.Phase)))];
+		}
+		TArray<Profiling::FEffectSample> Effects;
+		uint64 Missing = 0;
+		Profiling::FEffectProfile::Read(Effects, Missing);
+		if (!Effects.IsEmpty())
+		{
+			Hotspots->AddSlot().AutoHeight().Padding(6, 6)
+			[Row(TEXT("Niagara · GPU 模拟"), TEXT("调度    累计 ms    峰值 ms"), FStyleColors::Foreground)];
+			for (int32 I = 0; I < FMath::Min(8, Effects.Num()); ++I)
+			{
+				const auto& FX = Effects[I];
+				Hotspots->AddSlot().AutoHeight().Padding(6, 2)
+				[Row(FPaths::GetBaseFilename(FX.System.ToString()), FX.Dispatches ?
+					FString::Printf(TEXT("%7llu   %8.3f   %8.3f"), FX.Dispatches, FX.TotalUs * .001, FX.PeakUs * .001)
+					: FString(TEXT("尚无 GPU 调度样本")), FStyleColors::AccentYellow)];
+			}
+			if (Missing) { Hotspots->AddSlot().AutoHeight()[Row(TEXT("未归属的特效采样"), LexToString(Missing), FStyleColors::Foreground)]; }
 		}
 		if (Dropped > 0) { Status = FString::Printf(TEXT("热点名称已达上限。%llu 次额外调用只进入阶段统计。"), Dropped); }
 	}
