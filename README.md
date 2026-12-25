@@ -2,6 +2,8 @@
 
 Text-authored combat skills for Unreal Engine 5.8. The plugin compiles skill sets, manages per-character execution and provides a Slate workspace for editing and replay.
 
+[Runtime profiling and reproducible probes](Tools/Profiling.md) cover the skill performance dock, Unreal Insights, scheduling, asset streaming, stress, frame timing, presentation budgets and [owner prediction](Source/DreamSkillRuntime/Prediction.md).
+
 ## Select integrations
 
 The base plugin includes the editor, sandbox, runtime and Minimal backend. Projects that used GAS before the split must install and enable **DreamSkillAbilities** before rebuilding. The adapter keeps the DreamSkillGAS module name and its runtime class paths. Add the adapter to your own plugin descriptor if you depend on that module.
