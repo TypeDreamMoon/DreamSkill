@@ -41,6 +41,23 @@ Check both clients for `DSKPRED CLOCK READY phase=0` before the cost rejection a
 
 Check both clients for DSKPRED CLIENT PASS and the server for DSKPRED SERVER PASS with players=2, accounts=2 and cleaned=2. A run must have no DSKPRED FAIL. Each independent GAS actor first rejects a speculative press, then accepts one rapid press and release with two entered actions, two consumed inputs, and a single charge of five mana and exactly one confirmed physical contact on a private server-side target. The server verifies teardown after both clients leave. To test impaired transport, repeat in a new log directory with packet simulation enabled, for example -PktLag=75 -PktLagVariance=15 -PktLoss=2. Check the actual driver settings in the run. The deterministic LateWindow and ActionHistory cases exercise sample boundaries independently of packet timing.
 
+### Measure late release with an uncompensated control
+
+Run a separate, single-wave two-client trial with `-DskPredictionGrace -PktLag=22` added on **all three processes**. Leave disconnect, packet loss, variance, duplication and ordering simulation off. Confirm the driver actually reports the requested packet lag. The fixture sets the isolated dedicated driver to a maximum of 120 ticks per second to sample more frequently than the simulated transit time. Actual frame spacing and measured player ping still depend on the machine.
+
+Both players use identical release windows, a real StateTree, a private target and the normal cost rejection followed by a funded press. The first login gets a configured upper limit of 120 ms subject to the ordinary server-measured budget. The other gets zero. Each client waits for confirmed A1, samples the owning clock while holding, then releases once when the displayed action reaches [584,594) ms. Both should preview A2. The server reads the last completed action time and any server-assigned historical sample immediately before arbitration. Each account must still show exactly one payment of five mana, two consumed edges and one hit.
+
+| Expected observation | First login | Second login |
+| --- | --- | --- |
+| Client GRACE RELEASE | shown=Sword.A2 | shown=Sword.A2 |
+| Server GRACE ROUTE | enabled=1 action=A2 | enabled=0 action=A3 |
+| Last completed action time | before >= 594 | before >= 594 |
+| Historical sample | 0 <= sample < 594 | sample=-1 |
+| Compensated sample count | recovered=1 | recovered=0 |
+| Confirmed branch | Early | Late |
+
+Require positive measured ping on both accounts, both `DSKPRED GRACE CLIENT PASS` records, and `DSKPRED GRACE SERVER PASS players=2 accounts=2 cleaned=2 contacts=2 recovered=1 controls=1`. Match login order using session IDs. The clients can finish in either order. This is a timing experiment. A missed interval, early arrival, insufficient history or insufficient measured budget fails the trial. Keep that log and use a fresh run to repeat. The fixture never retries or backdates a release.
+
 ### Repeat a login wave without restarting the server
 
 Add `-DskPredictionWaves=2` to the server only. Launch the first two clients normally. After both clients exit, wait for `DSKPRED WAVE PASS wave=1` and `DSKPRED SERVER LISTEN expected=2 wave=2` before launching another pair with fresh log paths. The server permits the next wave only when the previous peers and driver connections are gone. It rejects reused session IDs across waves. Each second-wave client receives a retired session ID from the previous pair and injects that identity locally into a receipt while the same sequence is pending. Check both logs for `DSKPRED STALE PASS`, both wave summaries for zero connections and the final `DSKPRED SERVER PASS players=4 accounts=4 cleaned=4 contacts=4 waves=2`. This uses new client processes against the same server. The injected stale receipt is a deterministic callback check in addition to the normal network traffic.
