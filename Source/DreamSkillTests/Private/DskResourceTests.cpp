@@ -8,6 +8,10 @@
 #include "DreamSkillPresentationComponent.h"
 #include "DskPublish.h"
 #include "DskTestWorld.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "Misc/Paths.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/StrongObjectPtr.h"
@@ -120,6 +124,18 @@ namespace UE::DreamSkill::Tests::Resources
 	{
 	public:
 		explicit FInspectResourceLifetime(FAutomationTestBase* InTest) : Test(InTest) {}
+		virtual ~FInspectResourceLifetime() override
+		{
+			if (!World) { return; }
+			if (World->HasBegunPlay())
+			{
+				World->BeginTearingDown();
+				World->EndPlay(EEndPlayReason::Quit);
+			}
+			if (auto* Instance = World->GetGameInstance()) { Instance->Shutdown(); }
+			if (GEngine) { GEngine->DestroyWorldContext(World); }
+			World->DestroyWorld(false);
+		}
 
 		virtual bool Update() override
 		{
@@ -182,7 +198,9 @@ namespace UE::DreamSkill::Tests::Resources
 
 	private:
 		FAutomationTestBase* Test;
-		FDskTestWorld Game;
+		// This latent test spans real rendering frames. FTestWorldWrapper restores
+		// its initial frame number on EndPlay, which would rewind the editor clock.
+		UWorld* World = nullptr;
 		UDreamSkillResources* Cache = nullptr;
 		UDreamSkillPresentationComponent* Show = nullptr;
 		UDreamSkillComponent* Host = nullptr;
@@ -191,8 +209,25 @@ namespace UE::DreamSkill::Tests::Resources
 
 		bool Setup()
 		{
-			if (!Game.Open(*Test) || !Game.BeginPlay()) { return false; }
-			Cache = Game.World.GetTestWorld()->GetSubsystem<UDreamSkillResources>();
+			if (!GEngine) { return false; }
+			World = UWorld::CreateWorld(EWorldType::Game, false);
+			if (!World) { return false; }
+			World->SetShouldTick(false);
+			auto* Instance = NewObject<UGameInstance>(GEngine);
+			auto& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
+			Context.OwningGameInstance = Instance;
+			World->SetGameInstance(Instance);
+			Context.SetCurrentWorld(World);
+			Instance->Init();
+			World->GetWorldSettings()->DefaultGameMode = AGameModeBase::StaticClass();
+			FURL URL;
+			World->SetGameMode(URL);
+			if (!World->GetAuthGameMode()) { return false; }
+			World->InitializeActorsForPlay(URL);
+			World->BeginPlay();
+			auto* Fighter = World->SpawnActor<AActor>();
+			if (!Fighter) { return false; }
+			Cache = World->GetSubsystem<UDreamSkillResources>();
 			if (!Cache) { return false; }
 			Compiler::FCompiledSet Draft;
 			TArray<Compiler::FIssue> Issues;
@@ -208,12 +243,12 @@ namespace UE::DreamSkill::Tests::Resources
 				for (const auto& I : Issues) { Test->AddError(I.Diagnostic.Message); }
 				return false;
 			}
-			Host = NewObject<UDreamSkillComponent>(Game.Fighter);
+			Host = NewObject<UDreamSkillComponent>(Fighter);
 			Host->bAutoAdvance = false;
 			Host->RegisterComponent();
 			auto* Adapter = NewObject<UDreamSkillMinimalBackend>(Host);
 			Host->Execute = Adapter->MakeExecutor();
-			Show = NewObject<UDreamSkillPresentationComponent>(Game.Fighter);
+			Show = NewObject<UDreamSkillPresentationComponent>(Fighter);
 			Show->RegisterComponent();
 			FString Error;
 			if (!Host->Equip(Preview, Adapter, Error) || !Show->Bind(Host, Preview)) { Test->AddError(Error); return false; }
