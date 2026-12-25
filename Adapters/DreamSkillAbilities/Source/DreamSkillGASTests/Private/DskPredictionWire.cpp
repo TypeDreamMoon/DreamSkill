@@ -153,7 +153,8 @@ void ADskPredictionPeer::BeginPlay()
 			const FName ExpectedAction = bGrace && !bCompensate ? TEXT("A3") : TEXT("A2");
 			if (++Impacts != 1 || Value.Target != ContactTarget || Value.Handle.ActionId != ExpectedAction)
 			{
-				UE::DreamSkill::Tests::Prediction::Fail(TEXT("duplicate or wrong contact"));
+				UE::DreamSkill::Tests::Prediction::Fail(FString::Printf(TEXT("contact count=%d correctTarget=%d expected=%s actual=%s"),
+					Impacts, int32(Value.Target == ContactTarget), *ExpectedAction.ToString(), *Value.Handle.ActionId.ToString()));
 			}
 		});
 		Link->InputGraceMs = 120;
@@ -359,13 +360,14 @@ void ADskPredictionPeer::TryGraceRelease()
 		if (Pose.LocalMs < 500 || !Link->PrepareInputClock()) { return; }
 		bClockReady = true;
 	}
-	const int32 Local = Link->PresentationCursor().LocalMs;
-	if (Local < SplitMs - LeadMs) { return; }
-	if (Local >= SplitMs) { Fail(FString::Printf(TEXT("grace client missed early window local=%d split=%d"), Local, SplitMs)); return; }
+	const int32 ShownMs = Link->PresentationCursor().LocalMs;
+	if (ShownMs < SplitMs - LeadMs) { return; }
+	if (ShownMs >= SplitMs) { Fail(FString::Printf(TEXT("grace client missed early window local=%d split=%d"), ShownMs, SplitMs)); return; }
+	const auto Before = Link->Snapshot();
 	Release = Link->PredictInput(TEXT("IA_Light"), true);
 	const auto Preview = Link->PresentationCursor();
-	UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE RELEASE enabled=%d local=%d split=%d shown=%s"),
-		int32(bCompensate), Local, SplitMs, *Preview.State.ToString());
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED GRACE RELEASE enabled=%d local=%d split=%d shown=%s snapshotServer=%lld snapshotLocal=%d"),
+		int32(bCompensate), ShownMs, SplitMs, *Preview.State.ToString(), Before.ServerMs, Before.LocalMs);
 	if (!Release.IsValid() || Preview.State != TEXT("Sword.A2") || Preview.Prediction != Release || Preview.Unresolved != 1)
 	{
 		Fail(TEXT("grace release did not preview early action"));
