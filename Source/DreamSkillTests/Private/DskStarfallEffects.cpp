@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskStarfallEffects.h"
+#include "DskTestExamples.h"
 #include "DskStarfallSound.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Materials/Material.h"
@@ -20,7 +21,7 @@ namespace UE::DreamSkill::Tests::Starfall
 		Compiler::FCompiledSet Compiled;
 		TArray<Compiler::FIssue> Issues;
 		UDreamSkillSet* Set = nullptr;
-		const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks");
+		const FString Path = UE::DreamSkill::Tests::ExampleRoot() / TEXT("Starfall/Starfall.dsks");
 		if (!Compiler::CompileSet(Path, Compiled, Issues) || !Compiler::PublishSet(Compiled, TEXT("/Game/DskStarfallProbe"), false, Set, Issues))
 		{
 			Error = Issues.IsEmpty() ? TEXT("Starfall publication failed.") : Issues[0].File + TEXT(" ") + Issues[0].Diagnostic.Message;

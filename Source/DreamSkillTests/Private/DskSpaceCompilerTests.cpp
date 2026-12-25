@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillCompiler.h"
+#include "DskTestExamples.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "DskPublish.h"
@@ -146,7 +147,7 @@ namespace UE::DreamSkill::Tests::SpaceCompiler
 		FCompiledSet Set;
 		TArray<FIssue> Issues;
 		UDreamSkillSet* Asset = nullptr;
-		const FString Source = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks");
+		const FString Source = UE::DreamSkill::Tests::ExampleRoot() / TEXT("Starfall/Starfall.dsks");
 		const FString Folder = TEXT("/Game/SpaceTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		if (!CompileSet(Source, Set, Issues) || !PublishSet(Set, Folder, false, Asset, Issues) || !Asset)
 		{

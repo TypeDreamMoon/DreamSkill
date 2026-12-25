@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillViewer.h"
+#include "DskTestExamples.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -82,7 +83,7 @@ namespace UE::DreamSkill::Tests::ViewPolicy
 		Compiler::FCompiledSet Compiled;
 		TArray<Compiler::FIssue> Issues;
 		UDreamSkillSet* Set = nullptr;
-		if (!Compiler::CompileSet(FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks"), Compiled, Issues) ||
+		if (!Compiler::CompileSet(UE::DreamSkill::Tests::ExampleRoot() / TEXT("Starfall/Starfall.dsks"), Compiled, Issues) ||
 			!Compiler::PublishSet(Compiled, TEXT("/Game/DskViewerSample"), false, Set, Issues)) { return false; }
 		// Exercise two seats on a single action generation. The separate authority matrix covers GAS and hits.
 		Set->Backend = Backend->Kind();

@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillCompiler.h"
+#include "DskTestExamples.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "DskPublish.h"
@@ -121,7 +122,7 @@ namespace UE::DreamSkill::Tests::ViewCompiler
 
 	bool FStarfallCompiler::RunTest(const FString& Parameters)
 	{
-		const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks");
+		const FString Path = UE::DreamSkill::Tests::ExampleRoot() / TEXT("Starfall/Starfall.dsks");
 		FCompiledSet Set;
 		TArray<FIssue> Issues;
 #if DSK_WITH_STAGE

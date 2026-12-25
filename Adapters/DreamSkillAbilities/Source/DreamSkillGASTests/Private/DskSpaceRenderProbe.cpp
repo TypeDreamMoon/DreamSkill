@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskSpaceRenderProbe.h"
+#include "DskTestExamples.h"
 
 #if DSK_WITH_REALM && DSK_WITH_STAGE
 #include "DskSpaceRenderProbeScene.h"
@@ -216,7 +217,7 @@ bool FDskRealmProbe::Start(UWorld& World)
 	Compiler::FCompiledSet Compiled;
 	TArray<Compiler::FIssue> Issues;
 	UDreamSkillSet* Published = nullptr;
-	const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Starfall/Starfall.dsks");
+	const FString Path = UE::DreamSkill::Tests::ExampleRoot() / TEXT("Starfall/Starfall.dsks");
 	if (!Compiler::CompileSet(Path, Compiled, Issues) ||
 		!Compiler::PublishSet(Compiled, TEXT("/Game/DskRealmProbe"), false, Published, Issues))
 	{
