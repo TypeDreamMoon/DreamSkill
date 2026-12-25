@@ -125,7 +125,13 @@ try {
         if ($p.ExitCode -ne 0 -or !$log.Contains($pass) -or $log -match 'DSKPRED FAIL|Fatal error|Ensure condition failed') {
             throw "Incomplete prediction exercise for $name. See $folder"
         }
+        if ($log -match 'FNetGUIDCache::SupportsObject:.*DreamSkillGASBackend') {
+            throw "Authority backend leaked into replicated grant data on $name."
+        }
         if ($name -ne 'server') {
+            if ([regex]::Matches($log, 'DSKPRED CLIENT GRANT spec=1 backend=0').Count -ne 1) {
+                throw "No isolated client ability spec on $name."
+            }
             $clock = @([regex]::Matches($log,'DSKPRED CLOCK READY phase=([01]) session=(\S+)'))
             if ($clock.Count -ne 2 -or $clock[0].Groups[1].Value -ne '0' -or $clock[1].Groups[1].Value -ne '1' -or
                 $clock[0].Groups[2].Value -ne $clock[1].Groups[2].Value -or
