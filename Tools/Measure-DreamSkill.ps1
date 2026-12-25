@@ -15,6 +15,8 @@ param(
     [ValidateRange(1,120)][int] $Cycles = 24,
     [switch] $ReverseOrder,
     [ValidateRange(6,1000000)][int] $Rounds = 4096,
+    [switch] $QuietWorldLogs,
+    [ValidateRange(1,512)][int] $RoundsPerWorld,
     [ValidateRange(2,128)][ValidateScript({ $_ % 2 -eq 0 })][int] $Legs = 8,
     [string] $TemperatureSources
 )
@@ -25,6 +27,7 @@ if ([IO.Path]::GetFileName($exe) -notin 'UnrealEditor.exe','UnrealEditor-Cmd.exe
     ![IO.Path]::GetExtension($game).Equals('.uproject',[StringComparison]::OrdinalIgnoreCase)) {
     throw 'Expected a UE editor executable and a dedicated .uproject.'
 }
+if (($QuietWorldLogs -or $RoundsPerWorld) -and $Mode -ne 'Soak') { throw 'Use -QuietWorldLogs and -RoundsPerWorld only for Soak.' }
 if ($ReverseOrder -and $Mode -ne 'Scale') { throw 'Use -ReverseOrder only for Scale.' }
 if ($TemperatureSources -and $Mode -ne 'Rates') { throw 'Use -TemperatureSources only for Rates.' }
 $folder = [IO.Path]::GetFullPath($Output)
@@ -45,6 +48,11 @@ if ($filters.ContainsKey($Mode)) {
         ('-ReportExportPath="' + $report + '"'))
     if ($Mode -ne 'Profiler') { $arguments += '-culture=en' }
     if ($ReverseOrder) { $arguments += '-DreamSkillScaleReverse' }
+    if ($RoundsPerWorld) { $arguments += "-DreamSkillSoakWorldSize=$RoundsPerWorld" }
+    if ($QuietWorldLogs) {
+        # Retain all warnings, errors and audit checkpoints. Compare with a normal run at the same round count.
+        $arguments += '-LogCmds="LogWorld Warning, LogLoad Warning, LogSlate Warning, LogChaosDD Warning, LogUObjectHash Warning"'
+    }
     switch ($Mode) {
         'Checks' {
             $arguments += @('-d3d12','-DreamSkillTestWorldGC','-windowed','-ResX=1280','-ResY=720','-ForceRes',
@@ -141,6 +149,10 @@ switch ($Mode) {
         }
     }
     'Soak' {
+        if ($RoundsPerWorld -and ($result.roundsPerWorld -ne $RoundsPerWorld -or
+            $result.worlds -ne [Math]::Max(2.0,[Math]::Ceiling($Rounds / $RoundsPerWorld)))) {
+            throw 'Unexpected number of world instances.'
+        }
         if (!$result.passed -or $result.rounds -ne $Rounds -or !$result.worlds -or !$result.fullCollections -or
             $result.reclaimedProbes -ne 10 * $result.worlds -or $result.assetLeaseAcquires -ne $result.assetLeaseReleases -or
             $result.survivingProbes -or $result.residualHandles -or $result.residualRoles -or

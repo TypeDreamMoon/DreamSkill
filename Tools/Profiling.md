@@ -38,13 +38,13 @@ $hostPaths = @{ Editor = $EditorPath; Project = $ProjectPath }
 | Checks | D3D12 editor, tree and GAS integrations, Niagara templates, handoff, authority, frame and lifecycle tests. Creates a CPU trace and checks that each group ran. |
 | Rates | Eight constant cadences, jitter and a hitch. Pass `-TemperatureSources` for a directory containing the matching `RinFrost.dsks` and `RinCold.dsks` fixtures. The test loads source into memory. |
 | Scale | Six full populations and 50 active in a population of 500. Compares native component ticks with the world scheduler, with warmup and direct world collision. Times cover a whole CPU fixture batch. It excludes GAS, AI, character rendering and VFX. Repeat with `-ReverseOrder` to alternate which execution path is timed first. |
-| Soak | Repeating cast, abort, death, revision, retirement and teardown in temporary game worlds. Checks old handles, weak references, warmup leases and full GC. Compare post-GC checkpoints on the same machine. |
+| Soak | Repeating cast, abort, death, revision, retirement and teardown in temporary game worlds. Checks old handles, weak references, warmup leases and full GC. Compare post-GC checkpoints on the same machine. `-QuietWorldLogs` keeps warnings and errors while removing routine world and UI chatter. Use `-RoundsPerWorld 512` to hold a fixture longer. With this option the last group may be shorter and there are always at least two worlds. |
 | Travel | Standalone repeated map loads. Alternate pending and executing actions at teardown. Supply an even number of transitions between 2 and 128. |
 | Profiler | Rendering editor, live sandbox and PNG plus recording. |
 
 The [Glass Court playground](../Adapters/DreamSkillPlayground/README.md) adds `Full`, `Low`, `Field`, `Late`, `Auto`, `Pressure` and `Trace` modes. Prepare its content first. Pressure enables the 30 FPS frame limiter and checks real elapsed time and a reduced next shot. It exercises the policy with host pacing and makes no claim about GPU saturation. Trace records a Full run, an Insights trace and session profile. Compare the two presentation windows separately. GPU time covers the complete frame and can arrive late. Local video memory includes unrelated resources. The independent view's reserved bytes count the budgeted color surface only. Fixed simulation steps do not guarantee a display frame rate.
 
-The Checks runner opts into `-DreamSkillTestWorldGC` for a dedicated rendering editor. This permits full garbage collection at DreamSkill test boundaries after temporary worlds retire and the process reaches its graphics address-space threshold. It leaves engine memory budgets unchanged. The stand-alone probes and normal editor sessions do not register this test hook.
+The Checks runner opts into `-DreamSkillTestWorldGC` for a dedicated rendering editor. This permits full garbage collection at DreamSkill test boundaries after groups of temporary worlds retire. The group limit is smaller under graphics address-space pressure. It leaves engine memory budgets unchanged. The stand-alone probes and normal editor sessions do not register this test hook.
 
 ## Loopback network test
 
