@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
+#include "DskParticleProfile.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
@@ -16,15 +17,18 @@ namespace UE::DreamSkill::CuePool
 	static UNiagaraComponent* Spawn(const UObject* WorldContext, UNiagaraSystem* System, USceneComponent* Anchor,
 		FName Socket, const FVector& Point)
 	{
-		return Anchor
+		auto* FX = Anchor
 			? UNiagaraFunctionLibrary::SpawnSystemAttached(System, Anchor, Socket, FVector::ZeroVector, FRotator::ZeroRotator,
 				EAttachLocation::KeepRelativeOffset, false, true, ENCPoolMethod::ManualRelease)
 			: UNiagaraFunctionLibrary::SpawnSystemAtLocation(WorldContext, System, Point, FRotator::ZeroRotator,
 				FVector::OneVector, false, true, ENCPoolMethod::ManualRelease);
+		Particles::Observe(FX);
+		return FX;
 	}
 
 	static void Return(UNiagaraComponent* FX)
 	{
+		Particles::Release(FX);
 		if (FX->PoolingMethod != ENCPoolMethod::ManualRelease) { return; }
 		FX->DeactivateImmediate();
 		if (IsValid(FX) && FX->GetWorld() && FX->PoolingMethod == ENCPoolMethod::ManualRelease) { FX->ReleaseToPool(); }

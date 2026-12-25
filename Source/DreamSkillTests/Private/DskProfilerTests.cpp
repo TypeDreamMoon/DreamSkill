@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillProfiler.h"
+#include "DreamSkillEffectProfile.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 #include "Misc/AutomationTest.h"
@@ -61,6 +62,35 @@ namespace UE::DreamSkill::Profiling::Tests
 			FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Root) && Root.IsValid() &&
 			Root->GetStringField(TEXT("schema")) == TEXT("DreamSkill.Profile.1") &&
 			Root->GetArrayField(TEXT("sessionHotspots")).Num() == 2 && Root->GetArrayField(TEXT("frames")).Num() == 1);
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskProfileGPU, "DreamSkill.Performance.Recorder.GpuOwnership",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskProfileGPU::RunTest(const FString&)
+	{
+		const uint64 First = FRecorder::Begin();
+		if (!First) { return false; }
+		FEffectProfile::Observe(First, TEXT("Old"));
+		FRecorder::End(First);
+		const uint64 Id = FRecorder::Begin();
+		if (!Id) { return false; }
+		FEffectProfile::Observe(Id, TEXT("CPU"));
+		FEffectProfile::Observe(Id, TEXT("GPU"));
+		FEffectProfile::Dispatch(First, TEXT("GPU"), 99999);
+		FEffectProfile::Dispatch(Id, TEXT("Other"), 234);
+		FEffectProfile::Dispatch(Id, TEXT("GPU"), 0);
+		FEffectProfile::Dispatch(Id, TEXT("GPU"), 21);
+		FEffectProfile::Dispatch(Id, TEXT("GPU"), 4);
+		FRecorder::End(Id);
+		FEffectProfile::Dispatch(Id, TEXT("GPU"), 99999);
+		TArray<FEffectSample> Rows;
+		uint64 Dropped = 0;
+		FEffectProfile::Read(Rows, Dropped);
+		TestTrue(TEXT("Only observed effects in the current session"), Rows.Num() == 2 && !Dropped &&
+			Rows[0].System == TEXT("GPU") && Rows[0].Dispatches == 3 && Rows[0].TotalUs == 25 && Rows[0].PeakUs == 21 &&
+			Rows[1].System == TEXT("CPU") && !Rows[1].Dispatches);
 		return !HasAnyErrors();
 	}
 

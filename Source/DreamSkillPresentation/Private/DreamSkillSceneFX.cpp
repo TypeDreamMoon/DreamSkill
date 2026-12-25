@@ -11,6 +11,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "NiagaraComponent.h"
+#include "DskParticleProfile.h"
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
 
@@ -178,6 +179,7 @@ void FDreamSkillSceneFX::Apply(AActor* Actor, const TArray<FDreamSkillEffect>& E
 				FX->SetAbsolute(false, false, true);
 				FX->SetupAttachment(Parent, Socket);
 			}
+			UE::DreamSkill::Particles::Observe(FX);
 			SampleParticles(*FX, Effect, TimeMs, Weight);
 		}
 		if (Entry.IsValid() && Entry->IsRegistered()) { Sampled.Add(Effect.Id); }
