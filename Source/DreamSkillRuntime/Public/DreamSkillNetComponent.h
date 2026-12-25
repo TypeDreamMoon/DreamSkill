@@ -38,6 +38,9 @@ struct DREAMSKILLRUNTIME_API FDreamSkillNetState
 {
 	GENERATED_BODY()
 
+	/** Monotonic on this replicated actor, including shutdown tombstones. */
+	UPROPERTY() uint64 Epoch = 0;
+
 	UPROPERTY() FGuid Session;
 	UPROPERTY() FGuid Contract;
 	UPROPERTY() FGuid Execution;
@@ -49,6 +52,15 @@ struct DREAMSKILLRUNTIME_API FDreamSkillNetState
 	UPROPERTY() FName State;
 	UPROPERTY() int32 LocalMs = 0;
 	UPROPERTY() int64 ServerMs = 0;
+};
+
+/** Cosmetic cursor only. It deliberately contains no actionable token, ability, target or grant. */
+struct DREAMSKILLRUNTIME_API FDreamSkillNetCursor
+{
+	FName State, Slot, Action;
+	int32 LocalMs = 0;
+	FGuid Prediction;
+	int32 Unresolved = 0, Replayed = 0;
 };
 
 /** Attach as a replicated subobject of the player-owned actor. This component drives its router.
@@ -79,6 +91,10 @@ public:
 	FGuid PredictInput(FName Input, bool bReleased = false);
 	FName LastRejection() const { return Rejection; }
 	const FDreamSkillNetState& Snapshot() const { return Visible; }
+	/** Draw reversible local feedback. Rebuilt on demand from the latest authoritative cursor
+	 * and still-unresolved physical input, never executing gameplay. Guarded transitions wait
+	 * for authority. Use OnResolution for disposal, including on rejection or session change. */
+	FDreamSkillNetCursor PresentationCursor() const;
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FPrediction, FGuid, FName, bool);
 	/** A None reason confirms. Always release only the resources keyed by this prediction ID. */
@@ -107,7 +123,10 @@ private:
 	struct FLocal
 	{
 		FGuid Id;
-		int64 At;
+		int64 At = 0;
+		uint32 Revision = 0;
+		uint32 ReleaseOf = 0;
+		uint8 Binding = 0;
 	};
 	struct FQueued
 	{
@@ -128,6 +147,10 @@ private:
 	FDreamSkillControls InputControls;
 	FDreamSkillNetHistory ServerHistory;
 	int32 RecoveredSamples = 0;
+	int32 ProfileVersion = 0;
+	FString ProfileFingerprint;
+	bool ProfileCurrent() const;
+	uint64 Epoch = 0;
 	int32 ServerBudgetMs() const;
 	TWeakObjectPtr<UPlayer> Player;
 	TArray<FName> Bindings;

@@ -83,7 +83,7 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 {
 	DSK_PROFILE_SCOPE(Network);
 	if (!Routes || bStepping || bClosing) { return false; }
-	if (!SamePlayer() || !IsValid(Routes) || !IsValid(Routes->Skills) || !IsValid(Profile)) { Shutdown(); return false; }
+	if (!SamePlayer() || !IsValid(Routes) || !IsValid(Routes->Skills) || !ProfileCurrent() || Routes->Skills->Revision() != ProfileVersion) { Shutdown(); return false; }
 	if (NowMs < Routes->NowMs) { return false; }
 	bStepping = true;
 	ON_SCOPE_EXIT

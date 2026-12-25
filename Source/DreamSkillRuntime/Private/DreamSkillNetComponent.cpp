@@ -18,7 +18,7 @@ namespace UE::DreamSkill::Net
 			|| Set->Inputs.IsEmpty()) { return false; }
 		Set->Inputs.GetKeys(Keys);
 		Keys.Sort(FNameLexicalLess());
-		FString Schema = FString::Printf(TEXT("DreamSkill/1/%s/%d"), *Set->Fingerprint, Set->Version);
+		FString Schema = FString::Printf(TEXT("DreamSkill/2/%s/%d"), *Set->Fingerprint, Set->Version);
 		for (FName Key : Keys)
 		{
 			const FString IA = Key.ToString(), Trigger = Set->Inputs.FindChecked(Key).ToString();
@@ -36,6 +36,7 @@ UDreamSkillNetComponent::UDreamSkillNetComponent()
 {
 	SetIsReplicatedByDefault(true);
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
 void UDreamSkillNetComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -94,6 +95,8 @@ bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamS
 	}
 	if (!InputControls.Bind(*Set, Error) || !Router->Start(Host, Set, Tree, Error)) { return false; }
 	Profile = Set;
+	ProfileVersion = Set->Version;
+	ProfileFingerprint = Set->Fingerprint;
 	RecoveredSamples = 0;
 	Routes = Router;
 	Bindings = MoveTemp(Keys);
@@ -101,6 +104,8 @@ bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamS
 	Received = 0;
 	Inbound = {};
 	FractionMs = 0.;
+	SetComponentTickEnabled(true);
+	ReplicatedState.Epoch = ++Epoch;
 	ReplicatedState.Session = FGuid::NewGuid();
 	ReplicatedState.Contract = LocalContract;
 	Publish();
@@ -113,6 +118,11 @@ bool UDreamSkillNetComponent::BindClient(UDreamSkillSet* Set)
 	TArray<FName> Keys;
 	FGuid Id;
 	if (!UE::DreamSkill::Net::Contract(Set, Keys, Id)) { return false; }
+	FString Error;
+	if (!InputControls.Bind(*Set, Error)) { return false; }
+	Profile = Set;
+	ProfileVersion = Set->Version;
+	ProfileFingerprint = Set->Fingerprint;
 	if (Id != LocalContract)
 	{
 		LocalContract = Id;
@@ -136,6 +146,8 @@ void UDreamSkillNetComponent::Shutdown()
 	}
 	Routes = nullptr;
 	Profile = nullptr;
+	ProfileVersion = 0;
+	ProfileFingerprint.Reset();
 	InputControls = {};
 	ServerHistory.Clear();
 	Queue.Reset();
@@ -146,6 +158,7 @@ void UDreamSkillNetComponent::Shutdown()
 	if (ReplicatedState.Session.IsValid() && GetOwner() && GetOwner()->HasAuthority())
 	{
 		ReplicatedState = {};
+		ReplicatedState.Epoch = ++Epoch;
 		GetOwner()->ForceNetUpdate();
 		Accept(ReplicatedState);
 	}
@@ -180,6 +193,7 @@ void UDreamSkillNetComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		}
 	}
 	if (Pending.IsEmpty()) { return; }
+	if (!ProfileCurrent()) { Retire(TEXT("SetChanged")); return; }
 	if (GetNetMode() != NM_Standalone && !GetOwner()->HasLocalNetOwner()) { Retire(TEXT("OwnerChanged")); return; }
 	const int64 Now = ServerTime();
 	TArray<uint32> Expired;
@@ -207,7 +221,9 @@ void UDreamSkillNetComponent::Retire(FName Reason)
 	LocalHeld.Reset();
 	auto Removed = MoveTemp(Pending);
 	Pending.Reset();
-	for (const auto& Pair : Removed) { OnResolution.Broadcast(Pair.Value.Id, Reason, Visible); }
+	if (!Routes) { SetComponentTickEnabled(false); }
+	const auto State = Visible;
+	for (const auto& Pair : Removed) { OnResolution.Broadcast(Pair.Value.Id, Reason, State); }
 }
 
 void UDreamSkillNetComponent::Resolve(uint32 Sequence, FName Reason)
@@ -215,15 +231,20 @@ void UDreamSkillNetComponent::Resolve(uint32 Sequence, FName Reason)
 	FLocal Local;
 	if (Pending.RemoveAndCopyValue(Sequence, Local))
 	{
-		OnResolution.Broadcast(Local.Id, Reason, Visible);
+		if (!Routes && Pending.IsEmpty()) { SetComponentTickEnabled(false); }
+		if (!Reason.IsNone() && LocalHeld.FindRef(Local.Binding) == Sequence) { LocalHeld.Remove(Local.Binding); }
+		const auto State = Visible;
+		OnResolution.Broadcast(Local.Id, Reason, State);
 	}
 }
 
 void UDreamSkillNetComponent::Accept(const FDreamSkillNetState& State)
 {
+	if (State.Epoch < Visible.Epoch || (State.Epoch == Visible.Epoch && Visible.Session != State.Session)) { return; }
 	const bool bChanged = Visible.Session != State.Session;
 	if (!bChanged && (Visible.Revision > State.Revision ||
-		(Visible.Revision == State.Revision && Visible.ServerMs >= State.ServerMs && Visible.LocalMs >= State.LocalMs))) { return; }
+		(Visible.Revision == State.Revision && (Visible.ServerMs > State.ServerMs || Visible.LocalMs > State.LocalMs ||
+			(Visible.ServerMs == State.ServerMs && Visible.LocalMs == State.LocalMs))))) { return; }
 	Visible = State;
 	if (State.Session.IsValid()) { SnapshotReceivedMs = FMath::RoundToInt64(1000. * GetWorld()->GetTimeSeconds()); }
 	if (bChanged)
@@ -232,7 +253,9 @@ void UDreamSkillNetComponent::Accept(const FDreamSkillNetState& State)
 		Outbound = {};
 		Retire(TEXT("SessionChanged"));
 	}
-	OnSnapshot.Broadcast(Visible);
+	if (Visible.State == TEXT("Dead") || Visible.State == TEXT("Hit") || Visible.State == TEXT("Recover")) { LocalHeld.Reset(); }
+	const auto Current = Visible;
+	OnSnapshot.Broadcast(Current);
 }
 
 void UDreamSkillNetComponent::OnRep_State()
@@ -246,7 +269,7 @@ FGuid UDreamSkillNetComponent::PredictInput(FName Input, bool bReleased)
 	auto Refuse = [this](FName Why) { Rejection = Why; return FGuid(); };
 	if (bClosing || !GetOwner() || !Visible.Session.IsValid() ||
 		(GetNetMode() != NM_Standalone && !GetOwner()->HasLocalNetOwner())) { return Refuse(TEXT("NoOwner")); }
-	if (Visible.Contract != LocalContract) { return Refuse(TEXT("SetChanged")); }
+	if (Visible.Contract != LocalContract || !ProfileCurrent()) { return Refuse(TEXT("SetChanged")); }
 	const int32 Index = Bindings.IndexOfByKey(Input);
 	if (Index == INDEX_NONE) { return Refuse(TEXT("UnknownInput")); }
 	const uint8 Key = uint8(Index);
@@ -266,7 +289,8 @@ FGuid UDreamSkillNetComponent::PredictInput(FName Input, bool bReleased)
 	if (bReleased) { LocalHeld.Remove(Key); }
 	else { LocalHeld.Add(Key, Packet.Sequence); }
 	const FGuid Id = FGuid::NewGuid();
-	Pending.Add(Packet.Sequence, FLocal{Id, Packet.SampleMs});
+	Pending.Add(Packet.Sequence, FLocal{Id, Packet.SampleMs, Packet.Revision, Press, Key});
+	SetComponentTickEnabled(true);
 	if (GetOwner()->HasAuthority()) { ServerInput_Implementation(Packet); }
 	else { ServerInput(Packet); }
 	OnPrediction.Broadcast(Id, Input, bReleased);
