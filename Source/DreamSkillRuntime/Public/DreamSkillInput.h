@@ -20,6 +20,8 @@ struct DREAMSKILLRUNTIME_API FDreamSkillCommand
 	EDreamSkillInputPhase Phase = EDreamSkillInputPhase::Signal;
 	/** A release names the original press, even when a new action owns the release. */
 	uint64 PressId = 0;
+	/** One dispatch only, when a press starts a new action before its release can run. */
+	bool bOnEntry = false;
 };
 
 /** Per host. Push before arbitration, consume only after a committed transition, then end the round. */
@@ -38,8 +40,10 @@ struct DREAMSKILLRUNTIME_API FDreamSkillInput
 	void DiscardBlocked(TFunctionRef<bool(const FDreamSkillCommand&)> IsBlocked);
 	void Tried(uint64 Id);
 	bool Consume(uint64 Id);
+	/** Consume the accepted press and deliver its same-round paired release once to the action it started. */
+	bool ConsumeStarted(uint64 Id, const FDreamSkillActionHandle& Current, int64 Now);
 	/** Reserved protects a pending command from expiry and replacement until its decision.
-	 * Pass zero to release it. Changing source invalidates all commands from the previous action. */
+	 * Pass zero to release it. Changing source invalidates previous commands except a paired release transferred by ConsumeStarted. */
 	void EndRound(int64 Now, const FDreamSkillActionHandle& Current, uint64 Reserved = 0);
 	/** Forget commands and physical holds on death or recovery. Never reuse old IDs. */
 	void Clear();
