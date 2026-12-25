@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillAnimator.h"
+#include "DreamSkillProfiler.h"
 
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -46,6 +47,7 @@ void UDreamSkillAnimator::OnRevision(const UDreamSkillSet& Revision)
 
 FName UDreamSkillAnimator::Prepare(const FDreamSkillRequest& Request, TSharedPtr<FDreamSkillPreparedAnimation>& Out)
 {
+	DSK_PROFILE_NAMED(Animation, Request.Slot);
 	Failure.Reset();
 	Out.Reset();
 	const FDreamSkillAction* Action = Request.Action();
@@ -88,6 +90,7 @@ FName UDreamSkillAnimator::Prepare(const FDreamSkillRequest& Request, TSharedPtr
 
 bool UDreamSkillAnimator::Play(const FDreamSkillRequest& Request, const FDreamSkillPreparedAnimation& Prepared, UDreamSkillBackend& Backend)
 {
+	DSK_PROFILE_NAMED(Animation, Request.Slot);
 	const auto& Ready = static_cast<const UE::DreamSkill::Animation::FPrepared&>(Prepared);
 	UAnimInstance* Anim = Ready.Anim.Get();
 	if (!Anim || !Target.IsValid() || Target->GetAnimInstance() != Anim)
@@ -120,6 +123,7 @@ const FDreamSkillPlayback* UDreamSkillAnimator::Playback(const FDreamSkillAction
 
 bool UDreamSkillAnimator::Sample(const FDreamSkillActionHandle& Handle, int32 FallbackMs, int32& LocalMs)
 {
+	DSK_PROFILE_NAMED(Animation, Handle.ActionId);
 	if (Playing != Handle) { return false; }
 	if (!Target.IsValid() || !ActiveInstance.IsValid() || Target->GetAnimInstance() != ActiveInstance.Get())
 	{

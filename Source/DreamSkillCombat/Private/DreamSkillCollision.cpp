@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillCollision.h"
+#include "DreamSkillProfiler.h"
 
 #include "CollisionShape.h"
 #include "Components/PrimitiveComponent.h"
@@ -120,6 +121,7 @@ bool FDreamSkillCollision::Query(AActor* Caster, const FDreamSkillHitDefinition&
 	const FDreamSkillHitPose* Previous, bool bClosing, const FCollisionObjectQueryParams& Objects,
 	TArray<FDreamSkillContact>& Out, FString& Error)
 {
+	DSK_PROFILE_NAMED(Collision, Hit.Id);
 	using EShape = EDreamSkillHitShape;
 	Out.Reset();
 	Error.Reset();

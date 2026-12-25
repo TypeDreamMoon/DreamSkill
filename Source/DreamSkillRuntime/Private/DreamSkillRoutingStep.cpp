@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillRouter.h"
+#include "DreamSkillProfiler.h"
 
 #include "DreamSkillArbitration.h"
 #include "DreamSkillComponent.h"
@@ -11,6 +12,7 @@
 bool UDreamSkillRouter::Step(int64 Now, const FDreamSkillContext& Context)
 {
 	if (!Skills || Skills->ClockOwner.Get() != this || bInStep || Skills->bBusy || Now < NowMs) { return false; }
+	DSK_PROFILE_NAMED(Routing, Logical);
 	bInStep = true;
 	ON_SCOPE_EXIT
 	{

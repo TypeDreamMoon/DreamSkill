@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillPresentationComponent.h"
+#include "DreamSkillProfiler.h"
 #include "DreamSkillComponent.h"
 #include "DreamSkillEffectPlayer.h"
 #include "Components/SceneComponent.h"
@@ -241,6 +242,7 @@ void UDreamSkillPresentationComponent::BeginViews(const FDreamSkillRequest& Requ
 
 void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Request)
 {
+	DSK_PROFILE_NAMED(Presentation, Request.Slot);
 	Interrupt();
 	Failure.Reset();
 	LastSpaces.Reset();
@@ -328,6 +330,7 @@ void UDreamSkillPresentationComponent::FireThrough(int32 LocalMs)
 
 void UDreamSkillPresentationComponent::Sample(const FDreamSkillActionHandle& Handle, int32 LocalMs)
 {
+	DSK_PROFILE_NAMED(Presentation, Handle.ActionId);
 	if (Handle != Current || bSuppressed || bFinishing) { return; }
 	if (bLocalOnly)
 	{
@@ -373,6 +376,7 @@ void UDreamSkillPresentationComponent::Notify(const FDreamSkillNotice& Notice)
 
 void UDreamSkillPresentationComponent::NotifyInstant(const FDreamSkillNotice& Notice)
 {
+	DSK_PROFILE_SCOPE(Presentation);
 	if (!bEnabled || !Bound.IsValid() || !Notice.Id.IsValid() || GetOwner()->GetNetMode() == NM_DedicatedServer) { return; }
 	auto Local = LiveRoles();
 	Local.Add(TEXT("Self"), GetOwner());
@@ -446,6 +450,7 @@ void UDreamSkillPresentationComponent::AdvanceTail(float Seconds)
 
 void UDreamSkillPresentationComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
+	DSK_PROFILE_SCOPE(Presentation);
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
 	PumpSpaces();
 	if (bAutoTail) { AdvanceTail(DeltaTime); }
