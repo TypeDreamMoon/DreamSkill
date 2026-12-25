@@ -147,13 +147,14 @@ namespace UE::DreamSkill::CuePool
 		if (bCanReuse) { TestTrue(TEXT("Reused the same component"), Reused == Original.Get()); }
 		auto* Concurrent = Spawn(World, System, Root, NAME_None, {});
 		TestTrue(TEXT("Concurrent cue receives a different component"), IsValid(Concurrent) && Concurrent != Reused);
-		if (IsValid(Concurrent)) { Return(Concurrent); }
 		if (IsValid(Reused)) { Return(Reused); }
 		if (bCanReuse)
 		{
 			TestTrue(TEXT("Second return relinquishes component ownership"), Original.IsValid() &&
 				Original->PoolingMethod == ENCPoolMethod::FreeInPool && !Original->IsActive());
 		}
+		// Even a pool with room for just one component retains the first return.
+		if (IsValid(Concurrent)) { Return(Concurrent); }
 		AddInfo(FString::Printf(TEXT("Niagara pool enabled=%d max=%u sameInstance=%d"),
 			int32(UNiagaraComponentPool::Enabled()), System->MaxPoolSize, int32(Original.IsValid() && Reused == Original.Get())));
 		return !HasAnyErrors();
