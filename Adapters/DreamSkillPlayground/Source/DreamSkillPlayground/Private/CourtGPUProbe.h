@@ -35,7 +35,7 @@ private:
 
 	void Observe(const ADreamCourtMode& Court, const FDreamSkillSpaceStatus& Space);
 	bool Write(const ADreamCourtMode& Court, const TCHAR* Failure) const;
-	FString Path, Tier;
+	FString Path, Tier, SnapshotPath;
 	FIntPoint ViewportSize = FIntPoint::ZeroValue;
 	FRHIGPUFrameTimeHistory::FState History;
 	TArray<FSample> Samples;

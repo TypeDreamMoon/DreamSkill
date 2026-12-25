@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "ShaderPipelineCache.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "DynamicRHI.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -79,6 +80,21 @@ bool FCourtGPUProbe::Tick(ADreamCourtMode& Court, const FDreamSkillSpaceStatus& 
 		}
 		auto& Report = Court.GPUProbe;
 		if (!Report) { Report = MakeShared<FCourtGPUProbe>(); }
+		if (FParse::Value(FCommandLine::Get(), TEXT("DreamSkillTraceSnapshot="), Report->SnapshotPath))
+		{
+			const auto& File = Report->SnapshotPath;
+			if (!FApp::IsUnattended() || !FPlatformProperties::RequiresCookedData() || FTraceAuxiliary::IsConnected() ||
+				FPaths::IsRelative(File) || !File.EndsWith(TEXT(".utrace")) ||
+				FPaths::FileExists(File) || !FPaths::DirectoryExists(FPaths::GetPath(File)))
+			{
+				UE_LOG(LogTemp, Error, TEXT("DSKGPU FAIL snapshot requires a fresh trace in a dedicated cooked probe."));
+				Court.bProbe = false;
+				FPlatformMisc::RequestExitWithStatus(false, 44);
+				return false;
+			}
+			// Record the measured interval in the tail buffer without starting a live file connection.
+			FTraceAuxiliary::EnableChannels(TEXT("cpu,frame,bookmark,gpu"));
+		}
 		Report->Path = MoveTemp(Path);
 		Report->Tier = MoveTemp(Tier);
 		Report->Samples.Reserve(Court.bCinema ? 1200 : 2400);
@@ -164,7 +180,13 @@ bool FCourtGPUProbe::Finish(ADreamCourtMode& Court, const TCHAR* Failure)
 {
 	if (!Court.GPUProbe) { return true; }
 	const auto Probe = MoveTemp(Court.GPUProbe);
-	if (Probe->Write(Court, Failure)) { return true; }
+	bool bSaved = true;
+	if (!Probe->SnapshotPath.IsEmpty())
+	{
+		bSaved = !FPaths::FileExists(Probe->SnapshotPath) && FTraceAuxiliary::WriteSnapshot(*Probe->SnapshotPath);
+		FTraceAuxiliary::DisableChannels(TEXT("cpu,frame,bookmark,gpu"));
+	}
+	if (Probe->Write(Court, Failure) && bSaved) { return true; }
 	UE_LOG(LogTemp, Error, TEXT("DSKGPU FAIL tier=%s frames=%d"), *Probe->Tier, Probe->Samples.Num());
 	if (!Failure)
 	{
