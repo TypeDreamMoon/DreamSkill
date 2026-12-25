@@ -4,6 +4,10 @@ Use a replicated UDreamSkillNetComponent on a player-owned actor. Equip the auth
 
 ## Sampling and correction
 
+When joining a busy server or re-enabling controls after an idle period, poll `PrepareInputClock()` during readiness checks. Once it returns true, enable the physical input stream. Do not gate every button edge on a new handshake. The component can receive its first ownership snapshot before GameState synchronization, and an idle snapshot may remain unchanged throughout startup. The optional probe obtains a fresh time directly from the server and leaves the gameplay sequence untouched. Existing callers can continue to predict directly with the normal replicated clock.
+
+A missed probe can be retried after 500 ms. The client ignores mismatched sessions, nonces, duplicate responses and round trips over 450 ms. The readiness check allows up to 64 ms of age on both the local game and real clocks. The estimated forward correction is capped at 30 ms. These bounds are independent of the authoritative input check. Packets older than 500 ms or more than 100 ms ahead of the server remain invalid. A caller should surface an unavailable connection if readiness never completes. Never resend an expired physical command automatically.
+
 Send each physical edge through PredictInput. The first argument names the physical binding, for example IA_Light. Pass true for a release. The same-frame tap path keeps both edges alive. Bind OnPrediction to create keyed, reversible cosmetic feedback. Bind OnResolution to remove its speculative ownership exactly once. An empty reason confirms that input. A Superseded reason means a newer state is already visible. Use the current authoritative snapshot for reconciliation even if the actual cast committed earlier.
 
 Call PresentationCursor from the camera or animation update to choose the displayed state, action and time. The call starts from the newest accepted snapshot and replays pending owner input in sequence order. It follows unambiguous unguarded actions from the current publication. Guarded, instant and conflicting choices wait for the server. It can extrapolate a known pose by up to 250 ms. A cursor is never an execution handle. It cannot authorize simulated hits, apply costs, spend grants, mutate the tree or change gameplay state.
@@ -32,6 +36,8 @@ UnrealEditor.exe "<project>.uproject" "/Engine/Maps/Entry?game=/Script/DreamSkil
 UnrealEditor.exe "<project>.uproject" 127.0.0.1:17941 -game -MULTIHOME=127.0.0.1 -nullrhi -nosound -unattended -DskPredictionWire -abslog="<new-folder>/client-a.log"
 UnrealEditor.exe "<project>.uproject" 127.0.0.1:17941 -game -MULTIHOME=127.0.0.1 -nullrhi -nosound -unattended -DskPredictionWire -abslog="<new-folder>/client-b.log"
 ~~~
+
+Check both clients for `DSKPRED CLOCK READY phase=0` before the cost rejection and `DSKPRED CLOCK READY phase=1` before the funded attempt. For timing diagnostics use `-LogCmds="LogTemp Verbose"` on the server and compare the authoritative server and input sample values on a DreamSkill expired line. The InputClock automation test covers late startup, a stalled world clock, probe loss, reordering and a change of session.
 
 Check both clients for DSKPRED CLIENT PASS and the server for DSKPRED SERVER PASS with players=2, accounts=2 and cleaned=2. A run must have no DSKPRED FAIL. Each independent GAS actor first rejects a speculative press, then accepts one rapid press and release with two entered actions, two consumed inputs, and a single charge of five mana and exactly one confirmed physical contact on a private server-side target. The server verifies teardown after both clients leave. To test impaired transport, repeat in a new log directory with packet simulation enabled, for example -PktLag=75 -PktLagVariance=15 -PktLoss=2. Check the actual driver settings in the run. The deterministic LateWindow and ActionHistory cases exercise sample boundaries independently of packet timing.
 
