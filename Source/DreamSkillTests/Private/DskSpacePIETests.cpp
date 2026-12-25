@@ -30,6 +30,7 @@ namespace UE::DreamSkill::Tests::RealmProbe
 	// Keep only weak handles across EndPIE. The second cast intentionally remains visible at shutdown.
 	struct FSession
 	{
+		TSharedRef<FDreamSkillSpaceBudget> Admission = MakeShared<FDreamSkillSpaceBudget>();
 		TWeakObjectPtr<UDreamRealmSubsystem> Realms;
 		TWeakObjectPtr<UDreamRealmActorsSubsystem> Actors;
 		TWeakObjectPtr<UDreamRealmViewSubsystem> Views;
@@ -72,6 +73,7 @@ namespace UE::DreamSkill::Tests::RealmProbe
 				!Show->SetViewer(PC.Get(), EDreamSkillViewPolicy::Full)) { return nullptr; }
 			Show->Actors.Add(TEXT("Hero"), Avatar);
 			FDreamSkillSpaceBinding Input;
+			Input.Budget = Session->Admission;
 			Input.Mesh = Scenery.Body;
 			Input.Weapon = Scenery.Weapon;
 			Input.SourceToRealm = FTransform(-Ground);
@@ -131,6 +133,8 @@ namespace UE::DreamSkill::Tests::RealmProbe
 				if (Cast(*First.Get(), Missed) || !First->SpaceStatus(PC.Get()).bFallback ||
 					!First->SpaceStatus(PC.Get()).bReleased) { return Fail(TEXT("Unprepared cast did not fall back")); }
 				First->EndAction(Missed, false);
+				const auto Denied = Session->Admission->Snapshot();
+				if (Denied.UsedBytes || Denied.Active || Denied.TimedOut != 1) { return Fail(TEXT("Late warmup retained a budget reservation")); }
 				++Step;
 				return false;
 			}
@@ -151,6 +155,10 @@ namespace UE::DreamSkill::Tests::RealmProbe
 				if (!Status.bReady) { return false; }
 				if (!Cast(*Show, Step == 2 ? Prior : Current)) { return Fail(TEXT("Takeover failed: ") + Show->LastError() + Show->SpaceStatus(PC.Get()).Reason); }
 				if (Step == 2 && !Second->PrewarmSpace(PC.Get(), TEXT("Ultimate"), TEXT("Cast"))) { return Fail(TEXT("Second prewarm failed")); }
+				if (Step == 2 && Session->Admission->Snapshot().UsedBytes != 2ll * 960 * 540 * 4)
+				{
+					return Fail(TEXT("Active cast and prewarm must both be charged"));
+				}
 				++Step;
 				return false;
 			}
@@ -158,6 +166,11 @@ namespace UE::DreamSkill::Tests::RealmProbe
 			First->EndAction(Prior, false);
 			Second->Sample(Current, 1200);
 			const auto State = Session->Realms->GetStats();
+			const auto Budget = Session->Admission->Snapshot();
+			if (Budget.Active != 1 || Budget.UsedBytes != 960 * 540 * 4 || Budget.PeakBytes != 2ll * Budget.UsedBytes)
+			{
+				return Fail(TEXT("Stale end affected the new budget winner"));
+			}
 			Session->Winner = Second->GetOwner();
 			Session->Output = Second->SpaceOutput(PC.Get());
 			if (State.Active != 1 || State.Pending || Session->Views->NumViews() != 1 || Session->Actors->NumActors() != 1 ||
@@ -181,6 +194,10 @@ namespace UE::DreamSkill::Tests::RealmProbe
 		{
 			if (GEditor->PlayWorld && FPlatformTime::Seconds() < Until) { return false; }
 			Test->TestFalse(TEXT("PIE has ended"), GEditor->PlayWorld != nullptr);
+			const auto Budget = Session->Admission->Snapshot();
+			Test->TestTrue(TEXT("No budget tickets after EndPIE"), !Budget.Active && !Budget.UsedBytes);
+			Test->AddInfo(FString::Printf(TEXT("SPACEPIE reservedPeak=%lld live=%lld active=%d missed=%d"),
+				Budget.PeakBytes, Budget.UsedBytes, Budget.Active, Budget.TimedOut));
 			Test->TestFalse(TEXT("No retained world or visual objects"), Session->Winner.IsValid() || Session->Scene.IsValid() || Session->Output.IsValid());
 			Test->TestFalse(TEXT("No surviving subsystem resources"),
 				(Session->Views.IsValid() && (Session->Views->NumViews() || Session->Views->GetTargetBytes())) ||
