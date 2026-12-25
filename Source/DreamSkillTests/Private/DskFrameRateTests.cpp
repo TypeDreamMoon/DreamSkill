@@ -6,6 +6,7 @@
 
 #include "DreamSkillCompiler.h"
 #include "DskPublish.h"
+#include "DskWorldBudget.h"
 #include "DskTreeCompiler.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
@@ -180,6 +181,7 @@ namespace UE::DreamSkill::Tests::Rate
 			const int32 WarmCombo = Row.ComboMs;
 			if (!RunRoutes(*this, *Cold.Set, *Cold.Tree, Cold.Full, Times, Row)) { return false; }
 			TestEqual(Row.Name + TEXT(" route branches"), Row.Branches, 12);
+			CheckTestWorldBudget();
 			AddInfo(FString::Printf(TEXT("DSKRATE %s steps=%d maxStep=%d branches=%d markers=%d sweeps=%d+%d hits=%d paid=%d fireFrame=%d contactFrame=%d"),
 				*Row.Name, Row.Ticks, Row.MaxStepMs, Row.Branches, Row.Markers, Row.Samples, Row.Closing,
 				Row.Hits, Row.Paid, Row.FireMs, Row.ContactMs));
