@@ -83,3 +83,56 @@ void UDreamSkillPresentationComponent::Release(int32 LocalMs, bool bStopFX)
 		else if (auto* Fx = Cast<UNiagaraComponent>(Entry.Component.Get())) { UE::DreamSkill::CuePool::Return(Fx); }
 	}
 }
+
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+#include "Engine/World.h"
+#include "Misc/AutomationTest.h"
+#include "NiagaraComponentPool.h"
+#include "Tests/AutomationCommon.h"
+
+namespace UE::DreamSkill::CuePool
+{
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskPooledCueReuse, "DreamSkill.Resources.NiagaraReuse",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+	bool FDskPooledCueReuse::RunTest(const FString&)
+	{
+		FTestWorldWrapper Fixture;
+		if (!Fixture.CreateTestWorld(EWorldType::Game) || !Fixture.BeginPlayInTestWorld())
+		{
+			Fixture.ForwardErrorMessages(this);
+			return false;
+		}
+		auto* World = Fixture.GetTestWorld();
+		auto* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/Systems/RadialBurst.RadialBurst"));
+		auto* Actor = World->SpawnActor<AActor>();
+		if (!TestTrue(TEXT("Test actor and installed template"), Actor && System)) { return false; }
+		auto* Root = NewObject<USceneComponent>(Actor);
+		Actor->SetRootComponent(Root);
+		Root->RegisterComponent();
+		const bool bCanReuse = UNiagaraComponentPool::Enabled() && System->MaxPoolSize != 0;
+		auto* Attached = Spawn(World, System, Root, NAME_None, {});
+		if (!TestTrue(TEXT("Attached timeline cue held until explicitly released"), IsValid(Attached) &&
+			Attached->PoolingMethod == ENCPoolMethod::ManualRelease && Attached->GetAttachParent() == Root)) { return false; }
+		TWeakObjectPtr<UNiagaraComponent> Original(Attached);
+		Return(Attached);
+		if (bCanReuse)
+		{
+			TestTrue(TEXT("Manual return detaches, hides and frees the effect"), Original.IsValid() &&
+				Original->PoolingMethod == ENCPoolMethod::FreeInPool && !Original->GetAttachParent() && !Original->IsActive());
+		}
+		const FVector Point(245, 10, 93);
+		auto* Reused = Spawn(World, System, nullptr, NAME_None, Point);
+		if (!TestNotNull(TEXT("Cue can be spawned again"), Reused)) { return false; }
+		TestTrue(TEXT("A new cue has a fresh origin and no stale socket"),
+			Reused->GetComponentLocation().Equals(Point) && !Reused->GetAttachParent());
+		if (bCanReuse) { TestTrue(TEXT("Reused the same component"), Reused == Original.Get()); }
+		auto* Concurrent = Spawn(World, System, Root, NAME_None, {});
+		TestTrue(TEXT("Concurrent cue receives a different component"), IsValid(Concurrent) && Concurrent != Reused);
+		if (IsValid(Concurrent)) { Return(Concurrent); }
+		if (IsValid(Reused)) { Return(Reused); }
+		AddInfo(bCanReuse ? TEXT("Niagara manual component reuse enabled.") : TEXT("Native pool unavailable. Verified fallback."));
+		return !HasAnyErrors();
+	}
+}
+#endif
