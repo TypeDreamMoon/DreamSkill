@@ -128,7 +128,7 @@ namespace UE::GlassCourt::Tests
 		{
 			const auto Window = Client ? Client->GetWindow() : nullptr;
 			TArray<FColor> Pixels;
-			FIntVector Size;
+			FIntVector Size = FIntVector::ZeroValue;
 			if (!Window || !FSlateApplication::Get().TakeScreenshot(Window.ToSharedRef(), Pixels, Size) || Pixels.IsEmpty())
 			{
 				Test->AddError(TEXT("No rendered PIE window."));
