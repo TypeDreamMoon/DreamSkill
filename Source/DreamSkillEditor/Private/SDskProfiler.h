@@ -31,7 +31,7 @@ namespace UE::DreamSkill::Editor
 		void SnapshotWorlds();
 		void Export();
 		TSharedPtr<SProfileHistogram> Histogram;
-		TSharedPtr<SVerticalBox> Phases, Hotspots;
+		TSharedPtr<SVerticalBox> Phases, Hotspots, Instances;
 		TArray<Profiling::FFrame> Samples;
 		TArray<Profiling::FHotspot> Items;
 		FString Summary, Worlds, Status, Filter;

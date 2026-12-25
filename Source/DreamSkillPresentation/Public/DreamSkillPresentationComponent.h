@@ -63,6 +63,9 @@ public:
 	bool IsRestoring() const { return Player.IsRestoring(); }
 	UActorComponent* Director() const { return Player.Director(); }
 	int32 MissingAssets() const { return Missing; }
+	/** Live cue and streaming references for diagnostics. Neither call extends a lease. */
+	int32 NumHeldCues() const { return Held.Num(); }
+	int32 NumPreloads() const { return Preloaded.Num(); }
 	const FString& LastError() const { return Failure; }
 	/** Use false in externally clocked previews and call AdvanceTail explicitly. */
 	bool bAutoTail = true;

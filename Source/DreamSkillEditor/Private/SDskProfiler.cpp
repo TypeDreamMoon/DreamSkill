@@ -10,6 +10,7 @@
 #include "DreamSkillPresentationComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
@@ -194,6 +195,7 @@ namespace UE::DreamSkill::Editor
 					SNew(SWrapBox).UseAllottedSize(true)
 					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(396)[SAssignNew(Phases, SVerticalBox)]]
 					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(414)[SAssignNew(Hotspots, SVerticalBox)]]
+					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(305)[SAssignNew(Instances, SVerticalBox)]]
 				]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)
@@ -227,6 +229,14 @@ namespace UE::DreamSkill::Editor
 
 	void SDskProfiler::SnapshotWorlds()
 	{
+		using namespace ProfileView;
+		struct FVisit
+		{
+			FString Name, Value, Tooltip;
+			int32 References;
+			bool bWaiting;
+		};
+		TArray<FVisit> Entries;
 		int32 Actors = 0, Active = 0, Waiting = 0, Live = 0, Projectiles = 0, Scheduled = 0;
 		int32 Leases = 0, Queue = 0;
 		int64 Retained = 0, Pinned = 0;
@@ -237,6 +247,14 @@ namespace UE::DreamSkill::Editor
 				++Actors;
 				Active += It->IsActiveSkill();
 				Waiting += It->HasPending();
+				if (It->IsActiveSkill() || It->HasPending())
+				{
+					const FDreamSkillSnapshot Sample = It->Snapshot();
+					const FString Name = GetNameSafe(It->GetOwner());
+					const FString Description = It->HasPending() ? FString(TEXT("等待确认")) :
+						FString::Printf(TEXT("%s.%s    %d ms"), *Sample.Slot.ToString(), *Sample.Handle.ActionId.ToString(), Sample.LocalMs);
+					Entries.Add(FVisit{Name, Description, It->GetPathName(), 0, It->HasPending()});
+				}
 			}
 		}
 		for (TObjectIterator<ADreamSkillProjectileActor> It; It; ++It)
@@ -245,7 +263,16 @@ namespace UE::DreamSkill::Editor
 		}
 		for (TObjectIterator<UDreamSkillPresentationComponent> It; It; ++It)
 		{
-			if (It->IsRegistered() && It->GetWorld() && It->GetWorld()->IsGameWorld() && It->IsPlaying()) { ++Live; }
+			if (!It->IsRegistered() || !It->GetWorld() || !It->GetWorld()->IsGameWorld()) { continue; }
+			Live += It->IsPlaying();
+			const int32 Held = It->NumHeldCues(), Preloads = It->NumPreloads();
+			if (Held || Preloads || It->IsPlaying())
+			{
+				Entries.Add(FVisit{GetNameSafe(It->GetOwner()),
+					FString::Printf(TEXT("预载 %d    持有 %d"), Preloads, Held),
+					FString::Printf(TEXT("%s\n绑定 %d    缺失 %d    正在演出 %s"), *It->GetPathName(), It->Assets.Num(),
+						It->MissingAssets(), It->IsPlaying() ? TEXT("是") : TEXT("否")), Held + Preloads, false});
+			}
 		}
 		for (TObjectIterator<UDreamSkillScheduler> It; It; ++It)
 		{
@@ -259,6 +286,27 @@ namespace UE::DreamSkill::Editor
 			Pinned += Metrics.PinnedBytes;
 			Leases += Metrics.Leases;
 			Queue += Metrics.Queued + Metrics.Loading;
+		}
+		Entries.Sort([](const FVisit& A, const FVisit& B)
+		{
+			if (A.bWaiting != B.bWaiting) { return A.bWaiting; }
+			if (A.References != B.References) { return A.References > B.References; }
+			return A.Name < B.Name;
+		});
+		Instances->ClearChildren();
+		Instances->AddSlot().AutoHeight().Padding(6, 3)
+			[Row(FString::Printf(TEXT("实时实例   %d / %d"), FMath::Min(10, Entries.Num()), Entries.Num()), TEXT("动作或资源引用"), FStyleColors::Foreground)];
+		for (int32 I = 0; I < FMath::Min(10, Entries.Num()); ++I)
+		{
+			const auto& Entry = Entries[I];
+			const FString Short = Entry.Name.Len() > 19 ? Entry.Name.Left(12) + TEXT("…") + Entry.Name.Right(6) : Entry.Name;
+			auto Line = Row(Short, Entry.Value, Entry.bWaiting ? FStyleColors::AccentYellow : FStyleColors::Foreground);
+			Line->SetToolTipText(FText::FromString(Entry.Tooltip + TEXT("\n") + Entry.Value));
+			Instances->AddSlot().AutoHeight().Padding(6, 2)[Line];
+		}
+		if (Entries.IsEmpty())
+		{
+			Instances->AddSlot().AutoHeight().Padding(6, 2)[Studio::Label(TEXT("当前无活跃动作与预载引用"), FStyleColors::Foreground, 10)];
 		}
 		Worlds = FString::Printf(TEXT("实时    ·    宿主 %d    活跃 %d    等待 %d    调度 %d    弹体 %d    演出 %d    |    加载 %d    租约 %d    估算持有 %.2f MiB    缓存 %.2f MiB"),
 			Actors, Active, Waiting, Scheduled, Projectiles, Live, Queue, Leases, Pinned / 1048576., Retained / 1048576.);
