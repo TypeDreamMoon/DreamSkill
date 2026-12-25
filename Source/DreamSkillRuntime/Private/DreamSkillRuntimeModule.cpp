@@ -7,12 +7,18 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#endif
 
 class FDreamSkillRuntimeModule final : public IModuleInterface
 {
 	uint64 ReportOwner = 0;
 	FString ReportPath;
 	FDelegateHandle Shutdown;
+#if WITH_DEV_AUTOMATION_TESTS
+	FDelegateHandle TestExit;
+#endif
 
 	void FinishProfile()
 	{
@@ -41,11 +47,22 @@ public:
 			}
 			ReportOwner = UE::DreamSkill::Profiling::FRecorder::Begin();
 			Shutdown = FCoreDelegates::OnEnginePreExit.AddRaw(this, &FDreamSkillRuntimeModule::FinishProfile);
+#if WITH_DEV_AUTOMATION_TESTS
+			// -TestExit can terminate the process without running OnEnginePreExit.
+			FString ExitText;
+			if (FParse::Value(FCommandLine::Get(), TEXT("TestExit="), ExitText) && ExitText == TEXT("Automation Test Queue Empty"))
+			{
+				TestExit = FAutomationTestFramework::Get().OnAfterAllTestsEvent.AddRaw(this, &FDreamSkillRuntimeModule::FinishProfile);
+			}
+#endif
 		}
 #endif
 	}
 	virtual void ShutdownModule() override
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		if (TestExit.IsValid()) { FAutomationTestFramework::Get().OnAfterAllTestsEvent.Remove(TestExit); }
+#endif
 		FCoreDelegates::OnEnginePreExit.Remove(Shutdown);
 		FinishProfile();
 		using namespace UE::DreamSkill::Profiling;
