@@ -4,6 +4,7 @@
 
 #include "DreamSkillViewer.h"
 #include "DreamSkillSpace.h"
+#include "DreamSkillSpaceBudget.h"
 
 class ULocalPlayer;
 class USkeletalMeshComponent;
@@ -31,6 +32,9 @@ struct DREAMSKILLPRESENTATION_API FDreamSkillSpaceBinding
 	TFunction<void(AActor&, int32)> UpdateScene;
 	/** Interpret single-actor stage shots in the character frame instead of the mesh's imported axes. */
 	bool bAnchorToOwner = false;
+	/** Optional shared, per-game budget. The scene limit applies to this binding only. */
+	TSharedPtr<FDreamSkillSpaceBudget> Budget;
+	int64 SceneLimitBytes = MAX_int64;
 };
 
 struct DREAMSKILLPRESENTATION_API FDreamSkillSpaceStatus
@@ -44,7 +48,11 @@ struct DREAMSKILLPRESENTATION_API FDreamSkillSpaceStatus
 	int64 Bytes = 0, PeakBytes = 0;
 	float ReturnErrorCm = 0, ReturnAngleDeg = 0, ReturnFovError = 0;
 	float BoneErrorCm = 0, WeaponErrorCm = 0;
-	double ReadyMs = 0;
+	double ReadyMs = 0, BudgetMs = 0;
+	int32 ShowAtMs = INDEX_NONE;
+	int64 ReservedBytes = 0, BudgetLimitBytes = 0;
+	FName BudgetReason;
+	bool bLowBudget = false, bBudgetDenied = false, bTimedOut = false, bUnderPressure = false;
 	uint64 Serial = 0;
 	FString Reason;
 };
