@@ -30,6 +30,11 @@ namespace UE::DreamSkill::CuePool
 	{
 		Particles::Release(FX);
 		if (FX->PoolingMethod != ENCPoolMethod::ManualRelease) { return; }
+		// Activate can defer a not-yet-ready renderer/PSO. Niagara's regular
+		// deactivation clears that queued activation; DeactivateImmediate alone
+		// may leave it armed for the next owner of this pooled component.
+		if (!FX->IsActive()) { FX->Deactivate(); }
+		if (!IsValid(FX) || FX->PoolingMethod != ENCPoolMethod::ManualRelease) { return; }
 		FX->DeactivateImmediate();
 		if (IsValid(FX) && FX->GetWorld() && FX->PoolingMethod == ENCPoolMethod::ManualRelease) { FX->ReleaseToPool(); }
 	}
@@ -111,6 +116,12 @@ namespace UE::DreamSkill::CuePool
 		auto* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Niagara/DefaultAssets/Templates/Systems/RadialBurst.RadialBurst"));
 		auto* Actor = World->SpawnActor<AActor>();
 		if (!TestTrue(TEXT("Test actor and installed template"), Actor && System)) { return false; }
+		// In editor an on-demand compile invalidates the system's existing component
+		// pools. Complete it before checkout so first use measures reclamation in a
+		// stable pool. There is no wait in the runtime playback path.
+		System->WaitForCompilationComplete(true, false);
+		if (!TestFalse(TEXT("Template ready before checking out the first effect"),
+			System->HasOutstandingCompilationRequests(true))) { return false; }
 		auto* Root = NewObject<USceneComponent>(Actor);
 		Actor->SetRootComponent(Root);
 		Root->RegisterComponent();
@@ -122,8 +133,11 @@ namespace UE::DreamSkill::CuePool
 		Return(Attached);
 		if (bCanReuse)
 		{
-			TestTrue(TEXT("Manual return detaches, hides and frees the effect"), Original.IsValid() &&
-				Original->PoolingMethod == ENCPoolMethod::FreeInPool && !Original->GetAttachParent() && !Original->IsActive());
+			if (!TestTrue(TEXT("Released component is still owned by the world pool"), Original.IsValid())) { return false; }
+			TestTrue(TEXT("Ready for reuse in the same pool"), Original->PoolingMethod == ENCPoolMethod::FreeInPool);
+			TestFalse(TEXT("Detached from its original owner"), Original->GetAttachParent() != nullptr);
+			TestFalse(TEXT("Inactive after manual return"), Original->IsActive());
+			TestTrue(TEXT("Hidden or unregistered while in the pool"), !Original->IsRegistered() || !Original->IsVisible());
 		}
 		const FVector Point(245, 10, 93);
 		auto* Reused = Spawn(World, System, nullptr, NAME_None, Point);
@@ -135,7 +149,13 @@ namespace UE::DreamSkill::CuePool
 		TestTrue(TEXT("Concurrent cue receives a different component"), IsValid(Concurrent) && Concurrent != Reused);
 		if (IsValid(Concurrent)) { Return(Concurrent); }
 		if (IsValid(Reused)) { Return(Reused); }
-		AddInfo(bCanReuse ? TEXT("Niagara manual component reuse enabled.") : TEXT("Native pool unavailable. Verified fallback."));
+		if (bCanReuse)
+		{
+			TestTrue(TEXT("Second return relinquishes component ownership"), Original.IsValid() &&
+				Original->PoolingMethod == ENCPoolMethod::FreeInPool && !Original->IsActive());
+		}
+		AddInfo(FString::Printf(TEXT("Niagara pool enabled=%d max=%u sameInstance=%d"),
+			int32(UNiagaraComponentPool::Enabled()), System->MaxPoolSize, int32(Original.IsValid() && Reused == Original.Get())));
 		return !HasAnyErrors();
 	}
 }
