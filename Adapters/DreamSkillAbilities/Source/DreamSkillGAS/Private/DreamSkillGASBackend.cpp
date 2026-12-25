@@ -109,15 +109,22 @@ bool UDreamSkillGASBackend::Equip(AActor* Owner, const UDreamSkillSet& Set, FStr
 		FGrant& Grant = Grants.Add(Pair.Key);
 		Grant.Skill = Def.SkillId;
 		Grant.Ability = Def.Ability;
-		Grant.Spec = Component->GiveAbility(FGameplayAbilitySpec(Pair.Value, 1, INDEX_NONE, this));
+		// SourceObject is replicated with the spec. Keep the legacy local source only on
+		// stand-alone hosts. The server resolves grants through the per-actor instance.
+		auto* Source = Owner->GetNetMode() == NM_Standalone ? this : nullptr;
+		Grant.Spec = Component->GiveAbility(FGameplayAbilitySpec(Pair.Value, 1, INDEX_NONE, Source));
 		const auto* Spec = Component->FindAbilitySpecFromHandle(Grant.Spec);
-		if (bResetQueued || !Spec || Spec->SourceObject.Get() != this || !Spec->GetPrimaryInstance())
+		auto* Instance = Spec ? Cast<UDreamSkillGameplayAbility>(Spec->GetPrimaryInstance()) : nullptr;
+		if (bResetQueued || !IsValid(Instance) || Spec->PendingRemove || Spec->SourceObject.Get() != Source || Instance->GrantOwner.IsValid())
 		{
 			// This also retracts grants queued by an existing GAS ability-list scope lock.
 			bResetQueued = true;
 			Error = FString::Printf(TEXT("Cannot grant GAS slot '%s'."), *Pair.Key.ToString());
 			return false;
 		}
+		Instance->GrantOwner = this;
+		Instance->BoundSpec = Grant.Spec;
+		Instance->bHasLocalSource = Source != nullptr;
 	}
 	return true;
 }
@@ -150,6 +157,15 @@ void UDreamSkillGASBackend::Reset()
 		{
 			const auto Handle = Pair.Value.Spec;
 			if (!Handle.IsValid()) { continue; }
+			if (const auto* Spec = Component->FindAbilitySpecFromHandle(Handle))
+			{
+				auto* Instance = Cast<UDreamSkillGameplayAbility>(Spec->GetPrimaryInstance());
+				if (Instance && Instance->GrantOwner.Get() == this)
+				{
+					Instance->GrantOwner.Reset();
+					Instance->BoundSpec = {};
+				}
+			}
 			Component->CancelAbilityHandle(Handle);
 			Component->ClearAbility(Handle);
 		}
@@ -167,7 +183,7 @@ bool UDreamSkillGASBackend::IsLive(const FDreamSkillActionHandle& Handle) const
 {
 	const auto* Id = Running.FindKey(Handle);
 	const auto* Spec = Id && ASC.IsValid() ? ASC->FindAbilitySpecFromHandle(*Id) : nullptr;
-	return Spec && !Spec->PendingRemove && Spec->SourceObject.Get() == this && Spec->IsActive();
+	return UDreamSkillGameplayAbility::OwnerOf(Spec) == this && Spec->IsActive();
 }
 
 FName UDreamSkillGASBackend::CheckRequest(const FDreamSkillRequest& In) const
@@ -185,7 +201,7 @@ FName UDreamSkillGASBackend::CheckRequest(const FDreamSkillRequest& In) const
 		return TEXT("InvalidRequest");
 	}
 	const auto* Spec = Component->FindAbilitySpecFromHandle(Grant->Spec);
-	if (!Spec || Spec->PendingRemove || Spec->SourceObject.Get() != this) { return TEXT("MissingSpec"); }
+	if (UDreamSkillGameplayAbility::OwnerOf(Spec) != this) { return TEXT("MissingSpec"); }
 	if (In.bInternal)
 	{
 		const auto* Previous = Running.Find(Grant->Spec);
@@ -228,7 +244,7 @@ bool UDreamSkillGASBackend::Commit(FGameplayAbilitySpecHandle Spec)
 	if (!Attempt || (!Attempt->Data.bInternal && !Attempt->bAuthorized) || Attempt->Spec != Spec || Attempt->bTriedCommit || Attempt->bAborted || bResetQueued
 		|| !ASC.IsValid() || ASC->GetAvatarActor() != Avatar.Get()) { return false; }
 	const auto* Current = ASC->FindAbilitySpecFromHandle(Spec);
-	if (!Current || !Current->IsActive() || Current->PendingRemove || Current->SourceObject.Get() != this) { return false; }
+	if (UDreamSkillGameplayAbility::OwnerOf(Current) != this || !Current->IsActive()) { return false; }
 	Attempt->bTriedCommit = true;
 	// A tag can be granted from an ASC activation callback after Query, before payment.
 	const auto& Def = *Attempt->Data.Definition;
