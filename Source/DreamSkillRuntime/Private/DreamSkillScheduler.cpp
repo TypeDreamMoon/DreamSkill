@@ -86,6 +86,13 @@ void UDreamSkillScheduler::Dispatch(float DeltaTime, ELevelTick TickType)
 			Sleep(*Host);
 			continue;
 		}
+		// Runtime tick policy setters are not virtual. If a project adds an interval,
+		// changes groups or acquires prerequisites, hand off before consuming this frame.
+		if (!Host->CanSchedule())
+		{
+			Host->SetComponentTickEnabled(true);
+			continue;
+		}
 		auto* Actor = Host->GetOwner();
 		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed()) { Sleep(*Host); continue; }
 		if (TickType == LEVELTICK_ViewportsOnly && !Host->bTickInEditor && !Actor->ShouldTickIfViewportsOnly()) { continue; }
@@ -150,7 +157,8 @@ bool UDreamSkillComponent::CanSchedule() const
 	return bUseWorldScheduler && GetClass() == UDreamSkillComponent::StaticClass() && World && IsRegistered()
 		&& GetOwner() && GetOwner()->GetLevel() == World->PersistentLevel
 		&& PrimaryComponentTick.IsTickFunctionRegistered() && PrimaryComponentTick.bCanEverTick
-		&& PrimaryComponentTick.TickGroup == TG_DuringPhysics && !PrimaryComponentTick.bTickEvenWhenPaused
+		&& PrimaryComponentTick.TickGroup == TG_DuringPhysics && PrimaryComponentTick.EndTickGroup <= TG_DuringPhysics
+		&& !PrimaryComponentTick.bTickEvenWhenPaused && !PrimaryComponentTick.bDispatchManually
 		&& PrimaryComponentTick.TickInterval == 0.f && PrimaryComponentTick.bAllowTickOnDedicatedServer
 		&& !PrimaryComponentTick.bHighPriority && !PrimaryComponentTick.bRunOnAnyThread
 		&& PrimaryComponentTick.GetPrerequisites().IsEmpty();

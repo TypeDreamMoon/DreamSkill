@@ -141,6 +141,33 @@ namespace UE::DreamSkill::Tests::Scheduling
 		return !HasAnyErrors();
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskWorldClockPolicy, "DreamSkill.Runtime.Scheduler.TickPolicy",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskWorldClockPolicy::RunTest(const FString&)
+	{
+		FDskTestWorld Fixture;
+		if (!Fixture.Open(*this)) { return false; }
+		auto* World = Fixture.World.GetTestWorld();
+		auto* Clock = World->GetSubsystem<UDreamSkillScheduler>();
+		FParticipant A, B, C;
+		if (!Clock || !A.Attach(Fixture.Fighter, *this) || !B.Attach(World->SpawnActor<AActor>(), *this)
+			|| !C.Attach(World->SpawnActor<AActor>(), *this) || !Fixture.BeginPlay()) { return false; }
+		B.Host->SetTickGroup(TG_PostPhysics);
+		C.Host->SetComponentTickInterval(.1f);
+		for (auto* Host : { A.Host, B.Host, C.Host }) { if (!Host->Request(TEXT("Hand")).Committed()) { return false; } }
+		TestTrue(TEXT("Custom groups and intervals retain component ticks"), Clock->NumScheduled() == 1
+			&& B.Host->PrimaryComponentTick.IsTickFunctionEnabled() && C.Host->PrimaryComponentTick.IsTickFunctionEnabled());
+		constexpr float Step = 1.f / 32.f;
+		Fixture.Tick(Step);
+		A.Host->SetComponentTickInterval(.125f);
+		Fixture.Tick(Step);
+		TestTrue(TEXT("Interval changes transfer ownership without a second world step"), !A.Host->IsWorldScheduled()
+			&& A.Host->PrimaryComponentTick.IsTickFunctionEnabled() && Clock->NumSamples() == 1 && Clock->NumScheduled() == 0);
+		for (auto* Host : { A.Host, B.Host, C.Host }) { Host->Unequip(); }
+		return !HasAnyErrors();
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskWorldClockCallbacks, "DreamSkill.Runtime.Scheduler.CallbackIsolation",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
