@@ -13,7 +13,7 @@ public class DreamSkillPlayground : ModuleRules
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillEditor", "DreamSkillRealm", "UnrealEd",
-				"DreamSkillCompiler", "DreamSkillLang", "Slate", "SlateCore" });
+				"DreamSkillCompiler", "DreamSkillLang", "Niagara", "Slate", "SlateCore" });
 		}
 	}
 }
