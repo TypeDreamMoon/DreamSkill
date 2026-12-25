@@ -92,7 +92,9 @@ bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamS
 		Error = TEXT("The interrupted host is still recovering. Call Host->Recover() only after server-authorized recovery or respawn.");
 		return false;
 	}
-	if (!Router->Start(Host, Set, Tree, Error)) { return false; }
+	if (!InputControls.Bind(*Set, Error) || !Router->Start(Host, Set, Tree, Error)) { return false; }
+	Profile = Set;
+	RecoveredSamples = 0;
 	Routes = Router;
 	Bindings = MoveTemp(Keys);
 	LocalContract = Id;
@@ -133,6 +135,9 @@ void UDreamSkillNetComponent::Shutdown()
 		if (IsValid(Host)) { Host->InterruptPresentation(); }
 	}
 	Routes = nullptr;
+	Profile = nullptr;
+	InputControls = {};
+	ServerHistory.Clear();
 	Queue.Reset();
 	ServerHeld.Reset();
 	Player.Reset();

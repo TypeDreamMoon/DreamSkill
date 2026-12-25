@@ -4,6 +4,8 @@
 
 #include "Components/ActorComponent.h"
 #include "DreamSkillBackend.h"
+#include "DreamSkillNetHistory.h"
+#include "DreamSkillControls.h"
 #include "DreamSkillNetComponent.generated.h"
 
 class UDreamSkillComponent;
@@ -65,6 +67,11 @@ public:
 	bool BindClient(UDreamSkillSet* Set);
 	void Shutdown();
 	bool bAutoStep = true;
+	/** Opt-in. Server additionally caps at observed one-way lag plus one input sampling margin,
+	 * and 150ms. Only the current action's observed input windows are eligible, never world state. */
+	UPROPERTY(EditAnywhere, Category="DreamSkill|Network", meta=(ClampMin=0, ClampMax=150))
+	int32 InputGraceMs = 0;
+	int32 CompensatedSamples() const { return RecoveredSamples; }
 	TFunction<FDreamSkillContext()> MakeContext;
 	bool StepAuthority(int64 NowMs, const FDreamSkillContext& Context = {});
 
@@ -116,6 +123,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDreamSkillRouter> Routes;
+	UPROPERTY(Transient)
+	TObjectPtr<UDreamSkillSet> Profile;
+	FDreamSkillControls InputControls;
+	FDreamSkillNetHistory ServerHistory;
+	int32 RecoveredSamples = 0;
+	int32 ServerBudgetMs() const;
 	TWeakObjectPtr<UPlayer> Player;
 	TArray<FName> Bindings;
 	FGuid LocalContract;

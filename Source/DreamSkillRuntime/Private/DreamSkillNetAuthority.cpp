@@ -3,9 +3,23 @@
 #include "DreamSkillNetComponent.h"
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillProfiler.h"
+#include "Engine/Player.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
 #include "DreamSkillRouter.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
+
+int32 UDreamSkillNetComponent::ServerBudgetMs() const
+{
+	if (InputGraceMs <= 0 || !Player.IsValid() || GetOwner()->HasLocalNetOwner()) { return 0; }
+	const auto* Controller = Player->GetPlayerController(GetWorld());
+	const auto* Info = Controller ? Controller->GetPlayerState<APlayerState>() : nullptr;
+	const float Ping = Info ? Info->GetPingInMilliseconds() : 0.f;
+	if (!FMath::IsFinite(Ping) || Ping <= 0.f) { return 0; }
+	return FMath::Min3(InputGraceMs, FDreamSkillNetHistory::MaximumMs, FMath::CeilToInt(.5f * FMath::Min(300.f, Ping)) + 16);
+}
 
 void UDreamSkillNetComponent::ServerInput_Implementation(FDreamSkillNetInput Input)
 {
@@ -67,8 +81,10 @@ void UDreamSkillNetComponent::Publish()
 
 bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContext& Context)
 {
-	if (!Routes || bStepping || bClosing || NowMs < Routes->NowMs) { return false; }
-	if (!SamePlayer() || !IsValid(Routes) || !IsValid(Routes->Skills)) { Shutdown(); return false; }
+	DSK_PROFILE_SCOPE(Network);
+	if (!Routes || bStepping || bClosing) { return false; }
+	if (!SamePlayer() || !IsValid(Routes) || !IsValid(Routes->Skills) || !IsValid(Profile)) { Shutdown(); return false; }
+	if (NowMs < Routes->NowMs) { return false; }
 	bStepping = true;
 	ON_SCOPE_EXIT
 	{
@@ -76,7 +92,10 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 		if (bClosing) { bClosing = false; Shutdown(); }
 	};
 
-	// Sample times only bound freshness. A client cannot rewind a window or advance the server.
+	// Input stamps can select a previously observed window, never rewind execution, movement,
+	// cost, targets, immunity, or a completed generation. Validate identity before sampling.
+	const int64 Clock = ServerTime();
+	const int32 Grace = Queue.IsEmpty() ? 0 : ServerBudgetMs();
 	for (int32 I = 0; I < Queue.Num();)
 	{
 		FQueued& Entry = Queue[I];
@@ -87,9 +106,33 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 		{
 			const FName Key = Bindings[Packet.Binding];
 			const FName Edge = Packet.ReleaseOf ? FName(*(Key.ToString() + TEXT(".Released"))) : Key;
-			Entry.CommandId = Routes->Push(Edge, NowMs);
+			const int32 At = Grace ? ServerHistory.Sample(Routes->Skills->Current(), Clock, Packet.SampleMs, Grace) : INDEX_NONE;
+			const FName Trigger = Routes->InputMap.FindRef(Key);
+			const FName Logical = Packet.ReleaseOf ? FName(*(Trigger.ToString() + TEXT(".Released"))) : Trigger;
+			if (At >= 0 && InputControls.IsBlocked(ReplicatedState.Slot, ReplicatedState.Action, At, Logical))
+			{
+				Reason = TEXT("Blocked");
+			}
+			else { Entry.CommandId = Routes->Push(Edge, NowMs); }
 			if (Entry.CommandId)
 			{
+				if (At >= 0)
+				{
+					// Preserve ordinary buffering of an early tap. Only attach a stamp if an
+					// authored physical window actually contained the server's historical sample.
+					const auto* Skill = Profile->FindSkill(ReplicatedState.Slot);
+					const auto* Source = Skill ? Skill->FindAction(ReplicatedState.Action) : nullptr;
+					if (Source && Routes->Routes.ContainsByPredicate([&](const FDreamSkillRoute& Route)
+					{
+						if (Route.From != ReplicatedState.State || Route.Edge.Trigger != Logical) { return false; }
+						const auto* Window = Source->FindWindow(Route.Edge.Window);
+						return Window && Window->Contains(At);
+					}))
+					{
+						Routes->Input.SetAuthoritySample(Entry.CommandId, At);
+						++RecoveredSamples;
+					}
+				}
 				if (Packet.ReleaseOf) { ServerHeld.Remove(Packet.Binding); }
 				else { ServerHeld.Add(Packet.Binding, Packet.Sequence); }
 				++I;
@@ -108,6 +151,12 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 		bClosing = true;
 		return false;
 	}
+	if (InputGraceMs > 0)
+	{
+		const auto Cursor = Routes->Skills->Snapshot();
+		ServerHistory.Record(Cursor.Handle, Clock, Cursor.LocalMs);
+	}
+	else { ServerHistory.Clear(); }
 	Publish();
 	if (Routes->State() == TEXT("Dead") || Routes->State() == TEXT("Hit") || Routes->State() == TEXT("Recover"))
 	{

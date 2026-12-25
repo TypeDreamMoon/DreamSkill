@@ -194,6 +194,7 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 			if (Item.Order == EOrder::Complete && State != TEXT("Hit")) continue;
 			for (const FDreamSkillCommand& Cmd : Input.Commands())
 			{
+				if (Cmd.Trigger != Edge.Trigger || Cmd.Source != Current || Cmd.Id <= Item.Command) { continue; }
 				// A server-verified sample can recover a missed physical window on this
 				// dispatch only. Neither retries nor newly opened sibling windows inherit it.
 				const bool bStamped = Window && Cmd.AuthoredLocalMs >= 0 && !Cmd.bTried && Cmd.At == Now;
@@ -201,7 +202,7 @@ FDreamSkillChoice FDreamSkillArbitration::Choose(const TArray<FDreamSkillRoute>&
 					? !bCompleted && Action && Cmd.AuthoredLocalMs <= LocalMs && Window->Contains(Cmd.AuthoredLocalMs) &&
 						Input.Matches(Cmd, Previous, Now, 0, MAX_int64)
 					: Input.Matches(Cmd, Previous, Now, Item.Open, Item.Close);
-				if (Cmd.Trigger == Edge.Trigger && Cmd.Source == Current && Cmd.Id > Item.Command && bInside
+				if (bInside
 					&& !(Item.Order == EOrder::Interrupt && ImmuneToStagger && ImmuneToStagger(ActionTime(Cmd.At))))
 				{
 					Item.Command = Cmd.Id;
