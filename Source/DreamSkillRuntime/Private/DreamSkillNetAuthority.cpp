@@ -4,7 +4,7 @@
 
 #include "DreamSkillComponent.h"
 #include "DreamSkillProfiler.h"
-#include "Engine/Player.h"
+#include "Engine/NetConnection.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "DreamSkillRouter.h"
@@ -13,10 +13,16 @@
 
 int32 UDreamSkillNetComponent::ServerBudgetMs() const
 {
-	if (InputGraceMs <= 0 || !Player.IsValid() || GetOwner()->HasLocalNetOwner()) { return 0; }
-	const auto* Controller = Player->GetPlayerController(GetWorld());
-	const auto* Info = Controller ? Controller->GetPlayerState<APlayerState>() : nullptr;
-	const float Ping = Info ? Info->GetPingInMilliseconds() : 0.f;
+	if (InputGraceMs <= 0 || !SamePlayer() || GetOwner()->HasLocalNetOwner()) { return 0; }
+	// UPlayer::GetPlayerController(World) searches local players only. A server must
+	// follow its pinned connection, including the specific child for split screen.
+	const auto* Connection = Cast<UNetConnection>(Player.Get());
+	auto* Controller = Connection ? Connection->PlayerController.Get() : nullptr;
+	if (!IsValid(Controller) || Controller->GetWorld() != GetWorld() || Controller->IsLocalController() ||
+		Controller->GetNetOwningPlayerAnyRole() != Connection || Controller->GetNetConnection() != Connection) { return 0; }
+	const auto* Info = Controller->GetPlayerState<APlayerState>();
+	if (!IsValid(Info) || Info->GetWorld() != GetWorld()) { return 0; }
+	const float Ping = Info->GetPingInMilliseconds();
 	if (!FMath::IsFinite(Ping) || Ping <= 0.f) { return 0; }
 	return FMath::Min3(InputGraceMs, FDreamSkillNetHistory::MaximumMs, FMath::CeilToInt(.5f * FMath::Min(300.f, Ping)) + 16);
 }
@@ -27,6 +33,11 @@ void UDreamSkillNetComponent::ServerInput_Implementation(FDreamSkillNetInput Inp
 	// player and session: the same actor may be repossessed before a packet arrives.
 	if (!Routes || bClosing || !SamePlayer() || Input.Session != ReplicatedState.Session
 		|| Input.Sequence <= Received || !Inbound.Take(ServerTime())) { return; }
+	if (Input.ReleaseOf)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("DreamSkill release ingress sequence=%u server=%lld sample=%lld"),
+			Input.Sequence, ServerTime(), Input.SampleMs);
+	}
 	Received = Input.Sequence;
 	if (Queue.Num() < 32) { Queue.Add(FQueued{Input}); }
 }
@@ -140,6 +151,7 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 			}
 			if (Queue[I].CommandId)
 			{
+				bool bAttached = false;
 				if (At >= 0)
 				{
 					// Preserve ordinary buffering of an early tap. Only attach a stamp if an
@@ -155,7 +167,13 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 					{
 						Routes->Input.SetAuthoritySample(Queue[I].CommandId, At);
 						++RecoveredSamples;
+						bAttached = true;
 					}
+				}
+				if (Packet.ReleaseOf)
+				{
+					UE_LOG(LogTemp, Verbose, TEXT("DreamSkill release dispatch sequence=%u server=%lld sample=%lld age=%lld budget=%d historicalLocal=%d window=%d"),
+						Packet.Sequence, Clock, Packet.SampleMs, Clock - Packet.SampleMs, Grace, At, int32(bAttached));
 				}
 				AcceptedPresses.Remove(Packet.Binding);
 				if (Packet.ReleaseOf) { ServerHeld.Remove(Packet.Binding); }
