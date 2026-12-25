@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
+DECLARE_DWORD_COUNTER_STAT(TEXT("Scheduled host updates"), STAT_DreamSkillHostUpdates, STATGROUP_DreamSkill);
+
 void FDreamSkillDispatchTick::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type,
 	const FGraphEventRef&)
 {
@@ -72,6 +74,9 @@ void UDreamSkillScheduler::Dispatch(float DeltaTime, ELevelTick TickType)
 	DSK_PROFILE_SCOPE(Dispatch);
 	TGuardValue<bool> DispatchGuard(bDispatching, true);
 	++Dispatches;
+#if STATS
+	const uint64 StartingVisits = Visits;
+#endif
 	const int32 Limit = Entries.Num();
 	for (int32 Index = 0; Index < Limit && !bStopped; ++Index)
 	{
@@ -99,6 +104,9 @@ void UDreamSkillScheduler::Dispatch(float DeltaTime, ELevelTick TickType)
 		++Visits;
 		Host->TickSkill(DeltaTime * Actor->CustomTimeDilation, this);
 	}
+#if STATS
+	INC_DWORD_STAT_BY(STAT_DreamSkillHostUpdates, Visits - StartingVisits);
+#endif
 	if (bStopped) { return; }
 	if (Count != Entries.Num())
 	{

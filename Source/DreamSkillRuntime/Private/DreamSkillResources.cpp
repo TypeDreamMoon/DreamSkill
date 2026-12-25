@@ -7,6 +7,9 @@
 #include "Engine/World.h"
 #include "Misc/PackageName.h"
 
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Live preload leases"), STAT_DreamSkillLiveLeases, STATGROUP_DreamSkill);
+DECLARE_MEMORY_STAT(TEXT("Idle preloads (estimate)"), STAT_DreamSkillIdleMemory, STATGROUP_DreamSkill);
+
 namespace UE::DreamSkill::Resources
 {
 	static constexpr int32 MaxEntries = 4096;
@@ -38,6 +41,7 @@ FGuid UDreamSkillResources::Acquire(const FSoftObjectPath& Path, EDreamSkillLoad
 	{
 		// Asset reimport or force deletion can invalidate an otherwise pinned object.
 		if (Row->Users > 0) { return {}; }
+		DEC_MEMORY_STAT_BY(STAT_DreamSkillIdleMemory, Row->Bytes);
 		Retained -= Row->Bytes;
 		auto Old = MoveTemp(Row->Stream);
 		Entries.Remove(Path);
@@ -59,7 +63,11 @@ FGuid UDreamSkillResources::Acquire(const FSoftObjectPath& Path, EDreamSkillLoad
 	{
 		if (Row->State == EDreamSkillLoadState::Ready)
 		{
-			if (Row->Users == 0) { Retained -= Row->Bytes; }
+			if (Row->Users == 0)
+			{
+				DEC_MEMORY_STAT_BY(STAT_DreamSkillIdleMemory, Row->Bytes);
+				Retained -= Row->Bytes;
+			}
 			++Hits;
 		}
 		else if (Row->State == EDreamSkillLoadState::Failed) { return {}; }
@@ -77,6 +85,7 @@ FGuid UDreamSkillResources::Acquire(const FSoftObjectPath& Path, EDreamSkillLoad
 	++Row->Users;
 	const auto Lease = FGuid::NewGuid();
 	Leases.Add(Lease, Path);
+	INC_DWORD_STAT(STAT_DreamSkillLiveLeases);
 	if (Row->State == EDreamSkillLoadState::Queued) { Pump(); }
 	return bClosed ? FGuid{} : Lease;
 }
@@ -162,12 +171,14 @@ bool UDreamSkillResources::Release(FGuid Lease)
 	DSK_PROFILE_SCOPE(Resources);
 	FSoftObjectPath Path;
 	if (!IsInGameThread() || !Leases.RemoveAndCopyValue(Lease, Path)) { return false; }
+	DEC_DWORD_STAT(STAT_DreamSkillLiveLeases);
 	auto& Row = Entries.FindChecked(Path);
 	if (--Row.Users > 0) { return true; }
 	if (Row.State == EDreamSkillLoadState::Ready && Row.Asset.IsValid())
 	{
 		Row.Order = ++Order;
 		Retained += Row.Bytes;
+		INC_MEMORY_STAT_BY(STAT_DreamSkillIdleMemory, Row.Bytes);
 		Evict(Budget);
 		return true;
 	}
@@ -210,6 +221,7 @@ void UDreamSkillResources::Evict(int64 Limit)
 		{
 			if (It.Value().Users || It.Value().State != EDreamSkillLoadState::Ready) { continue; }
 			Retire.Add(MoveTemp(It.Value().Stream));
+			DEC_MEMORY_STAT_BY(STAT_DreamSkillIdleMemory, It.Value().Bytes);
 			Retained -= It.Value().Bytes;
 			It.RemoveCurrent();
 			++Evicted;
@@ -232,6 +244,7 @@ void UDreamSkillResources::Evict(int64 Limit)
 		if (Path.IsNull()) { break; }
 		FEntry Old;
 		Entries.RemoveAndCopyValue(Path, Old);
+		DEC_MEMORY_STAT_BY(STAT_DreamSkillIdleMemory, Old.Bytes);
 		Retained -= Old.Bytes;
 		++Evicted;
 		if (Old.Stream && Old.Stream->IsActive()) { Old.Stream->ReleaseHandle(); }
@@ -266,6 +279,8 @@ FDreamSkillResourceStats UDreamSkillResources::Stats() const
 void UDreamSkillResources::Deinitialize()
 {
 	bClosed = true;
+	DEC_DWORD_STAT_BY(STAT_DreamSkillLiveLeases, Leases.Num());
+	DEC_MEMORY_STAT_BY(STAT_DreamSkillIdleMemory, Retained);
 	Leases.Reset();
 	Pending.Reset();
 	auto Previous = MoveTemp(Entries);
