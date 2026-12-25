@@ -152,37 +152,34 @@ namespace UE::DreamSkill::Tests::Rate
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRateMatrix, "DreamSkill.FrameRate.Matrix",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	bool FDskRateMatrix::RunTest(const FString&)
+	// A synchronous loop creates thirty worlds before the renderer can retire the
+	// first one. Keep each game world local to a single update, preserve the same
+	// test inputs, and allow the render thread to finish a frame between cadences.
+	class FRateMatrixCommand final : public IAutomationLatentCommand
 	{
-		FString Folder, Report;
-		FParse::Value(FCommandLine::Get(), TEXT("DreamSkillRateRin="), Folder);
-		FParse::Value(FCommandLine::Get(), TEXT("DreamSkillRateReport="), Report);
-		FLoadout Warm, Cold;
-		if (!Warm.Build(*this, false, Folder) || !Cold.Build(*this, true, Folder)) { return false; }
-		FString Text;
-		auto Writer = TJsonWriterFactory<>::Create(&Text);
-		Writer->WriteObjectStart();
-		Writer->WriteValue(TEXT("schema"), TEXT("DreamSkill.FrameRate.1"));
-		Writer->WriteValue(TEXT("projectSources"), !Folder.IsEmpty());
-		Writer->WriteValue(TEXT("warm"), Warm.Fingerprint);
-		Writer->WriteValue(TEXT("cold"), Cold.Fingerprint);
-		Writer->WriteArrayStart(TEXT("samples"));
-		double FirstSweep = 0.;
-		for (int32 Fps : { 15, 24, 30, 45, 60, 90, 120, 144, 0, -1 })
+	public:
+		explicit FRateMatrixCommand(FAutomationTestBase& InTest) : Test(InTest) {}
+
+		bool Update() override
 		{
+			if (LastFrame == GFrameCounter) { return false; }
+			LastFrame = GFrameCounter;
+			if (!Index && !Prepare()) { Test.AddError(TEXT("Cannot build the rate fixtures.")); return true; }
+			static constexpr int32 Cadences[] = {15, 24, 30, 45, 60, 90, 120, 144, 0, -1};
+			const int32 Fps = Cadences[Index++];
 			const TArray<int32> Times = Cadence(Fps);
 			FResult Row;
 			if (Fps > 0) { Row.Name = FString::Printf(TEXT("%dfps"), Fps); }
 			else { Row.Name = Fps == 0 ? TEXT("jitter") : TEXT("hitch253ms"); }
-			if (!RunCombat(*this, Times, Row)) { return false; }
+			if (!RunCombat(Test, Times, Row)) { Test.AddError(Row.Name + TEXT(" combat failed")); return true; }
 			if (!FirstSweep) { FirstSweep = Row.SweepMs; }
-			TestTrue(Row.Name + TEXT(" blade hit time stable"), FMath::IsNearlyEqual(Row.SweepMs, FirstSweep, 1.e-3));
-			if (!RunRoutes(*this, *Warm.Set, *Warm.Tree, Warm.Full, Times, Row)) { return false; }
+			Test.TestTrue(Row.Name + TEXT(" blade hit time stable"), FMath::IsNearlyEqual(Row.SweepMs, FirstSweep, 1.e-3));
+			if (!RunRoutes(Test, *Warm.Set, *Warm.Tree, Warm.Full, Times, Row)) { Test.AddError(Row.Name + TEXT(" warm route failed")); return true; }
 			const int32 WarmCombo = Row.ComboMs;
-			if (!RunRoutes(*this, *Cold.Set, *Cold.Tree, Cold.Full, Times, Row)) { return false; }
-			TestEqual(Row.Name + TEXT(" route branches"), Row.Branches, 12);
+			if (!RunRoutes(Test, *Cold.Set, *Cold.Tree, Cold.Full, Times, Row)) { Test.AddError(Row.Name + TEXT(" cold route failed")); return true; }
+			Test.TestEqual(Row.Name + TEXT(" route branches"), Row.Branches, 12);
 			CheckTestWorldBudget();
-			AddInfo(FString::Printf(TEXT("DSKRATE %s steps=%d maxStep=%d branches=%d markers=%d sweeps=%d+%d hits=%d paid=%d fireFrame=%d contactFrame=%d"),
+			Test.AddInfo(FString::Printf(TEXT("DSKRATE %s steps=%d maxStep=%d branches=%d markers=%d sweeps=%d+%d hits=%d paid=%d fireFrame=%d contactFrame=%d"),
 				*Row.Name, Row.Ticks, Row.MaxStepMs, Row.Branches, Row.Markers, Row.Samples, Row.Closing,
 				Row.Hits, Row.Paid, Row.FireMs, Row.ContactMs));
 			Writer->WriteObjectStart();
@@ -203,18 +200,50 @@ namespace UE::DreamSkill::Tests::Rate
 			Writer->WriteValue(TEXT("flightErrorCm"), Row.FlightErrorCm);
 			Writer->WriteValue(TEXT("retired"), Row.Cleanup);
 			Writer->WriteObjectEnd();
+			if (Index < int32(UE_ARRAY_COUNT(Cadences))) { return false; }
+			Writer->WriteArrayEnd();
+			Writer->WriteObjectEnd();
+			Writer->Close();
+			if (!Report.IsEmpty() && !Test.HasAnyErrors())
+			{
+				Test.TestTrue(TEXT("Save rate evidence to a new absolute .json file"), !FPaths::IsRelative(Report) &&
+					Report.EndsWith(TEXT(".json")) && !FPaths::FileExists(Report) && FPaths::DirectoryExists(FPaths::GetPath(Report)) &&
+					FFileHelper::SaveStringToFile(Text, *Report,
+						FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_NoReplaceExisting));
+			}
+			return true;
 		}
-		Writer->WriteArrayEnd();
-		Writer->WriteObjectEnd();
-		Writer->Close();
-		if (!Report.IsEmpty() && !HasAnyErrors())
+
+	private:
+		bool Prepare()
 		{
-			TestTrue(TEXT("Save rate evidence to a new absolute .json file"), !FPaths::IsRelative(Report) &&
-				Report.EndsWith(TEXT(".json")) && !FPaths::FileExists(Report) && FPaths::DirectoryExists(FPaths::GetPath(Report)) &&
-				FFileHelper::SaveStringToFile(Text, *Report,
-					FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_NoReplaceExisting));
+			FString Folder;
+			FParse::Value(FCommandLine::Get(), TEXT("DreamSkillRateRin="), Folder);
+			FParse::Value(FCommandLine::Get(), TEXT("DreamSkillRateReport="), Report);
+			if (!Warm.Build(Test, false, Folder) || !Cold.Build(Test, true, Folder)) { return false; }
+			Writer = TJsonWriterFactory<>::Create(&Text);
+			Writer->WriteObjectStart();
+			Writer->WriteValue(TEXT("schema"), TEXT("DreamSkill.FrameRate.1"));
+			Writer->WriteValue(TEXT("projectSources"), !Folder.IsEmpty());
+			Writer->WriteValue(TEXT("warm"), Warm.Fingerprint);
+			Writer->WriteValue(TEXT("cold"), Cold.Fingerprint);
+			Writer->WriteArrayStart(TEXT("samples"));
+			return true;
 		}
-		return !HasAnyErrors();
+
+		FAutomationTestBase& Test;
+		FLoadout Warm, Cold;
+		FString Text, Report;
+		TSharedPtr<TJsonWriter<>> Writer;
+		uint64 LastFrame = MAX_uint64;
+		int32 Index = 0;
+		double FirstSweep = 0.;
+	};
+
+	bool FDskRateMatrix::RunTest(const FString&)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FRateMatrixCommand(*this));
+		return true;
 	}
 }
 #endif
