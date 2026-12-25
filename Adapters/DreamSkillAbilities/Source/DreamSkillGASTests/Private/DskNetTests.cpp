@@ -261,5 +261,86 @@ namespace UE::DreamSkill::Tests::Net
 			&& F.Router->Consumed() == 0 && F.World.Attributes->GetMana() == 95.f);
 		return !HasAnyErrors();
 	}
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskPredictionCursor, "DreamSkill.Net.Prediction.Reconcile",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FDskPredictionCursor::RunTest(const FString&)
+	{
+		FFixture F;
+		if (!F.Open(*this)) { return false; }
+		F.World.Attributes->SetMana(0.f);
+		const FGuid Denied = F.Link->PredictInput(TEXT("IA_Light"));
+		auto Cursor = F.Link->PresentationCursor();
+		TestTrue(TEXT("A reversible preview has no authority or charge"), Denied.IsValid() && Cursor.Prediction == Denied
+			&& Cursor.State == TEXT("Sword.A1") && Cursor.Replayed == 1 && F.Link->Snapshot().State == TEXT("Idle")
+			&& F.World.Attributes->GetMana() == 0.f && !F.Host->IsActiveSkill());
+		if (!F.Link->StepAuthority(0) || !F.Link->StepAuthority(180)) { return false; }
+		Cursor = F.Link->PresentationCursor();
+		TestTrue(TEXT("Denial restores authoritative pose and invalidates held press"), Cursor.State == TEXT("Idle")
+			&& !Cursor.Prediction.IsValid() && !Cursor.Unresolved && F.Resolutions.Num() == 1 &&
+			F.Reasons[0] == TEXT("Cost") && !F.Link->PredictInput(TEXT("IA_Light"), true).IsValid());
+		F.World.Attributes->SetMana(100.f);
+		const auto Press = F.Link->PredictInput(TEXT("IA_Light"));
+		const auto Release = F.Link->PredictInput(TEXT("IA_Light"), true);
+		Cursor = F.Link->PresentationCursor();
+		TestTrue(TEXT("Immediate tap predicts press and release in order"), Press.IsValid() && Release.IsValid()
+			&& Cursor.State == TEXT("Sword.A2") && Cursor.Replayed == 2 && Cursor.Unresolved == 2 && Cursor.Prediction == Release);
+		if (!F.Link->StepAuthority(190)) { return false; }
+		Cursor = F.Link->PresentationCursor();
+		TestTrue(TEXT("First receipt rebases exactly its paired release"), F.Link->Snapshot().State == TEXT("Sword.A1")
+			&& F.Resolutions.Num() == 2 && F.Resolutions[1] == Press && Cursor.State == TEXT("Sword.A2") &&
+			Cursor.Unresolved == 1 && Cursor.Replayed == 1 && Cursor.Prediction == Release);
+		if (!F.Link->StepAuthority(215)) { return false; }
+		Cursor = F.Link->PresentationCursor();
+		TestTrue(TEXT("Final receipt settles the cursor and pays once"), F.Resolutions.Num() == 3
+			&& F.Resolutions[2] == Release && F.Reasons[2].IsNone() && !Cursor.Prediction.IsValid()
+			&& Cursor.State == TEXT("Sword.A2") && F.Router->ConsumedInputs() == 2 && F.World.Attributes->GetMana() == 95.f);
+		++F.Set->Version;
+		TestTrue(TEXT("An incompatible live publication cannot confirm or emit"), F.Link->PresentationCursor().State.IsNone()
+			&& !F.Link->PredictInput(TEXT("IA_Light")).IsValid() && !F.Link->StepAuthority(225)
+			&& !F.Link->Snapshot().Session.IsValid() && !F.Host->IsActiveSkill());
+		return !HasAnyErrors();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskPredictionReleaseRace, "DreamSkill.Net.Prediction.ReleaseRace",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FDskPredictionReleaseRace::RunTest(const FString&)
+	{
+		FFixture F;
+		if (!F.Open(*this)) { return false; }
+		const auto Pending = F.Packet(1);
+		auto Spoof = F.Packet(2);
+		Spoof.ReleaseOf = 1;
+		Spoof.Execution = FGuid::NewGuid();
+		auto Quick = F.Packet(3);
+		Quick.ReleaseOf = 1;
+		F.Inject(Pending);
+		if (!F.Link->StepAuthority(0)) { return false; }
+		const auto Pressed = F.Link->Snapshot();
+		F.Inject(Spoof);
+		if (!F.Link->StepAuthority(5)) { return false; }
+		TestTrue(TEXT("Same sequence but unrelated execution denied"), F.Router->ConsumedInputs() == 1 &&
+			F.Link->Snapshot().State == TEXT("Sword.A1"));
+		F.Inject(Quick);
+		if (!F.Link->StepAuthority(10)) { return false; }
+		TestTrue(TEXT("Release from the press's source may arrive one transition late"),
+			F.Router->ConsumedInputs() == 2 && F.Link->Snapshot().State == TEXT("Sword.A2"));
+		Quick.Sequence++;
+		F.Inject(Quick);
+		if (!F.Link->StepAuthority(15)) { return false; }
+		TestTrue(TEXT("Release path cannot be reused"), F.Router->ConsumedInputs() == 2 &&
+			F.World.Attributes->GetMana() == 95.f);
+		F.Link->Shutdown();
+		if (!F.RestartAfterInterruption(*this)) { return false; }
+		const auto Fresh = F.Link->Snapshot();
+		auto* Property = FindFProperty<FStructProperty>(F.Link->GetClass(), TEXT("ReplicatedState"));
+		auto* State = Property->ContainerPtrToValuePtr<FDreamSkillNetState>(F.Link);
+		*State = Pressed;
+		F.Link->ProcessEvent(F.Link->FindFunctionChecked(TEXT("OnRep_State")), nullptr);
+		TestTrue(TEXT("A stale replicated session cannot replace the new one"),
+			Fresh.Epoch > Pressed.Epoch && F.Link->Snapshot().Session == Fresh.Session &&
+			F.Link->PresentationCursor().State == TEXT("Idle"));
+		*State = Fresh;
+		return !HasAnyErrors();
+	}
 }
 #endif
