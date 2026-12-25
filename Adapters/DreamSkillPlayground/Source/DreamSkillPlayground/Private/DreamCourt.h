@@ -135,6 +135,10 @@ public:
 	bool bAI = true, bLock = true, bHints = true, bReady = false;
 	FString Caption;
 	bool bProbe = false, bCinema = false;
+	TSharedPtr<class FDreamSkillSpaceBudget> StageBudget;
+#if !UE_BUILD_SHIPPING
+	TSharedPtr<class FCourtGPUProbe> GPUProbe;
+#endif
 	int32 Beat = 0, Frame = 0;
 	float BeatTime = 0;
 	TMap<FName, int32> Events;
