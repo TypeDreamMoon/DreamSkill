@@ -117,7 +117,9 @@ namespace UE::DreamSkill::Compiler
 		static void Detach(UStateTree& Tree)
 		{
 			UPackage* Package = Tree.GetPackage();
-			FAssetRegistryModule::AssetDeleted(&Tree);
+			// -game and -server can build transient test trees in an editor binary.
+			// They do not own an editable asset registry.
+			if (GIsEditor) { FAssetRegistryModule::AssetDeleted(&Tree); }
 			UE::StateTree::Compiler::RenameObjectToTransientPackage(&Tree);
 			Package->SetDirtyFlag(false);
 		}
