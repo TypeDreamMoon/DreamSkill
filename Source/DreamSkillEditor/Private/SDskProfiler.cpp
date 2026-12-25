@@ -15,6 +15,8 @@
 #include "Rendering/DrawElements.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SLeafWidget.h"
 
@@ -58,19 +60,62 @@ namespace UE::DreamSkill::Editor
 	public:
 		SLATE_BEGIN_ARGS(SProfileHistogram) {}
 		SLATE_END_ARGS()
-		void Construct(const FArguments&) { SetToolTipText(INVTEXT("最近 240 帧，柱高为游戏线程独占计时；不同阶段使用下表颜色。")); }
+		void Construct(const FArguments&)
+		{
+			SetToolTipText(TAttribute<FText>::CreateSP(this, &SProfileHistogram::Describe));
+		}
+
+		FText Describe() const
+		{
+			if (!Frames.IsValidIndex(Hover)) { return INVTEXT("最近 240 帧的阶段独占计时。移动鼠标查看单帧。"); }
+			const auto& Frame = Frames[Hover];
+			FString Text = FString::Printf(TEXT("帧 #%llu    合计 %.4f ms    墙钟 %.2f ms"), Frame.Number, Frame.TotalSelfMs, Frame.IntervalMs);
+			for (int32 I = 0; I < Profiling::PhaseCount; ++I)
+			{
+				const auto& Sample = Frame.Phases[I];
+				if (!Sample.Calls) { continue; }
+				Text += FString::Printf(TEXT("\n%s    %.4f ms    %u 次    单次最高 %.4f ms"),
+					*ProfileView::Label(Profiling::EPhase(I)), Sample.SelfMs, Sample.Calls, Sample.PeakSelfMs);
+			}
+			return FText::FromString(Text);
+		}
+
+		virtual FReply OnMouseMove(const FGeometry& Geo, const FPointerEvent& Event) override
+		{
+			const double X = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()).X;
+			const double Width = Geo.GetLocalSize().X;
+			const int32 Columns = FMath::Max(60, Frames.Num());
+			Hover = Width > 0. ? Frames.Num() - Columns + FMath::FloorToInt(X * Columns / Width) : INDEX_NONE;
+			Invalidate(EInvalidateWidgetReason::Paint);
+			return FReply::Handled();
+		}
+
+		virtual void OnMouseLeave(const FPointerEvent& Event) override
+		{
+			Hover = INDEX_NONE;
+			Invalidate(EInvalidateWidgetReason::Paint);
+			SLeafWidget::OnMouseLeave(Event);
+		}
+
+		double GetRangeMs() const { return Scale; }
 		void Update(const TArray<Profiling::FFrame>& Recent)
 		{
 			Frames.Reset();
 			Scale = .01;
+			TArray<double> NonZero;
 			for (int32 I = FMath::Max(Recent.Num() - 240, 0); I < Recent.Num(); ++I)
 			{
 				Frames.Add(Recent[I]);
 				Scale = FMath::Max(Scale, Recent[I].TotalSelfMs);
+				if (Recent[I].TotalSelfMs > 0.) { NonZero.Add(Recent[I].TotalSelfMs); }
 			}
+			// A single cold hit can cost orders of magnitude more than the steady state.
+			// Show clipped columns explicitly and retain exact values in the tooltip and JSON.
+			NonZero.Sort();
+			Scale = FMath::Min(Scale, FMath::Max(.01, 1.25 * ProfileView::Percentile(NonZero, .95)));
 			Invalidate(EInvalidateWidgetReason::Paint);
 		}
-		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(180, 92); }
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(180, 72); }
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out,
 			int32 Layer, const FWidgetStyle& Style, bool) const override
 		{
@@ -87,18 +132,22 @@ namespace UE::DreamSkill::Editor
 			const float Width = Size.X / FMath::Max(60, Frames.Num());
 			for (int32 I = 0; I < Frames.Num(); ++I)
 			{
+				const float X = Size.X - Width * (Frames.Num() - I);
 				float Y = Size.Y;
 				for (int32 P = 0; P < Profiling::PhaseCount; ++P)
 				{
-					const float H = float(Frames[I].Phases[P].SelfMs / Scale) * Size.Y;
+					const float H = FMath::Min(Y, float(Frames[I].Phases[P].SelfMs / Scale * double(Size.Y)));
 					Y -= H;
-					Bar(2, Size.X - Width * (Frames.Num() - I), Y, Width > 2.f ? Width - 1 : Width, H, ProfileView::Tint(P));
+					Bar(2, X, Y, Width > 2.f ? Width - 1 : Width, H, ProfileView::Tint(P));
 				}
+				if (Frames[I].TotalSelfMs > Scale) { Bar(3, X, 0, Width, 3.f, FStyleColors::Foreground); }
+				if (I == Hover) { Bar(4, X, 0, 1.f, Size.Y, FStyleColors::AccentBlue); }
 			}
-			return Layer + 2;
+			return Layer + 4;
 		}
 	private:
 		TArray<Profiling::FFrame> Frames;
+		int32 Hover = INDEX_NONE;
 		double Scale = .01;
 	};
 
@@ -219,6 +268,7 @@ namespace UE::DreamSkill::Editor
 		Summary = Samples.IsEmpty() ? TEXT("等待采集    ·    运行 PIE 或战斗沙盒后观察曲线")
 			: FString::Printf(TEXT("CPU  %.3f ms 中位    %.3f ms P95    %.3f ms 峰值    ·    %d / %llu 帧"),
 				Percentile(Values, .5), Percentile(Values, .95), Values.Last(), Samples.Num(), Count);
+		if (!Samples.IsEmpty()) { Summary += FString::Printf(TEXT("    ·    图顶 %.3f ms，白标超出"), Histogram->GetRangeMs()); }
 		Phases->ClearChildren();
 		Hotspots->ClearChildren();
 		Phases->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("阶段 · 独占 ms"), TEXT("次数     P50     P95    单次峰值"), FStyleColors::Foreground)];
