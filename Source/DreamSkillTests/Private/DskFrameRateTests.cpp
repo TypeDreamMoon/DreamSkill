@@ -208,7 +208,8 @@ namespace UE::DreamSkill::Tests::Rate
 		if (!Report.IsEmpty() && !HasAnyErrors())
 		{
 			TestTrue(TEXT("Save rate evidence to a new absolute .json file"), !FPaths::IsRelative(Report) &&
-				Report.EndsWith(TEXT(".json")) && FFileHelper::SaveStringToFile(Text, *Report,
+				Report.EndsWith(TEXT(".json")) && !FPaths::FileExists(Report) && FPaths::DirectoryExists(FPaths::GetPath(Report)) &&
+				FFileHelper::SaveStringToFile(Text, *Report,
 					FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_NoReplaceExisting));
 		}
 		return !HasAnyErrors();
