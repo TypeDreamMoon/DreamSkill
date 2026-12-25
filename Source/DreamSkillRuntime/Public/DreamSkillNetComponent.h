@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "DreamSkillBackend.h"
 #include "DreamSkillNetHistory.h"
+#include "DreamSkillNetClock.h"
 #include "DreamSkillControls.h"
 #include "DreamSkillNetComponent.generated.h"
 
@@ -89,6 +90,9 @@ public:
 	TFunction<FDreamSkillContext()> MakeContext;
 	bool StepAuthority(int64 NowMs, const FDreamSkillContext& Context = {});
 
+	/** Optional startup/idle gate. Poll until ready before enabling controls. Only clock probes
+	 * retry. No physical input or prediction is queued by this call. */
+	bool PrepareInputClock();
 	/** Owner client or local listen player. Invalid GUID means no prediction was started. */
 	FGuid PredictInput(FName Input, bool bReleased = false);
 	FName LastRejection() const { return Rejection; }
@@ -113,6 +117,10 @@ protected:
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 
 private:
+	UFUNCTION(Server, Unreliable)
+	void ServerClockSample(FGuid Session, uint32 Serial);
+	UFUNCTION(Client, Unreliable)
+	void ClientClockSample(FGuid Session, uint32 Serial, int64 ServerMs);
 	UFUNCTION(Server, Reliable)
 	void ServerInput(FDreamSkillNetInput Input);
 	UFUNCTION(Client, Reliable)
@@ -159,6 +167,8 @@ private:
 	FGuid LocalContract;
 	FDreamSkillNetState Visible;
 	int64 SnapshotReceivedMs = 0;
+	FDreamSkillNetClock InputClock;
+	double NextClockReply = 0.;
 	FName Rejection;
 	uint32 Sent = 0, Received = 0;
 	struct FPressReceipt

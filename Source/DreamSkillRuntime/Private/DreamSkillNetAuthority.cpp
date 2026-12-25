@@ -36,7 +36,11 @@ FName UDreamSkillNetComponent::ValidateInput(const FDreamSkillNetInput& Input) c
 	if (Input.Contract != LocalContract) { return TEXT("SetChanged"); }
 	if (!Bindings.IsValidIndex(Input.Binding)) { return TEXT("UnknownInput"); }
 	const int64 Clock = ServerTime();
-	if (Input.SampleMs < 0 || Input.SampleMs < Clock - 500 || Input.SampleMs > Clock + 100) { return TEXT("Expired"); }
+	if (Input.SampleMs < 0 || Input.SampleMs < Clock - 500 || Input.SampleMs > Clock + 100)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("DreamSkill expired sequence=%u server=%lld sample=%lld"), Input.Sequence, Clock, Input.SampleMs);
+		return TEXT("Expired");
+	}
 
 	const auto Current = Routes->Skills->Current();
 	if (Routes->State() != ReplicatedState.State || Current.ExecutionId != ReplicatedState.Execution ||

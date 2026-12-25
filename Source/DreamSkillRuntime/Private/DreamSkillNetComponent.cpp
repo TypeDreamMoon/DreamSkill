@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameStateBase.h"
+#include "HAL/PlatformTime.h"
 #include "Net/UnrealNetwork.h"
 
 namespace UE::DreamSkill::Net
@@ -63,11 +64,38 @@ int64 UDreamSkillNetComponent::ServerTime() const
 	const int64 Synced = Clock ? FMath::RoundToInt64(1000. * Clock->GetServerWorldTimeSeconds()) : Local;
 	if (GetNetMode() == NM_Client && Visible.Session.IsValid())
 	{
-		// The owning actor can replicate before GameState's initial clock correction.
-		const int64 Estimate = Visible.ServerMs + (Local - SnapshotReceivedMs);
-		if (!Clock || Synced < Estimate - 100 || Synced > Estimate + 500) { return Estimate; }
+		return InputClock.Estimate(Local, Visible.ServerMs, SnapshotReceivedMs, Clock ? TOptional<int64>(Synced) : TOptional<int64>());
 	}
 	return Synced;
+}
+
+bool UDreamSkillNetComponent::PrepareInputClock()
+{
+	const AActor* Owner = GetOwner();
+	if (bClosing || !IsValid(Owner) || !Visible.Session.IsValid() || !ProfileCurrent()
+		|| Visible.Contract != LocalContract || (GetNetMode() != NM_Standalone && !Owner->HasLocalNetOwner())) { return false; }
+	if (Owner->HasAuthority()) { return true; }
+
+	const double Real = FPlatformTime::Seconds();
+	if (InputClock.Ready(FMath::RoundToInt64(1000. * GetWorld()->GetTimeSeconds()), Real)) { return true; }
+	if (const uint32 Serial = InputClock.Request(Visible.Session, Real)) { ServerClockSample(Visible.Session, Serial); }
+	return false;
+}
+
+void UDreamSkillNetComponent::ServerClockSample_Implementation(FGuid Session, uint32 Serial)
+{
+	if (!Routes || bClosing || !SamePlayer() || !Serial || Session != ReplicatedState.Session) { return; }
+	const double Real = FPlatformTime::Seconds();
+	if (Real < NextClockReply) { return; }
+	NextClockReply = Real + .2;
+	ClientClockSample(Session, Serial, ServerTime());
+}
+
+void UDreamSkillNetComponent::ClientClockSample_Implementation(FGuid Session, uint32 Serial, int64 ServerMs)
+{
+	if (bClosing || !GetOwner() || GetOwner()->HasAuthority() || !GetOwner()->HasLocalNetOwner()
+		|| !Session.IsValid() || Visible.Session != Session || Visible.Contract != LocalContract || !ProfileCurrent()) { return; }
+	InputClock.Receive(Session, Serial, ServerMs, FMath::RoundToInt64(1000. * GetWorld()->GetTimeSeconds()), FPlatformTime::Seconds());
 }
 
 bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamSkillRouter* Router,
@@ -103,6 +131,7 @@ bool UDreamSkillNetComponent::StartAuthority(UDreamSkillComponent* Host, UDreamS
 	LocalContract = Id;
 	Received = 0;
 	Inbound = {};
+	NextClockReply = 0.;
 	FractionMs = 0.;
 	SetComponentTickEnabled(true);
 	ReplicatedState.Epoch = ++Epoch;
@@ -150,6 +179,7 @@ void UDreamSkillNetComponent::Shutdown()
 	ProfileFingerprint.Reset();
 	InputControls = {};
 	ServerHistory.Clear();
+	InputClock = {};
 	Queue.Reset();
 	AcceptedPresses.Reset();
 	ServerHeld.Reset();
@@ -273,6 +303,7 @@ void UDreamSkillNetComponent::Accept(const FDreamSkillNetState& State)
 	{
 		Sent = 0;
 		Outbound = {};
+		InputClock = {};
 		Retire(TEXT("SessionChanged"));
 	}
 	if (Visible.State == TEXT("Dead") || Visible.State == TEXT("Hit") || Visible.State == TEXT("Recover")) { LocalHeld.Reset(); }
