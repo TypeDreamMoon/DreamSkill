@@ -2,6 +2,10 @@
 
 This optional sibling plugin provides DreamSkillGAS, the ability-owned montage bridge and the GAS-specific automation module. Copy this directory, including Config, to the project's Plugins/DreamSkillAbilities. Keep the core under Plugins/DreamSkill. Enable both plugins and GameplayAbilities and rebuild the targets that use them.
 
+## Grant identity
+
+For a granted ability instance, use `UDreamSkillGameplayAbility::GetDreamSkillBackend()` to resolve its server-side backend. The weak link is scoped to the grant and cleared on removal. The getter returns null on a client. A networked spec leaves `SourceObject` empty so it cannot serialize this transient backend. Standalone grants retain their previous local source object. Custom abilities that accessed the backend through GAS's source object should switch to this getter for networked play. Install the matching adapter and rebuild all peers together.
+
 ## Migrating a project
 
 1. Keep dependencies on the DreamSkillGAS module for code using its public headers. Add DreamSkillAbilities to the Plugins array of any consuming .uplugin. The runtime class names under /Script/DreamSkillGAS are unchanged.
