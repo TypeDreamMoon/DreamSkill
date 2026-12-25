@@ -4,12 +4,32 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
+void UDreamSkillPresentationComponent::QueueWarmups()
+{
+	WarmupRejected = 0;
+	if (!bEnabled || WarmupAssets.IsEmpty() || !Bound.IsValid() || !GetOwner() || GetOwner()->GetNetMode() == NM_DedicatedServer) { return; }
+	TArray<FName> Names;
+	WarmupAssets.GetKeys(Names);
+	Names.Sort([this](FName A, FName B)
+	{
+		const auto Left = WarmupAssets.FindChecked(A).Tier;
+		const auto Right = WarmupAssets.FindChecked(B).Tier;
+		return Left != Right ? Left > Right : A.LexicalLess(B);
+	});
+	for (FName Name : Names)
+	{
+		if (Assets.Contains(Name)) { continue; }
+		const auto& Spec = WarmupAssets.FindChecked(Name);
+		if (!PreloadAsset(Name, Spec.Asset.ToSoftObjectPath(), Spec.Tier, int64(Spec.EstimateKiB) * 1024)) { ++WarmupRejected; }
+	}
+}
+
 bool UDreamSkillPresentationComponent::PreloadAsset(FName Name, const FSoftObjectPath& Path,
 	EDreamSkillLoadTier Tier, int64 EstimateBytes)
 {
 	auto* World = GetWorld();
-	if (Name.IsNone() || !Bound.IsValid() || !World || !GetOwner() || GetOwner()->GetNetMode() == NM_DedicatedServer ||
-		Current.ExecutionId.IsValid() || Preloaded.Contains(Name) || Assets.Contains(Name)) { return false; }
+	if (!bEnabled || Name.IsNone() || !Bound.IsValid() || !World || !GetOwner() || GetOwner()->GetNetMode() == NM_DedicatedServer ||
+		(Current.ExecutionId.IsValid() && !bFinishing) || Preloaded.Contains(Name) || Assets.Contains(Name)) { return false; }
 	auto* Cache = World->GetSubsystem<UDreamSkillResources>();
 	if (!Cache) { return false; }
 	const auto Lease = Cache->Acquire(Path, Tier, EstimateBytes);

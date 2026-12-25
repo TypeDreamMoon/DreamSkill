@@ -50,6 +50,7 @@ void UDreamSkillPresentationComponent::OnRevision(const UDreamSkillSet& Set)
 	}
 	Stages = Set.Stages;
 	DefaultRoles = Set.Roles;
+	QueueWarmups();
 }
 
 void UDreamSkillPresentationComponent::ResolveRoles(const FDreamSkillAction& Action)
@@ -437,8 +438,10 @@ bool UDreamSkillPresentationComponent::Skip(const FDreamSkillActionHandle& Handl
 
 void UDreamSkillPresentationComponent::SetEnabled(bool bInEnabled)
 {
+	const bool bWasEnabled = bEnabled;
 	bEnabled = bInEnabled;
-	if (!bEnabled) { ClearPrewarms(); Interrupt(); }
+	if (!bEnabled) { ClearPrewarms(); Interrupt(); ClearPreloads(); }
+	else if (!bWasEnabled) { QueueWarmups(); }
 }
 
 void UDreamSkillPresentationComponent::AdvanceTail(float Seconds)

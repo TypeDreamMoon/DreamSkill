@@ -8,6 +8,7 @@
 
 struct FStreamableHandle;
 
+UENUM(BlueprintType)
 enum class EDreamSkillLoadTier : uint8 { Background, Normal, Urgent };
 enum class EDreamSkillLoadState : uint8 { Invalid, Queued, Loading, Ready, Failed };
 

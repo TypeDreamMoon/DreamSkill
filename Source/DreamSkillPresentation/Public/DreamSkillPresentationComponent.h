@@ -17,6 +17,23 @@ class USceneComponent;
 class FDreamSkillEffectPlayer;
 class FDreamSkillBattlefieldFX;
 
+/** A local cosmetic reference, warmed before a cue is needed. */
+USTRUCT(BlueprintType)
+struct DREAMSKILLPRESENTATION_API FDreamSkillAssetWarmup
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamSkill")
+	TSoftObjectPtr<UObject> Asset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamSkill")
+	EDreamSkillLoadTier Tier = EDreamSkillLoadTier::Normal;
+
+	/** Zero estimates size from the resolved UObject. Supply a floor for expensive external resources. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamSkill", meta = (ClampMin = "0"))
+	int32 EstimateKiB = 0;
+};
+
 /** Local presentation only. The action clock advances the show, not the other way around. */
 UCLASS(ClassGroup=(DreamSkill), meta=(BlueprintSpawnableComponent))
 class DREAMSKILLPRESENTATION_API UDreamSkillPresentationComponent : public UDreamSkillPresentationDriver
@@ -50,6 +67,13 @@ public:
 	/** Use false in externally clocked previews and call AdvanceTail explicitly. */
 	bool bAutoTail = true;
 	void AdvanceTail(float Seconds);
+
+	/** Key by the same symbols as Assets. Applied on bind and each revision, highest priority first. */
+	UPROPERTY(EditAnywhere, Category = "DreamSkill|Streaming")
+	TMap<FName, FDreamSkillAssetWarmup> WarmupAssets;
+
+	/** Includes malformed and unavailable requests. Never includes intentional hard overrides. */
+	int32 RejectedWarmups() const { return WarmupRejected; }
 
 	/** Request cosmetic assets by the cue symbols in a bound revision, before casting.
 	 * Explicit Assets take precedence. Pending loads never delay gameplay or replay a missed cue. */
@@ -91,6 +115,8 @@ private:
 	TMap<FName, FPreload> Preloaded;
 	UObject* ResolveCueAsset(FName Name) const;
 	void InstallPreloads();
+	void QueueWarmups();
+	int32 WarmupRejected = 0;
 	void ClearPreloads();
 
 	struct FTimed
