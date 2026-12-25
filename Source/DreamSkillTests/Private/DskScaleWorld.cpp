@@ -244,7 +244,13 @@ namespace UE::DreamSkill::Tests::Scale
 		Out.DriverSamples = Scheduler->NumDriverSamples() - DriverSamples;
 		Out.Dispatches = Scheduler->NumDispatches() - Dispatches;
 		const uint64 ExpectedSamples = bScheduled ? uint64(Active) * Cycles * FRun::FramesPerCycle : 0;
-		if (Out.Samples != ExpectedSamples || Out.Visits != ExpectedSamples) { return Fail(TEXT("Unexpected active scheduler work")); }
+		const uint64 ExpectedDispatches = bScheduled ? uint64(Cycles) * FRun::FramesPerCycle : 0;
+		if (Out.Samples != ExpectedSamples || Out.Visits != ExpectedSamples || Out.DriverSamples != ExpectedSamples ||
+			Out.Dispatches != ExpectedDispatches)
+		{
+			return Fail(FString::Printf(TEXT("Unexpected scheduler work, visits/clock/driver/dispatch %llu/%llu/%llu/%llu"),
+				Out.Visits, Out.Samples, Out.DriverSamples, Out.Dispatches));
+		}
 
 		const double StartEnd = FPlatformTime::Seconds();
 		for (auto& Unit : Fighters)

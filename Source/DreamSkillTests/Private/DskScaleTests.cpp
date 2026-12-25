@@ -45,7 +45,7 @@ namespace UE::DreamSkill::Tests::Scale
 		Writer->WriteObjectStart();
 		Writer->WriteValue(TEXT("schema"), TEXT("DreamSkill.WorldHosts.1"));
 		Writer->WriteValue(TEXT("engine"), FEngineVersion::Current().ToString());
-		Writer->WriteValue(TEXT("platform"), FPlatformProperties::PlatformName());
+		Writer->WriteValue(TEXT("platform"), FString(ANSI_TO_TCHAR(FPlatformProperties::PlatformName())));
 		Writer->WriteValue(TEXT("tickHz"), FRun::TickRate);
 		Writer->WriteValue(TEXT("framesPerCycle"), FRun::FramesPerCycle);
 		Writer->WriteValue(TEXT("warmupCycles"), FRun::WarmupCycles);
