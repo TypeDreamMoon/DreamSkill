@@ -14,6 +14,14 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
+#include "NiagaraComponent.h"
+#include "NiagaraEmitterInstance.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemInstanceController.h"
+#include "Components/PoseableMeshComponent.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectIterator.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Widgets/SWindow.h"
 
@@ -22,8 +30,8 @@ namespace UE::GlassCourt::Tests
 	class FCheckPreview final : public IAutomationLatentCommand
 	{
 	public:
-		FCheckPreview(FAutomationTestBase* InTest, ULevelEditorPlaySettings* InTicket, const FString& InFingerprint)
-			: Test(InTest), Ticket(InTicket), EditorWorld(GEditor->GetEditorWorldContext().World()), Fingerprint(InFingerprint)
+		FCheckPreview(FAutomationTestBase* InTest, ULevelEditorPlaySettings* InTicket, const FString& InFingerprint, UNiagaraSystem* InBurst)
+			: Test(InTest), Ticket(InTicket), EditorWorld(GEditor->GetEditorWorldContext().World()), Fingerprint(InFingerprint), Burst(InBurst)
 		{
 			FParse::Value(FCommandLine::Get(), TEXT("DreamSkillGPUTier="), Tier);
 			if (Tier.IsEmpty()) { Tier = TEXT("Full"); }
@@ -36,6 +44,11 @@ namespace UE::GlassCourt::Tests
 			{
 				if (GEditor->IsPlaySessionInProgress() && Now < Deadline) { return false; }
 				Test->TestFalse(TEXT("Preview PIE stopped"), GEditor->IsPlaySessionInProgress());
+				if (Burst.IsValid())
+				{
+					Test->TestFalse(TEXT("No component survives PIE teardown"), Observed.IsValid());
+					Test->TestFalse(TEXT("No realm hosting this effect survives PIE teardown"), ParticleWorld.IsValid());
+				}
 				Test->TestTrue(TEXT("Original editor world retained"), EditorWorld.IsValid() && GEditor->GetEditorWorldContext().World() == EditorWorld.Get());
 				return true;
 			}
@@ -61,6 +74,17 @@ namespace UE::GlassCourt::Tests
 				Test->AddError(TEXT("The PIE world did not equip the transient draft."));
 				return Stop();
 			}
+			if (Burst.IsValid() && !bBound)
+			{
+				// PreviewSet is transient and the preview game gives us a setup interval before casting.
+				if (Arena->Hero->Move == TEXT("Ultimate") || Arena->Hero->Show->Assets.Contains(TEXT("BudgetProbeBurst")))
+				{
+					Test->AddError(TEXT("No setup interval or the sample already owns the probe binding."));
+					return Stop();
+				}
+				Arena->Hero->Show->Assets.Add(TEXT("BudgetProbeBurst"), Burst.Get());
+				bBound = true;
+			}
 			const auto Space = Arena->Hero->Show->SpaceStatus(Arena->PC);
 			const bool bField = Tier == TEXT("Field"), bLate = Tier == TEXT("Late");
 			const bool bExpectedFallback = bField || bLate;
@@ -72,6 +96,7 @@ namespace UE::GlassCourt::Tests
 			if (Arena->Hero->Move == TEXT("Ultimate"))
 			{
 				bCast = true;
+				if (Burst.IsValid()) { InspectParticles(*Arena); }
 				if (bExpectedFallback && !bCaptured && Space.bFallback && Arena->Hero->Local >= 1000.f)
 				{
 					bCaptured = true;
@@ -112,6 +137,20 @@ namespace UE::GlassCourt::Tests
 					Test->TestTrue(TEXT("The actual light count follows the reduced effect policy"), MaxLights == (Space.bLowBudget ? 0 : 2));
 				}
 			}
+			if (Burst.IsValid())
+			{
+				const bool bExpected = !bExpectedFallback && !Space.bLowBudget;
+				const auto* FX = Observed.Get();
+				const bool bRetired = !FX || !FX->IsRegistered();
+				Test->TestTrue(TEXT("Registered Niagara components match the actual tier"), bBound && MaxComponents == int32(bExpected));
+				Test->TestTrue(TEXT("Only a full realm starts the bound solo simulation"), bExpected ?
+					(bCanSimulate && bRunning && MaxAge > 0.f) : (!bRunning && !bCanSimulate));
+				Test->TestTrue(TEXT("Effect released on the action clock before the camera returned"),
+					bRetired && (!bExpected || bRetiredBeforeReturn) && Arena->Hero->Show->EffectStatus(Arena->PC).Particles == 0);
+				UE_LOG(LogTemp, Display, TEXT("DSKSPACEFX tier=%s assetReady=1 bound=%d peakComponents=%d worldReady=%d running=%d maxAge=%.4f peakParticles=%d retired=%d early=%d"),
+					*Tier, int32(bBound), MaxComponents, int32(bCanSimulate), int32(bRunning), MaxAge, MaxParticles,
+					int32(bRetired), int32(bRetiredBeforeReturn));
+			}
 			UE_LOG(LogTemp, Display, TEXT("DSKSPACE tier=%s reason=%s peak=%lld reduced=%d denied=%d late=%d reserved=%lld readyMs=%.3f showAtMs=%d lights=%d"),
 				*Tier, *Space.BudgetReason.ToString(), Pool.PeakBytes, Pool.Reduced, Pool.Denied, Pool.TimedOut,
 				Pool.UsedBytes, Space.ReadyMs, Space.ShowAtMs, MaxLights);
@@ -124,6 +163,55 @@ namespace UE::GlassCourt::Tests
 		}
 
 	private:
+		void InspectParticles(ADreamCourtMode& Arena)
+		{
+			const auto Status = Arena.Hero->Show->EffectStatus(Arena.PC);
+			MaxComponents = FMath::Max(MaxComponents, Status.Particles);
+			if (!Status.bRealm) { return; }
+			if (!Status.Particles)
+			{
+				if (Status.TimeMs >= 1960 && Status.TimeMs < 2610 && bRunning)
+				{
+					const auto* FX = Observed.Get();
+					bRetiredBeforeReturn |= !FX || !FX->IsRegistered();
+				}
+				return;
+			}
+
+			// This opt-in test runs in a fresh editor. Find the one probe on a detached
+			// visual proxy; a particle on the gameplay pawn must not satisfy this test.
+			if (!Observed.IsValid())
+			{
+				for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+				{
+					auto* FX = *It;
+					if (!IsValid(FX) || !FX->IsRegistered() || FX->GetAsset() != Burst.Get() ||
+						!FX->GetForceSolo() || FX->GetAttachSocketName() != TEXT("hand_r") ||
+						!Cast<UPoseableMeshComponent>(FX->GetAttachParent())) { continue; }
+					auto* Realm = FX->GetWorld();
+					if (!Realm || Realm == Arena.GetWorld() || Realm->GetGameInstance() || Realm->GetAuthGameMode() ||
+						Realm->ShouldTick() || Realm->IsNetMode(NM_DedicatedServer)) { continue; }
+					Observed = FX;
+					ParticleWorld = Realm;
+					break;
+				}
+			}
+
+			auto* FX = Observed.Get();
+			if (!FX || !FX->IsRegistered() || FX->GetAsset() != Burst.Get() || !FX->IsWorldReadyToRun()) { return; }
+			bCanSimulate = true;
+			const auto Controller = FX->GetSystemInstanceController();
+			if (!Controller || !Controller->IsValid() || FX->IsComponentTickEnabled() ||
+				FX->GetAgeUpdateMode() != ENiagaraAgeUpdateMode::DesiredAge) { return; }
+			auto* Solo = Controller->GetSoloSystemInstance();
+			if (!Solo || FX->GetDesiredAge() <= 0.f || Controller->GetAge() <= 0.f) { return; }
+			bRunning = true;
+			MaxAge = FMath::Max(MaxAge, float(Controller->GetAge()));
+			int32 Count = 0;
+			for (const auto& Emitter : Solo->GetEmitters()) { Count += Emitter->GetNumParticles(); }
+			MaxParticles = FMath::Max(MaxParticles, Count);
+		}
+
 		void Capture(UGameViewportClient* Client)
 		{
 			const auto Window = Client ? Client->GetWindow() : nullptr;
@@ -154,7 +242,12 @@ namespace UE::GlassCourt::Tests
 		TWeakObjectPtr<ULevelEditorPlaySettings> Ticket;
 		TWeakObjectPtr<UWorld> EditorWorld;
 		FString Fingerprint, Tier;
-		int32 MaxLights = 0;
+		TStrongObjectPtr<UNiagaraSystem> Burst;
+		TWeakObjectPtr<UNiagaraComponent> Observed;
+		TWeakObjectPtr<UWorld> ParticleWorld;
+		bool bBound = false, bCanSimulate = false, bRunning = false, bRetiredBeforeReturn = false;
+		float MaxAge = 0.f;
+		int32 MaxLights = 0, MaxComponents = 0, MaxParticles = 0;
 		double Deadline = FPlatformTime::Seconds() + 90.;
 		bool bCast = false, bSawRealm = false, bCaptured = false, bEnding = false;
 	};
@@ -165,6 +258,16 @@ namespace UE::GlassCourt::Tests
 	bool FCourtScenePreviewTest::RunTest(const FString&)
 	{
 		using namespace UE::DreamSkill;
+		const bool bBudgetEffects = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillBudgetEffects"));
+		FString BurstPath;
+		const bool bRequested = FParse::Value(FCommandLine::Get(), TEXT("DreamSkillBudgetNiagara="), BurstPath) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DreamSkillBudgetNiagara")) ||
+			FString(FCommandLine::Get()).Contains(TEXT("-DreamSkillBudgetNiagara="));
+		if (bRequested && (!bBudgetEffects || !FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRealmPIE"))))
+		{
+			AddError(TEXT("DreamSkillBudgetNiagara requires both -DreamSkillRealmPIE and -DreamSkillBudgetEffects."));
+			return false;
+		}
 		if (!FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRealmPIE")))
 		{
 			AddInfo(TEXT("Opt in with -DreamSkillRealmPIE -DreamSkillRealmSample=<CourtBlade.dsks or CourtLance.dsks>."));
@@ -178,14 +281,41 @@ namespace UE::GlassCourt::Tests
 		}
 		Compiler::FCompiledSet Draft;
 		TArray<Compiler::FIssue> Issues;
-		const bool bBudgetEffects = FParse::Param(FCommandLine::Get(), TEXT("DreamSkillBudgetEffects"));
+		TStrongObjectPtr<UNiagaraSystem> Burst;
+		if (bRequested)
+		{
+			if (!FPackageName::IsValidObjectPath(BurstPath) || BurstPath.Contains(TEXT(":")) ||
+				!FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(BurstPath)))
+			{
+				AddError(TEXT("Supply an existing Niagara system object path for -DreamSkillBudgetNiagara."));
+				return false;
+			}
+			Burst.Reset(LoadObject<UNiagaraSystem>(nullptr, *BurstPath, nullptr, LOAD_NoWarn | LOAD_Quiet));
+			if (!Burst.IsValid()) { AddError(TEXT("The supplied object is not a Niagara system.")); return false; }
+			Burst->WaitForCompilationComplete(true, false);
+			if (!Burst->IsValid() || !Burst->IsReadyToRun() || Burst->GetWarmupTickCount() > 300 ||
+				(Burst->HasFixedTickDelta() && !(Burst->GetFixedTickDeltaTime() >= .001f)))
+			{
+				AddError(TEXT("Niagara system is not ready or outside the runtime warmup/tick bounds."));
+				return false;
+			}
+		}
 		// Exercise authored budget filtering without modifying the example or its generated assets.
-		int32 Flags = 0;
+		int32 Flags = 0, Bursts = 0;
 		const auto Read = [&](const FString& Path, FString& Text)
 		{
 			if (!FFileHelper::LoadFileToString(Text, *Path)) { return false; }
 			if (bBudgetEffects && FPaths::GetCleanFilename(Path) == TEXT("Zenith.dsk"))
 			{
+				if (bRequested)
+				{
+					Bursts += Text.ReplaceInline(TEXT("Effects {"), TEXT("Effects {\n")
+						TEXT("            ProbeBurst {\n                Kind = Niagara\n")
+						TEXT("                Start = 760ms\n                End = 1960ms\n")
+						TEXT("                Layer = Realm\n                Role = Hero\n")
+						TEXT("                Asset = BudgetProbeBurst\n                Socket = hand_r\n")
+						TEXT("                Budget = false\n            }"), ESearchCase::CaseSensitive);
+				}
 				Flags += Text.ReplaceInline(TEXT("Kind = Light"), TEXT("Kind = Light\n                Budget = false"), ESearchCase::CaseSensitive);
 			}
 			return true;
@@ -195,6 +325,7 @@ namespace UE::GlassCourt::Tests
 			AddError(Issues.IsEmpty() ? FString(TEXT("Cannot compile the sample")) : Issues[0].Diagnostic.Message);
 			return false;
 		}
+		if (bRequested && !TestEqual(TEXT("One transient Niagara track inserted"), Bursts, 1)) { return false; }
 		if (bBudgetEffects && !TestEqual(TEXT("Both lights opt out of the reduced tier"), Flags, 2)) { return false; }
 		TestFalse(TEXT("Other actions have no Prism host"), UE::DreamSkill::Editor::SupportsScenePreview(Draft.SetId, TEXT("Air.Cast")));
 		FString Message;
@@ -206,7 +337,7 @@ namespace UE::GlassCourt::Tests
 		const auto Request = GEditor->GetPlaySessionRequest();
 		if (!TestTrue(TEXT("PIE window queued"), Request.IsSet())) { return false; }
 		TestFalse(TEXT("Second launch rejected while first is queued"), UE::DreamSkill::Editor::LaunchScenePreview(Draft, TEXT("Ultimate.Cast"), Message));
-		ADD_LATENT_AUTOMATION_COMMAND(FCheckPreview(this, Request->EditorPlaySettings.Get(), Draft.Fingerprint));
+		ADD_LATENT_AUTOMATION_COMMAND(FCheckPreview(this, Request->EditorPlaySettings.Get(), Draft.Fingerprint, Burst.Get()));
 		return true;
 	}
 }
