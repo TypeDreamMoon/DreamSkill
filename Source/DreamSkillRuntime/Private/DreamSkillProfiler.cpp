@@ -215,7 +215,7 @@ namespace UE::DreamSkill::Profiling
 
 	bool FRecorder::Export(const FString& NewJsonPath)
 	{
-		if (!IsInGameThread() || !Stream.Count || !NewJsonPath.EndsWith(TEXT(".json"))) { return false; }
+		if (!IsInGameThread() || !Stream.Count || !NewJsonPath.EndsWith(TEXT(".json")) || FPaths::FileExists(NewJsonPath)) { return false; }
 		TArray<FFrame> Frames;
 		TArray<FHotspot> Hotspots;
 		uint64 Total = 0, Dropped = 0;
