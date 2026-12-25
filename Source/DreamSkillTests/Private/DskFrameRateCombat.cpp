@@ -79,7 +79,7 @@ namespace UE::DreamSkill::Tests::Rate
 		return Set;
 	}
 
-	bool RunCombat(FAutomationTestBase& Test, TConstArrayView<int32> Times, FResult& Result)
+	static bool TestStrike(FAutomationTestBase& Test, TConstArrayView<int32> Times, FResult& Result, bool bAutomatic)
 	{
 		FDskTestWorld Fixture;
 		if (!Fixture.Open(Test) || !Fixture.BeginPlay()) { return false; }
@@ -89,7 +89,7 @@ namespace UE::DreamSkill::Tests::Rate
 		if (!Test.TestTrue(TEXT("Physical targets"), BladeTarget && DartTarget)) { return false; }
 
 		auto* Host = NewObject<UDreamSkillComponent>(Fixture.Fighter);
-		Host->bAutoAdvance = false;
+		Host->bAutoAdvance = bAutomatic;
 		Host->RegisterComponent();
 		auto* Combat = NewObject<UDreamSkillCombatComponent>(Fixture.Fighter);
 		Combat->RegisterComponent();
@@ -160,11 +160,11 @@ namespace UE::DreamSkill::Tests::Rate
 		{
 			if (Clock >= 520) { break; }
 			const int32 Last = Clock;
-			Clock = FMath::Min(Time, 520);
+			Clock = bAutomatic ? Time : FMath::Min(Time, 520);
 			const int32 Step = Clock - Last;
 			Result.MaxStepMs = FMath::Max(Result.MaxStepMs, Step);
 			++Result.Ticks;
-			if (!Fixture.Tick(float(Step) * .001f) || !Host->AdvanceTo(Handle, Clock))
+			if (!Fixture.Tick(float(Step) * .001f) || (!bAutomatic && !Host->AdvanceTo(Handle, Clock)))
 			{
 				Test.AddError(TEXT("Advance failed: ") + Result.Name + TEXT(" ") + Combat->LastError());
 				return false;
@@ -181,7 +181,7 @@ namespace UE::DreamSkill::Tests::Rate
 		Result.Closing = Combat->Stats().ClosingSweeps;
 		Result.Markers = Markers.Num();
 		const TArray<int32> ExpectedMarkers{ 0, 40, 120, 125, 520 };
-		const bool bStopped = Host->Stop(Handle, false);
+		const bool bStopped = bAutomatic ? !Host->IsActiveSkill() : Host->Stop(Handle, false);
 		Test.TestTrue(Result.Name + TEXT(" ordered markers including endpoints"), Markers == ExpectedMarkers);
 		Test.TestTrue(Result.Name + TEXT(" exact-once debit and retirement"), bStopped && Balance == 7 && Result.Paid == 1 && Stops == 1);
 		Test.TestTrue(Result.Name + TEXT(" continuous blade hit during the closing sweep"),
@@ -189,8 +189,27 @@ namespace UE::DreamSkill::Tests::Rate
 		Test.TestTrue(FString::Printf(TEXT("%s impact at first crossing %d, observed %d, peak drift %.5f cm"),
 			*Result.Name, ExpectedContact, Result.ContactMs, Result.FlightErrorCm),
 			Launches == 1 && Result.Hits == 2 && Result.Cleanup == 1 && !Flight.IsValid() &&
-			Result.FlightErrorCm < .01 && ExpectedContact && Result.ContactMs == ExpectedContact);
+			Result.FlightErrorCm < (bAutomatic ? 1.01 : .01) && ExpectedContact && Result.ContactMs == ExpectedContact);
 		return !Test.HasAnyErrors();
+	}
+
+	bool RunCombat(FAutomationTestBase& Test, TConstArrayView<int32> Times, FResult& Result)
+	{
+		return TestStrike(Test, Times, Result, false);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskRateBirthTick, "DreamSkill.FrameRate.BirthTick",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskRateBirthTick::RunTest(const FString&)
+	{
+		// Tick the owner and the new projectile through real engine tick groups. At 167 ms
+		// the active projectile must have travelled only 42 cm, even if the newly-spawned
+		// tick group revisits it before this same world tick returns.
+		const int32 Times[]{ 167, 200, 225, 400, 545 };
+		FResult Result;
+		Result.Name = TEXT("WorldTick");
+		return TestStrike(*this, Times, Result, true);
 	}
 }
 #endif
