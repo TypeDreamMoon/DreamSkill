@@ -65,6 +65,17 @@ namespace UE::DreamSkill::Editor::Tests
 				Panel->Stop();
 				Panel->Refresh();
 				Panel->SnapshotWorlds();
+				Panel->Filter = TEXT("Execution");
+				Panel->bSortByPeak = true;
+				Panel->Refresh();
+				Test->TestTrue(TEXT("Stage filter and peak priority"), Panel->Matches > 0 && Panel->Items.Num() > 0 &&
+					Panel->Items[0].PeakSelfMs >= Panel->Items.Last().PeakSelfMs);
+				Panel->Filter = TEXT("NotInAnyCapture");
+				Panel->Refresh();
+				Test->TestTrue(TEXT("Search only affects the list"), !Panel->Matches && Panel->Items.Num() > 0);
+				Panel->Filter.Reset();
+				Panel->bSortByPeak = false;
+				Panel->Refresh();
 				Test->TestTrue(TEXT("Real activity reached the inspector"), Panel->Samples.Num() >= 175 && Panel->Items.Num() &&
 					Panel->Samples.ContainsByPredicate([](const auto& F) { return F.Phases[int32(Profiling::EPhase::Execution)].Calls != 0; }));
 			}

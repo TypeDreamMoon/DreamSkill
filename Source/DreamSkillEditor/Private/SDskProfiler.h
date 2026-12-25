@@ -27,13 +27,16 @@ namespace UE::DreamSkill::Editor
 		friend class Tests::FProfilerPanels;
 		void Toggle();
 		void Refresh();
+		bool MatchesHotspot(const Profiling::FHotspot& Item) const;
 		void SnapshotWorlds();
 		void Export();
 		TSharedPtr<SProfileHistogram> Histogram;
 		TSharedPtr<SVerticalBox> Phases, Hotspots;
 		TArray<Profiling::FFrame> Samples;
 		TArray<Profiling::FHotspot> Items;
-		FString Summary, Worlds, Status;
+		FString Summary, Worlds, Status, Filter;
+		bool bSortByPeak = false;
+		int32 Matches = 0;
 		uint64 Session = 0;
 		double UpdateAt = 0., InspectAt = 0.;
 	};

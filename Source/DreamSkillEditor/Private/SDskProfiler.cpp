@@ -172,6 +172,14 @@ namespace UE::DreamSkill::Editor
 					})]
 				]
 				+ SWrapBox::Slot()[Studio::Tool("Icons.Save", TEXT("导出 JSON"), [this] { Export(); }, TEXT("保存已结束帧与热点，实时计数不写入历史。"))]
+				+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(6, 0)
+				[SNew(SBox).WidthOverride(200)
+					[SNew(SSearchBox).HintText(INVTEXT("阶段、动作或判定名"))
+						.OnTextChanged_Lambda([this](const FText& Text) { Filter = Text.ToString().TrimStartAndEnd(); Refresh(); })]]
+				+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(4, 0)
+				[SNew(SCheckBox).IsChecked_Lambda([this] { return bSortByPeak ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState Value) { bSortByPeak = Value == ECheckBoxState::Checked; Refresh(); })
+					[SNew(STextBlock).Text(INVTEXT("峰值排序"))]]
 				+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(8, 3)
 				[SNew(STextBlock).Font(Studio::Font(10, true)).Text_Lambda([this] { return FText::FromString(Summary); })]
 			]
@@ -185,7 +193,7 @@ namespace UE::DreamSkill::Editor
 				[
 					SNew(SWrapBox).UseAllottedSize(true)
 					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(396)[SAssignNew(Phases, SVerticalBox)]]
-					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(358)[SAssignNew(Hotspots, SVerticalBox)]]
+					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(414)[SAssignNew(Hotspots, SVerticalBox)]]
 				]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)
@@ -256,6 +264,12 @@ namespace UE::DreamSkill::Editor
 			Actors, Active, Waiting, Scheduled, Projectiles, Live, Queue, Leases, Pinned / 1048576., Retained / 1048576.);
 	}
 
+	bool SDskProfiler::MatchesHotspot(const Profiling::FHotspot& Item) const
+	{
+		return Filter.IsEmpty() || Item.Key.ToString().Contains(Filter) || ProfileView::Label(Item.Phase).Contains(Filter)
+			|| Profiling::FRecorder::Name(Item.Phase).Contains(Filter);
+	}
+
 	void SDskProfiler::Refresh()
 	{
 		using namespace ProfileView;
@@ -272,7 +286,14 @@ namespace UE::DreamSkill::Editor
 		Phases->ClearChildren();
 		Hotspots->ClearChildren();
 		Phases->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("阶段 · 独占 ms"), TEXT("次数     P50     P95    单次峰值"), FStyleColors::Foreground)];
-		Hotspots->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("会话热点"), TEXT("次数    累计 ms    峰值 ms"), FStyleColors::Foreground)];
+		if (bSortByPeak)
+		{
+			Items.StableSort([](const Profiling::FHotspot& A, const Profiling::FHotspot& B) { return A.PeakSelfMs > B.PeakSelfMs; });
+		}
+		Matches = 0;
+		for (const auto& Item : Items) { Matches += MatchesHotspot(Item) ? 1 : 0; }
+		Hotspots->AddSlot().AutoHeight().Padding(6, 3)[Row(FString::Printf(TEXT("会话热点   %d / %d"), FMath::Min(10, Matches), Matches),
+			TEXT("次数    累计 ms    峰值 ms    峰值帧"), FStyleColors::Foreground)];
 		for (int32 I = 0; I < Profiling::PhaseCount; ++I)
 		{
 			Values.Reset();
@@ -289,12 +310,21 @@ namespace UE::DreamSkill::Editor
 			Phases->AddSlot().AutoHeight().Padding(6, 2)[Row(Label(Profiling::EPhase(I)),
 				FString::Printf(TEXT("%7llu   %7.3f   %7.3f   %7.3f"), Calls, Percentile(Values, .5), Percentile(Values, .95), Peak), Tint(I))];
 		}
-		for (int32 I = 0; I < FMath::Min(10, Items.Num()); ++I)
+		int32 Shown = 0;
+		for (const auto& Hot : Items)
 		{
-			const auto& Hot = Items[I];
+			if (!MatchesHotspot(Hot)) { continue; }
+			auto Line = Row(Label(Hot.Phase) + TEXT("    /    ") + Hot.Key.ToString(),
+				FString::Printf(TEXT("%7lld   %8.3f   %8.3f   #%6llu"), Hot.Calls, Hot.SelfMs, Hot.PeakSelfMs, Hot.PeakFrame), Tint(int32(Hot.Phase)));
+			Line->SetToolTipText(FText::FromString(FString::Printf(TEXT("%s    ·    单帧最多 %u 次，首次出现在帧 #%llu。相同键名合并计算。"),
+				*Hot.Key.ToString(), Hot.MaxCallsPerFrame, Hot.BusiestFrame)));
+			Hotspots->AddSlot().AutoHeight().Padding(6, 2)[Line];
+			if (++Shown == 10) { break; }
+		}
+		if (!Shown)
+		{
 			Hotspots->AddSlot().AutoHeight().Padding(6, 2)
-			[Row(Label(Hot.Phase) + TEXT("    /    ") + Hot.Key.ToString(),
-				FString::Printf(TEXT("%7lld   %8.3f   %8.3f"), Hot.Calls, Hot.SelfMs, Hot.PeakSelfMs), Tint(int32(Hot.Phase)))];
+			[Studio::Label(Filter.IsEmpty() ? TEXT("尚未记录带名称的调用") : TEXT("没有匹配的热点"), FStyleColors::Foreground, 10)];
 		}
 		TArray<Profiling::FEffectSample> Effects;
 		uint64 Missing = 0;
