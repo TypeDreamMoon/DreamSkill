@@ -196,7 +196,7 @@ void UDreamSkillComponent::Close(bool bCancelled, bool bNotifyBackend)
 	Active->Finish(Handle);
 	Active.Reset();
 	Markers.Reset();
-	NextMarker = 0;
+	NextMarker = ActiveDurationMs = 0;
 	Session.Reset();
 	Foreground = NAME_None;
 	DeferredEnd.Reset();
@@ -269,6 +269,7 @@ void UDreamSkillComponent::BeginMarkers(const FDreamSkillAction& Action)
 {
 	// Replacing a different host from a callback cannot donate this tick to the new cast.
 	if (auto* WorldClock = Scheduler.Get(); WorldClock && WorldClock->bDispatching) { WorldClock->Sleep(*this); }
+	ActiveDurationMs = Action.DurationMs;
 	Markers.Reset(Action.Markers.Num());
 	NextMarker = 0;
 	for (const auto& Marker : Action.Markers)
@@ -298,14 +299,22 @@ bool UDreamSkillCombatDriver::BeforeEvent(UDreamSkillComponent& Host, const FDre
 	return Host.CrossMarkers(Handle, TimeMs);
 }
 
+bool UDreamSkillComponent::NeedsDispatch(int32 ThroughMs) const
+{
+	// Clock-only actions still advance on every whole-millisecond sample so queries see
+	// exact window boundaries. Avoid entering a driver transaction until a marker is due.
+	return TrackRun || Session || CombatDriver || IsValid(Presentation) ||
+		(Markers.IsValidIndex(NextMarker) && Markers[NextMarker].Value <= ThroughMs);
+}
+
 bool UDreamSkillComponent::DispatchCombat(const FDreamSkillActionHandle& Expected, double ExclusiveCutoffMs)
 {
 	if (bBusy || !Active || !Active->IsCurrent(Expected)) { return false; }
-	if (!TrackRun && !Session && !CombatDriver && !IsValid(Presentation) && NextMarker >= Markers.Num()) { return true; }
-	FScope Guard(*this);
 	const int32 Local = Active->GetLocalTimeMs();
 	// An interruption at t excludes t, even when the next sample is later.
 	const int32 VisibleMs = ExclusiveCutoffMs > Local ? Local : FMath::CeilToInt(ExclusiveCutoffMs) - 1;
+	if (!NeedsDispatch(VisibleMs)) { return true; }
+	FScope Guard(*this);
 	FString Error;
 	if (Session && VisibleMs >= 0 && (!Session->Step(VisibleMs, Error) || bResetRequested || DeferredEnd.IsSet()))
 	{
@@ -341,7 +350,7 @@ bool UDreamSkillComponent::AdvanceClock(const FDreamSkillActionHandle& Expected,
 	FScope Guard(*this);
 	int32 Position = 0;
 	if (!AnimationDriver->Sample(Expected, LocalMs, Position) || Position < Active->GetLocalTimeMs()
-		|| Position > Active->GetDefinition()->FindAction(Expected.ActionId)->DurationMs)
+		|| Position > ActiveDurationMs)
 	{
 		Close(true, true);
 		return false;
@@ -364,18 +373,13 @@ void UDreamSkillComponent::TickSkill(float DeltaTime, UDreamSkillScheduler* Coun
 	const auto Handle = Current();
 	AdvancePending(DeltaMs);
 	if (!bAutoAdvance || !Active || !Active->IsCurrent(Handle)) { RefreshScheduling(); return; }
-	const int32 Duration = Active->GetDefinition()->FindAction(Handle.ActionId)->DurationMs;
+	const int32 Duration = ActiveDurationMs;
 	const int32 Now = Active->GetLocalTimeMs();
 	const int32 Next = Now + FMath::Min(DeltaMs, Duration - Now);
 	if (Next > Now || bPlayingAnimation)
 	{
-		if (Counters)
-		{
-			++Counters->Samples;
-			if (bPlayingAnimation || TrackRun || Session || CombatDriver || Presentation ||
-				(Markers.IsValidIndex(NextMarker) && Markers[NextMarker].Value <= Next)) { ++Counters->DriverSamples; }
-		}
-		AdvanceTo(Handle, Next);
+		if (Counters && (bPlayingAnimation || NeedsDispatch(Next))) { ++Counters->DriverSamples; }
+		if (AdvanceTo(Handle, Next) && Counters) { ++Counters->Samples; }
 	}
 	if (Active && Active->IsCurrent(Handle) && Active->GetLocalTimeMs() == Duration)
 	{

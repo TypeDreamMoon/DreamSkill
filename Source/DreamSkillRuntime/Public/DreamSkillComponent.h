@@ -138,7 +138,8 @@ private:
 	friend class UDreamSkillRouter;
 	friend class UDreamSkillCombatDriver;
 	TArray<TPair<FName, int32>> Markers;
-	int32 NextMarker = 0;
+	int32 NextMarker = 0, ActiveDurationMs = 0;
+	bool NeedsDispatch(int32 ThroughMs) const;
 	void BeginMarkers(const FDreamSkillAction& Action);
 	bool CrossMarkers(const FDreamSkillActionHandle& Expected, double ThroughMs);
 	friend struct FDreamSkillInteraction;

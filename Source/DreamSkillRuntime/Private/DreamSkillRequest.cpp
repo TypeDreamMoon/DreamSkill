@@ -2,6 +2,7 @@
 
 #include "DreamSkillComponent.h"
 #include "DreamSkillProfiler.h"
+#include "DreamSkillScheduler.h"
 #include "DreamSkillTrackRun.h"
 #include "DreamSkillSessionPrivate.h"
 #include "GameFramework/Actor.h"
@@ -177,6 +178,9 @@ FDreamSkillReply UDreamSkillComponent::Submit(FAttempt&& Attempt)
 	FDreamSkillReply Reply = Reason.IsNone() && !bResetRequested ? Backend->Request(Attempt.Data) : Reject(Reason);
 	if (Reply.Result == EDreamSkillResult::Pending)
 	{
+		// A cross-host request raised during dispatch starts its deadline next pass.
+		if (auto* WorldClock = Scheduler.Get(); WorldClock && WorldClock->bDispatching) { WorldClock->Sleep(*this); }
+		if (!Active) { FractionMs = 0; }
 		RemainingMs = FMath::Max(1, TimeoutMs);
 		Pending.Emplace(MoveTemp(Attempt));
 		return Reply;
