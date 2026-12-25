@@ -16,7 +16,7 @@ void UDreamSkillPresentationComponent::Emit(const FDreamSkillFeedback& Cue, USce
 	Delivered.Add(Cue.EventId);
 	if (bPlayNative && Cue.Kind != EDreamSkillCue::HitStop && Cue.Kind != EDreamSkillCue::StopFX && Cue.Kind != EDreamSkillCue::StopSound)
 	{
-		UObject* Asset = Assets.FindRef(Cue.Asset);
+		UObject* Asset = ResolveCueAsset(Cue.Asset);
 		if (!IsValid(Asset)) { ++Missing; }
 		else if (GetOwner() && GetOwner()->GetNetMode() != NM_DedicatedServer)
 		{

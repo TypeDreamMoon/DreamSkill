@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DreamSkillFeedback.h"
+#include "DreamSkillResources.h"
 #include "DreamSkillPresentationDriver.h"
 #include "DreamSkillStagePlayer.h"
 #include "DreamSkillViewer.h"
@@ -50,6 +51,12 @@ public:
 	bool bAutoTail = true;
 	void AdvanceTail(float Seconds);
 
+	/** Request cosmetic assets by the cue symbols in a bound revision, before casting.
+	 * Explicit Assets take precedence. Pending loads never delay gameplay or replay a missed cue. */
+	bool PreloadAsset(FName Name, const FSoftObjectPath& Path, EDreamSkillLoadTier Tier = EDreamSkillLoadTier::Normal, int64 EstimateBytes = 0);
+	EDreamSkillLoadState PreloadState(FName Name) const;
+	bool ReleasePreload(FName Name);
+
 	/** Soft-name binding is explicit. No synchronous asset loads in the feedback callback. */
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UObject>> Assets;
@@ -75,6 +82,17 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 private:
+	struct FPreload
+	{
+		FGuid Lease;
+		TWeakObjectPtr<UDreamSkillResources> Cache;
+		TWeakObjectPtr<UObject> Installed;
+	};
+	TMap<FName, FPreload> Preloaded;
+	UObject* ResolveCueAsset(FName Name) const;
+	void InstallPreloads();
+	void ClearPreloads();
+
 	struct FTimed
 	{
 		FDreamSkillFeedback Cue;

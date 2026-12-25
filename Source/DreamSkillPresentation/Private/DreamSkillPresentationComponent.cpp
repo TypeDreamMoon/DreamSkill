@@ -31,6 +31,7 @@ bool UDreamSkillPresentationComponent::Bind(UDreamSkillComponent* Host, const UD
 
 void UDreamSkillPresentationComponent::OnRevision(const UDreamSkillSet& Set)
 {
+	ClearPreloads();
 	// Already started directors retain their original playback and restore handles.
 	ClearPrewarms();
 	SpaceActions.Reset();
@@ -248,6 +249,7 @@ void UDreamSkillPresentationComponent::BeginAction(const FDreamSkillRequest& Req
 	bSuppressed = !bEnabled || !GetOwner() || GetOwner()->GetNetMode() == NM_DedicatedServer;
 	if (bSuppressed || !Request.Action() || !Bound.IsValid()) { ClearPrewarms(); return; }
 	if (!Request.Action()->Space.bEnabled) { ClearPrewarms(); }
+	InstallPreloads();
 	ResolveRoles(*Request.Action());
 	const FString Key = Request.Slot.ToString() + TEXT(".") + Current.ActionId.ToString();
 	UDataAsset* Asset = Stages.FindRef(FName(*Key));
@@ -382,7 +384,7 @@ void UDreamSkillPresentationComponent::NotifyInstant(const FDreamSkillNotice& No
 		if (!FDreamSkillFeedbackSink::Parse(Notice.Calls[I], Notice.Handle, Id, Notice.HitPoint, Local, Cue)) { continue; }
 		if (bPlayNative && Cue.Kind != EDreamSkillCue::HitStop)
 		{
-			if (auto* Asset = Assets.FindRef(Cue.Asset).Get()) { FDreamSkillFeedbackSink::Play(GetOwner(), Cue, Asset); }
+			if (auto* Asset = ResolveCueAsset(Cue.Asset)) { FDreamSkillFeedbackSink::Play(GetOwner(), Cue, Asset); }
 			else { ++Missing; }
 		}
 		OnCue.Broadcast(Cue);
@@ -455,6 +457,7 @@ void UDreamSkillPresentationComponent::Detach()
 	Interrupt();
 	SpaceActions.Reset();
 	SpaceBindings.Reset();
+	ClearPreloads();
 	LastSpaces.Reset();
 	Player.Reset();
 	Bound.Reset();
