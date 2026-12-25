@@ -1,0 +1,257 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "SDskProfiler.h"
+#include "DskSlate.h"
+#include "DreamSkillComponent.h"
+#include "DreamSkillResources.h"
+#include "DreamSkillScheduler.h"
+#include "DreamSkillProjectile.h"
+#include "DreamSkillPresentationComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Rendering/DrawElements.h"
+#include "UObject/UObjectIterator.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWrapBox.h"
+#include "Widgets/SLeafWidget.h"
+
+namespace UE::DreamSkill::Editor
+{
+	namespace ProfileView
+	{
+		static FSlateColor Tint(int32 I)
+		{
+			const FSlateColor Palette[] = { FStyleColors::Foreground, FStyleColors::AccentBlue, FStyleColors::AccentGreen,
+				FStyleColors::AccentPurple, FStyleColors::AccentRed, FStyleColors::AccentOrange, FStyleColors::AccentPink,
+				FStyleColors::AccentYellow, FStyleColors::AccentGreen, FStyleColors::AccentBlue };
+			return Palette[I % UE_ARRAY_COUNT(Palette)];
+		}
+
+		static FString Label(Profiling::EPhase Phase)
+		{
+			const TCHAR* Names[] = { TEXT("调度"), TEXT("执行"), TEXT("路由"), TEXT("动画"), TEXT("碰撞"),
+				TEXT("弹体"), TEXT("表现"), TEXT("独立空间"), TEXT("资源"), TEXT("网络") };
+			static_assert(UE_ARRAY_COUNT(Names) == Profiling::PhaseCount);
+			return Names[int32(Phase)];
+		}
+
+		static TSharedRef<SWidget> Row(const FString& Name, const FString& Right, const FSlateColor& Color)
+		{
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[Studio::Label(Name, Color, 10, true)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(5, 0)
+				[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Mono", 9)).Text(FText::FromString(Right))];
+		}
+
+		static double Percentile(const TArray<double>& Values, double Fraction)
+		{
+			return Values.Num() ? Values[FMath::Clamp(FMath::CeilToInt(Values.Num() * Fraction) - 1, 0, Values.Num() - 1)] : 0.;
+		}
+	}
+
+	class SProfileHistogram final : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SProfileHistogram) {}
+		SLATE_END_ARGS()
+		void Construct(const FArguments&) { SetToolTipText(INVTEXT("最近 240 帧，柱高为游戏线程独占计时；不同阶段使用下表颜色。")); }
+		void Update(const TArray<Profiling::FFrame>& Recent)
+		{
+			Frames.Reset();
+			Scale = .01;
+			for (int32 I = FMath::Max(Recent.Num() - 240, 0); I < Recent.Num(); ++I)
+			{
+				Frames.Add(Recent[I]);
+				Scale = FMath::Max(Scale, Recent[I].TotalSelfMs);
+			}
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(180, 92); }
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geo, const FSlateRect&, FSlateWindowElementList& Out,
+			int32 Layer, const FWidgetStyle& Style, bool) const override
+		{
+			const auto Size = Geo.GetLocalSize();
+			const auto* Brush = FCoreStyle::Get().GetBrush(TEXT("GenericWhiteBox"));
+			auto Bar = [&](int32 Z, float X, float Y, float W, float H, FSlateColor Color)
+			{
+				if (W <= 0.f || H <= 0.f) { return; }
+				FSlateDrawElement::MakeBox(Out, Layer + Z, Geo.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(FVector2f(X, Y))),
+					Brush, ESlateDrawEffect::None, Color.GetColor(Style));
+			};
+			Bar(0, 0, 0, Size.X, Size.Y, FStyleColors::Background);
+			for (int32 I = 1; I <= 3; ++I) { Bar(1, 0, I * Size.Y * .25f, Size.X, 1, FStyleColors::Recessed); }
+			const float Width = Size.X / FMath::Max(60, Frames.Num());
+			for (int32 I = 0; I < Frames.Num(); ++I)
+			{
+				float Y = Size.Y;
+				for (int32 P = 0; P < Profiling::PhaseCount; ++P)
+				{
+					const float H = float(Frames[I].Phases[P].SelfMs / Scale) * Size.Y;
+					Y -= H;
+					Bar(2, Size.X - Width * (Frames.Num() - I), Y, Width > 2.f ? Width - 1 : Width, H, ProfileView::Tint(P));
+				}
+			}
+			return Layer + 2;
+		}
+	private:
+		TArray<Profiling::FFrame> Frames;
+		double Scale = .01;
+	};
+
+	void SDskProfiler::Construct(const FArguments&)
+	{
+		Status = TEXT("计时覆盖本进程游戏线程，阶段去重。上限 600 帧。热点按整个采集期间的键名合并。");
+		ChildSlot
+		[
+			Studio::Surface(FStyleColors::Panel, SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SWrapBox).UseAllottedSize(true)
+				+ SWrapBox::Slot()
+				[
+					SNew(SButton).ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+					.IsEnabled_Lambda([this] { return !Profiling::FRecorder::Recording() || Session == Profiling::FRecorder::Recording(); })
+					.OnClicked_Lambda([this] { Toggle(); return FReply::Handled(); })
+					[SNew(STextBlock).Text_Lambda([this]
+					{
+						if (!Profiling::FRecorder::Recording()) { return INVTEXT("开始采集"); }
+						return Session == Profiling::FRecorder::Recording() ? INVTEXT("停止采集") : INVTEXT("其他工具正在采集");
+					})]
+				]
+				+ SWrapBox::Slot()[Studio::Tool("Icons.Save", TEXT("导出 JSON"), [this] { Export(); }, TEXT("保存已结束帧与热点，实时计数不写入历史。"))]
+				+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(8, 3)
+				[SNew(STextBlock).Font(Studio::Font(10, true)).Text_Lambda([this] { return FText::FromString(Summary); })]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(2, 6)
+			[SNew(STextBlock).AutoWrapText(true).Font(Studio::Font(9)).Text_Lambda([this] { return FText::FromString(Worlds); })]
+			+ SVerticalBox::Slot().FillHeight(1)
+			[
+				SNew(SScrollBox)
+				+ SScrollBox::Slot()[SAssignNew(Histogram, SProfileHistogram)]
+				+ SScrollBox::Slot().Padding(0, 6)
+				[
+					SNew(SWrapBox).UseAllottedSize(true)
+					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(396)[SAssignNew(Phases, SVerticalBox)]]
+					+ SWrapBox::Slot().FillEmptySpace(true)[SNew(SBox).MinDesiredWidth(358)[SAssignNew(Hotspots, SVerticalBox)]]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)
+			[SNew(STextBlock).AutoWrapText(true).Font(Studio::Font(9)).Text_Lambda([this] { return FText::FromString(Status); })],
+			FMargin(12, 6))
+		];
+		Refresh();
+	}
+
+	SDskProfiler::~SDskProfiler() { Stop(); }
+
+	void SDskProfiler::Stop()
+	{
+		if (Session) { Profiling::FRecorder::End(Session); Session = 0; }
+	}
+
+	void SDskProfiler::Toggle()
+	{
+		if (Session) { Stop(); }
+		else { Session = Profiling::FRecorder::Begin(); }
+		Refresh();
+	}
+
+	void SDskProfiler::Export()
+	{
+		const FString Folder = FPaths::ProjectSavedDir() / TEXT("DreamSkill/Profiles");
+		const FString File = Folder / (FGuid::NewGuid().ToString() + TEXT(".json"));
+		Status = IFileManager::Get().MakeDirectory(*Folder, true) && Profiling::FRecorder::Export(File)
+			? FPaths::ConvertRelativePathToFull(File) : TEXT("没有已完成的采样帧或目标目录不可写。");
+	}
+
+	void SDskProfiler::SnapshotWorlds()
+	{
+		int32 Actors = 0, Active = 0, Waiting = 0, Live = 0, Projectiles = 0, Scheduled = 0;
+		int32 Leases = 0, Queue = 0;
+		int64 Retained = 0, Pinned = 0;
+		for (TObjectIterator<UDreamSkillComponent> It; It; ++It)
+		{
+			if (It->IsRegistered() && It->GetWorld() && It->GetWorld()->IsGameWorld())
+			{
+				++Actors;
+				Active += It->IsActiveSkill();
+				Waiting += It->HasPending();
+			}
+		}
+		for (TObjectIterator<ADreamSkillProjectileActor> It; It; ++It)
+		{
+			if (!It->IsActorBeingDestroyed() && It->GetWorld() && It->GetWorld()->IsGameWorld()) { ++Projectiles; }
+		}
+		for (TObjectIterator<UDreamSkillPresentationComponent> It; It; ++It)
+		{
+			if (It->IsRegistered() && It->GetWorld() && It->GetWorld()->IsGameWorld() && It->IsPlaying()) { ++Live; }
+		}
+		for (TObjectIterator<UDreamSkillScheduler> It; It; ++It)
+		{
+			if (It->GetWorld() && It->GetWorld()->IsGameWorld()) { Scheduled += It->NumScheduled(); }
+		}
+		for (TObjectIterator<UDreamSkillResources> It; It; ++It)
+		{
+			if (!It->GetWorld() || !It->GetWorld()->IsGameWorld()) { continue; }
+			const auto Metrics = It->Stats();
+			Retained += Metrics.RetainedBytes;
+			Pinned += Metrics.PinnedBytes;
+			Leases += Metrics.Leases;
+			Queue += Metrics.Queued + Metrics.Loading;
+		}
+		Worlds = FString::Printf(TEXT("实时    ·    宿主 %d    活跃 %d    等待 %d    调度 %d    弹体 %d    演出 %d    |    加载 %d    租约 %d    估算持有 %.2f MiB    缓存 %.2f MiB"),
+			Actors, Active, Waiting, Scheduled, Projectiles, Live, Queue, Leases, Pinned / 1048576., Retained / 1048576.);
+	}
+
+	void SDskProfiler::Refresh()
+	{
+		using namespace ProfileView;
+		uint64 Count = 0, Dropped = 0;
+		Profiling::FRecorder::Read(Samples, Items, Count, Dropped);
+		Histogram->Update(Samples);
+		TArray<double> Values;
+		for (const auto& Frame : Samples) { Values.Add(Frame.TotalSelfMs); }
+		Values.Sort();
+		Summary = Samples.IsEmpty() ? TEXT("等待采集    ·    运行 PIE 或战斗沙盒后观察曲线")
+			: FString::Printf(TEXT("CPU  %.3f ms 中位    %.3f ms P95    %.3f ms 峰值    ·    %d / %llu 帧"),
+				Percentile(Values, .5), Percentile(Values, .95), Values.Last(), Samples.Num(), Count);
+		Phases->ClearChildren();
+		Hotspots->ClearChildren();
+		Phases->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("阶段 · 独占 ms"), TEXT("次数     P50     P95    单次峰值"), FStyleColors::Foreground)];
+		Hotspots->AddSlot().AutoHeight().Padding(6, 3)[Row(TEXT("会话热点"), TEXT("次数       累计 ms"), FStyleColors::Foreground)];
+		for (int32 I = 0; I < Profiling::PhaseCount; ++I)
+		{
+			Values.Reset();
+			uint64 Calls = 0;
+			double Peak = 0;
+			for (const auto& Frame : Samples)
+			{
+				const auto& Stage = Frame.Phases[I];
+				Calls += Stage.Calls;
+				Values.Add(Stage.SelfMs);
+				Peak = FMath::Max(Peak, Stage.PeakSelfMs);
+			}
+			Values.Sort();
+			Phases->AddSlot().AutoHeight().Padding(6, 2)[Row(Label(Profiling::EPhase(I)),
+				FString::Printf(TEXT("%7llu   %7.3f   %7.3f   %7.3f"), Calls, Percentile(Values, .5), Percentile(Values, .95), Peak), Tint(I))];
+		}
+		for (int32 I = 0; I < FMath::Min(10, Items.Num()); ++I)
+		{
+			const auto& Hot = Items[I];
+			Hotspots->AddSlot().AutoHeight().Padding(6, 2)
+			[Row(Label(Hot.Phase) + TEXT("    /    ") + Hot.Key.ToString(),
+				FString::Printf(TEXT("%8lld   %10.3f"), Hot.Calls, Hot.SelfMs), Tint(int32(Hot.Phase)))];
+		}
+		if (Dropped > 0) { Status = FString::Printf(TEXT("热点名称已达上限。%llu 次额外调用只进入阶段统计。"), Dropped); }
+	}
+
+	void SDskProfiler::Tick(const FGeometry& Geo, double Now, float Delta)
+	{
+		SCompoundWidget::Tick(Geo, Now, Delta);
+		if (Now >= InspectAt) { InspectAt = Now + 1.; SnapshotWorlds(); }
+		if (Now >= UpdateAt) { UpdateAt = Now + .25; Refresh(); }
+	}
+}

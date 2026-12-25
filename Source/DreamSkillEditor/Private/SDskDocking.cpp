@@ -7,6 +7,7 @@
 #include "SDskLiveDebugger.h"
 #include "SDskVariantPanel.h"
 #include "SDskContentAudit.h"
+#include "SDskProfiler.h"
 #include "SDskLoadoutPanel.h"
 #include "SDskPreview.h"
 #include "SDskReplay.h"
@@ -78,7 +79,8 @@ namespace UE::DreamSkill::Editor
 			{ "DreamSkill.Compiled", TEXT("编译结果"), "Details" },
 			{ "DreamSkill.Loadouts", TEXT("角色与武器"), "Skills" },
 			{ "DreamSkill.Variant", TEXT("技能变体"), "Action" },
-			{ "DreamSkill.Audit", TEXT("引用与校验"), "Files" }
+			{ "DreamSkill.Audit", TEXT("引用与校验"), "Files" },
+			{ "DreamSkill.Profiler", TEXT("技能性能"), "Timeline" }
 		};
 	}
 
@@ -129,6 +131,7 @@ namespace UE::DreamSkill::Editor
 		PaneContent[int32(EPane::Diagnostics)] = DiagnosticsPane();
 		PaneContent[int32(EPane::LiveDebugger)] = SNew(SDskLiveDebugger).Workspace(Document);
 		PaneContent[int32(EPane::Compiled)] = CompiledPane();
+		PaneContent[int32(EPane::Profiler)] = SAssignNew(Profiler, SDskProfiler);
 		PaneContent[int32(EPane::Audit)] = SAssignNew(AuditPanel, SDskContentAudit, SharedThis(this));
 		PaneContent[int32(EPane::Variant)] = SAssignNew(Variants, SDskVariantPanel)
 			.Workspace(Document).Selection_Lambda([this] { return Selected; })
@@ -177,6 +180,11 @@ namespace UE::DreamSkill::Editor
 						[PaneContent[I].ToSharedRef()];
 					Tab->SetOnTabActivated(SDockTab::FOnTabActivatedCallback::CreateSPLambda(SharedThis(this),
 						[this, I](TSharedRef<SDockTab>, ETabActivationCause) { Activated(EPane(I)); }));
+					if (EPane(I) == EPane::Profiler)
+					{
+						Tab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSPLambda(Profiler.ToSharedRef(),
+							[Panel = Profiler.ToWeakPtr()](TSharedRef<SDockTab>) { if (const auto Live = Panel.Pin()) { Live->Stop(); } }));
+					}
 					if (EPane(I) == EPane::Sandbox)
 					{
 						Tab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSPLambda(Battle.ToSharedRef(),
@@ -195,6 +203,7 @@ namespace UE::DreamSkill::Editor
 		if (!bPanesReady) { return; }
 		bPlaying = false;
 		Battle->Stop();
+		Profiler->Stop();
 		if (!bRestoring) { PaneManager->SavePersistentLayout(); }
 		for (const auto& Spec : Docking::Panes)
 		{
@@ -295,6 +304,8 @@ namespace UE::DreamSkill::Editor
 		}
 		DebugTabs.ExtendLayout(FTabId("DreamSkill.Diagnostics"), ELayoutExtensionPosition::After,
 			FTabManager::FTab(FTabId("DreamSkill.Audit"), ETabState::ClosedTab));
+		DebugTabs.ExtendLayout(FTabId("DreamSkill.Timeline"), ELayoutExtensionPosition::After,
+			FTabManager::FTab(FTabId("DreamSkill.Profiler"), ETabState::ClosedTab));
 		Layout->ProcessExtensions(DebugTabs);
 		auto Content = PaneManager->RestoreFrom(Layout, nullptr);
 		if (!Content && Layout != Default) { Content = PaneManager->RestoreFrom(Default, nullptr); }

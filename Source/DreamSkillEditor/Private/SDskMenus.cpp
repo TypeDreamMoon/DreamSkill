@@ -165,6 +165,7 @@ namespace UE::DreamSkill::Editor
 		AddStudioEntry(Menu, EStudioCommand::Forward, "Icons.ArrowRight", INVTEXT("向后逐帧查看"));
 		Menu.EndSection();
 		Menu.BeginSection("Run", INVTEXT("运行"));
+		Menu.AddMenuEntry(INVTEXT("技能性能"), INVTEXT("观察游戏线程的阶段耗时、执行热点和资源用量。"), Icons::Get("Timeline"), PaneAction(EPane::Profiler));
 		Menu.AddMenuEntry(INVTEXT("PIE 调试"), INVTEXT("选择运行中的角色，冻结、导出或模拟捕获的输入。"), Icons::Get("Replay"), PaneAction(EPane::LiveDebugger));
 		Menu.AddMenuEntry(INVTEXT("输入回放"), {}, Icons::Get("Replay"), PaneAction(EPane::Replay));
 		Menu.AddMenuEntry(INVTEXT("战斗沙盒"), INVTEXT("在独立世界中测试当前草稿"), Icons::Get("Duel"), PaneAction(EPane::Sandbox));

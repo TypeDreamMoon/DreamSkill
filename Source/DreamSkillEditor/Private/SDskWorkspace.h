@@ -25,7 +25,7 @@ class SWindow;
 
 namespace UE::DreamSkill::Editor
 {
-	namespace Tests { class FProductionWorkspace; class FCourtWorkspace; class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FTimelineLensTest; class FRoleDiagnostics; }
+	namespace Tests { class FProfilerPanels; class FProductionWorkspace; class FCourtWorkspace; class FStudioWorkflow; class FDockingWorkflow; class FAuthoringFlow; class FTimelineSelectionTest; class FTimelineLensTest; class FRoleDiagnostics; }
 	enum class EInsertClip : uint8;
 	enum class EClipCommand : uint8;
 	class SDskTimeline;
@@ -45,6 +45,7 @@ namespace UE::DreamSkill::Editor
 	class SDskVariantPanel;
 	class SDskLoadoutPanel;
 	class SDskContentAudit;
+	class SDskProfiler;
 	namespace Tests { class FRigWorkflow; }
 	namespace Tests { class FPairWorkspace; class FStarfallPreview; class FEffectsWorkspace; }
 
@@ -71,6 +72,7 @@ namespace UE::DreamSkill::Editor
 		friend class FTracksUICapture;
 		TWeakPtr<SWidget> WelcomeMark;
 		friend class Tests::FCourtWorkspace;
+		friend class Tests::FProfilerPanels;
 		friend class Tests::FProductionWorkspace;
 		friend class Tests::FStudioWorkflow;
 		friend class Tests::FDockingWorkflow;
@@ -89,10 +91,11 @@ namespace UE::DreamSkill::Editor
 		enum class EView { Preview, Graph, Source, Roles, Pair };
 		enum class ESide { Details, Replay };
 		TSharedRef<SWidget> HeaderBar();
-		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, LiveDebugger, Compiled, Loadouts, Variant, Audit, Count };
+		enum class EPane : uint8 { Skills, Files, Preview, Graph, Source, Details, Replay, Bindings, Duel, Timeline, Roles, Pair, Rig, Effects, Sandbox, Registered, Batch, Diagnostics, LiveDebugger, Compiled, Loadouts, Variant, Audit, Profiler, Count };
 		TSharedPtr<SDskVariantPanel> Variants;
 		TSharedPtr<SDskLoadoutPanel> LoadoutPanel;
 		TSharedPtr<SDskContentAudit> AuditPanel;
+		TSharedPtr<SDskProfiler> Profiler;
 		void ReviewSources(bool bAtCaret);
 		bool ProductionPending() const;
 		void ProductionMenu(FMenuBuilder& Menu);

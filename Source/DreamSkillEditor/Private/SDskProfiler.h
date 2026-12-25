@@ -1,0 +1,40 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "DreamSkillProfiler.h"
+#include "Widgets/SCompoundWidget.h"
+
+class SVerticalBox;
+
+namespace UE::DreamSkill::Editor
+{
+	namespace Tests { class FProfilerPanels; }
+	class SProfileHistogram;
+
+	/** Statistics are process-wide. This panel stops only a recorder which it started. */
+	class SDskProfiler final : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SDskProfiler) {}
+		SLATE_END_ARGS()
+		void Construct(const FArguments&);
+		virtual ~SDskProfiler() override;
+		virtual void Tick(const FGeometry& Geo, double Now, float Delta) override;
+		void Stop();
+
+	private:
+		friend class Tests::FProfilerPanels;
+		void Toggle();
+		void Refresh();
+		void SnapshotWorlds();
+		void Export();
+		TSharedPtr<SProfileHistogram> Histogram;
+		TSharedPtr<SVerticalBox> Phases, Hotspots;
+		TArray<Profiling::FFrame> Samples;
+		TArray<Profiling::FHotspot> Items;
+		FString Summary, Worlds, Status;
+		uint64 Session = 0;
+		double UpdateAt = 0., InspectAt = 0.;
+	};
+}
