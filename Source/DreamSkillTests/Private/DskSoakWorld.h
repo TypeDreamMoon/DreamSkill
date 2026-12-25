@@ -25,7 +25,7 @@ namespace UE::DreamSkill::Tests::Soak
 		double SimSeconds = 0.;
 		TArray<FWatch> Retired;
 
-		bool Batch(int32 Limit, double BudgetSeconds, FString& Error);
+		bool Batch(int32 Limit, double BudgetSeconds, FString& Error, bool bForceMidWorldGc = false);
 		bool CheckCollection(FString& Error);
 	};
 }

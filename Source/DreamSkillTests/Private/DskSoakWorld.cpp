@@ -19,7 +19,7 @@
 
 namespace UE::DreamSkill::Tests::Soak
 {
-	bool FWorldRun::Batch(int32 Limit, double BudgetSeconds, FString& Error)
+	bool FWorldRun::Batch(int32 Limit, double BudgetSeconds, FString& Error, bool bForceMidWorldGc)
 	{
 		// The wrapper emulates gameplay frames and restores GFrameCounter at EndPlay.
 		// Keep its entire lifetime inside this call, never across editor frames.
@@ -77,6 +77,20 @@ namespace UE::DreamSkill::Tests::Soak
 		Track(Clock);
 		Track(Cache);
 
+		const TWeakObjectPtr<UDskAsyncTestBackend> Observer(Backend);
+		const TWeakObjectPtr<UDreamSkillSet> Source(PairSet);
+		auto CollectInGap = [&]
+		{
+			if (!bForceMidWorldGc) { return true; }
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+			// Probe via serials before calling into either object. The actor,
+			// registered components and world subsystems have no test-side pins.
+			for (int32 I = Retired.Num() - 10; I < Retired.Num(); ++I)
+			{
+				if (!Retired[I].Object.IsValid()) { return false; }
+			}
+			return Observer.IsValid() && Source.IsValid();
+		};
 		auto Table = MakeShared<FDreamSkillLeaseTable>();
 		// A shared capture remains safe even if the world aborts at a failed assertion.
 		const auto ImpactCount = MakeShared<int32>(0);
@@ -111,6 +125,7 @@ namespace UE::DreamSkill::Tests::Soak
 		{
 			return Fail(TEXT("idle warmup scheduled unexpected work"));
 		}
+		if (!CollectInGap()) { return Fail(TEXT("warmup collected a live fixture object")); }
 		// Use a real streamable path, but never block a world on completion.
 		// Both ready and in-flight entries must relinquish their leases on teardown.
 		const FSoftObjectPath Asset(TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -167,6 +182,7 @@ namespace UE::DreamSkill::Tests::Soak
 
 		// Alternate pending and active EndPlay. Do not manually release the last
 		// actor's role, resource lease or scheduler slot to make this test pass.
+		if (!CollectInGap()) { return Fail(TEXT("collection before re-equip lost the asset or adapter")); }
 		if (!Equip()) { return Fail(TEXT("equip for teardown")); }
 		// From here the live host owns its equipped adapter. Neither fixture
 		// pin nor the asset definition is needed for the actual teardown.
@@ -178,6 +194,16 @@ namespace UE::DreamSkill::Tests::Soak
 		if (Result != (bPending ? EDreamSkillResult::Pending : EDreamSkillResult::CommittedRunning)
 			|| Table->Num() != 1 || Clock->NumScheduled() != 1) { return Fail(TEXT("arm teardown")); }
 		++RoleAcquires;
+		if (bForceMidWorldGc)
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+			// The asset must be collectible now. The live adapter must not be.
+			if (Source.IsValid(true, true) || !Observer.IsValid() || !Backend->bEquipped ||
+				!Host->IsWorldScheduled() || Table->Num() != 1)
+			{
+				return Fail(TEXT("host lifetime is not independent of the test fixture"));
+			}
+		}
 		const FGuid PendingId = Backend->Last.RequestId;
 		Dispatches += Clock->NumDispatches();
 		Visits += Clock->NumVisits();
@@ -222,6 +248,23 @@ namespace UE::DreamSkill::Tests::Soak
 		}
 		Retired.Reset();
 		return Survivors == 0;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskSoakMidWorldCollection, "DreamSkill.Stability.MidWorldGC",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDskSoakMidWorldCollection::RunTest(const FString&)
+	{
+		FWorldRun Run;
+		FString Error;
+		if (!Run.Routes.Prepare(Error) || !Run.Batch(3, MAX_dbl, Error, true) ||
+			!Run.Batch(6, MAX_dbl, Error, true) || !Run.CheckCollection(Error))
+		{
+			AddError(Error);
+			return false;
+		}
+		return TestTrue(TEXT("Active and pending EndPlay release all probes after fixture pins are gone"),
+			Run.EndPlayAborts == 1 && Run.Collected == 20 && !Run.Survivors && !Run.ResidualRoles && !Run.ResidualHandles);
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDskSoakWorldLifecycle, "DreamSkill.Stability.WorldLifecycle",
