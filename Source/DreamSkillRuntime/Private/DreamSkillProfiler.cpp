@@ -2,6 +2,7 @@
 
 #include "DreamSkillProfiler.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMemory.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
@@ -31,6 +32,7 @@ namespace UE::DreamSkill::Profiling
 			uint64 Next = 0, Token = 0, Count = 0, Unattributed = 0;
 			FScope* Active = nullptr;
 			uint64 Boundary = 0;
+			uint64 InitialMemory = 0, FinalMemory = 0;
 			FFrame Current;
 			TArray<FFrame> History;
 			TMap<FName, FHotspot> Keys[PhaseCount];
@@ -111,6 +113,7 @@ namespace UE::DreamSkill::Profiling
 		Stream.Unattributed = 0;
 		Stream.History.Reset(Capacity);
 		Stream.Current = {};
+		Stream.InitialMemory = Stream.FinalMemory = FPlatformMemory::GetStats().UsedPhysical;
 		for (auto& Keys : Stream.Keys) { Keys.Reset(); }
 		Stream.Boundary = FPlatformTime::Cycles64();
 		Stream.FrameHook = FCoreDelegates::OnEndFrame.AddLambda([] { if (Stream.Token) { Stream.Flush(); } });
@@ -129,6 +132,7 @@ namespace UE::DreamSkill::Profiling
 		{
 			if (Sample.Calls) { Stream.Flush(); break; }
 		}
+		Stream.FinalMemory = FPlatformMemory::GetStats().UsedPhysical;
 		Stream.Token = 0;
 		Stream.Active = nullptr;
 		return true;
@@ -172,6 +176,8 @@ namespace UE::DreamSkill::Profiling
 		W->WriteValue(TEXT("schema"), TEXT("DreamSkill.Profile.1"));
 		W->WriteValue(TEXT("thread"), TEXT("GameThread"));
 		W->WriteValue(TEXT("scope"), TEXT("Process. Self times exclude nested DreamSkill scopes. Frame intervals are wall time."));
+		W->WriteValue(TEXT("processResidentStartBytes"), Stream.InitialMemory);
+		W->WriteValue(TEXT("processResidentEndBytes"), Stream.Token ? uint64(FPlatformMemory::GetStats().UsedPhysical) : Stream.FinalMemory);
 		W->WriteValue(TEXT("closedFrames"), Total);
 		W->WriteValue(TEXT("retainedFrames"), Frames.Num());
 		W->WriteValue(TEXT("unattributedCalls"), Dropped);
