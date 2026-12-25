@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillCameraSampler.h"
+#include "DskTestExamples.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "DreamSkillComponent.h"
@@ -79,7 +80,7 @@ namespace UE::DreamSkill::Tests::RigPlayback
 		{
 			Compiler::FCompiledSet Draft;
 			TArray<Compiler::FIssue> Issues;
-			const FString Source = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/CameraRig/CameraRig.dsks");
+			const FString Source = UE::DreamSkill::Tests::ExampleRoot() / TEXT("CameraRig/CameraRig.dsks");
 			auto Report = [&]()
 			{
 				for (const auto& Issue : Issues) { Test.AddError(Issue.File + TEXT(" ") + Issue.Diagnostic.Message); }

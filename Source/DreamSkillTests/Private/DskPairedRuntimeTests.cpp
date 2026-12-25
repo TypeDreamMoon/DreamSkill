@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillPairParticipant.h"
+#include "DskTestExamples.h"
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "DreamSkillComponent.h"
@@ -81,7 +82,7 @@ namespace UE::DreamSkill::Tests::Pairs
 		{
 			Compiler::FCompiledSet Compiled;
 			TArray<Compiler::FIssue> Issues;
-			if (!Compiler::CompileSet(FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Paired/Paired.dsks"), Compiled, Issues) ||
+			if (!Compiler::CompileSet(UE::DreamSkill::Tests::ExampleRoot() / TEXT("Paired/Paired.dsks"), Compiled, Issues) ||
 				!Compiler::PublishSet(Compiled, TEXT("/Game/PairRuntimeProbe"), false, Set, Issues))
 			{
 				Test.AddError(Issues.Num() ? Issues[0].Diagnostic.Message : TEXT("Paired examples failed publication"));

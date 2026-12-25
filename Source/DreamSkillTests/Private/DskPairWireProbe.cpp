@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DskPairWireProbe.h"
+#include "DskTestExamples.h"
 #include "DreamSkillComponent.h"
 #include "DreamSkillLeases.h"
 #include "DreamSkillMinimalBackend.h"
@@ -123,7 +124,7 @@ bool ADskPairWireMode::Arm(APlayerController* Player)
 	Compiler::FCompiledSet Compiled;
 	TArray<Compiler::FIssue> Issues;
 	UDreamSkillSet* Set = nullptr;
-	const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Paired/Paired.dsks");
+	const FString Path = UE::DreamSkill::Tests::ExampleRoot() / TEXT("Paired/Paired.dsks");
 	if (!Compiler::CompileSet(Path, Compiled, Issues) ||
 		!Compiler::PublishSet(Compiled, TEXT("/Game/PairWireProbe"), false, Set, Issues)) { return false; }
 

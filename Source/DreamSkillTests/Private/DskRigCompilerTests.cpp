@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillCompiler.h"
+#include "DskTestExamples.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "DskPublish.h"
@@ -19,7 +20,7 @@ namespace UE::DreamSkill::Tests::RigCompiler
 
 	bool FRigExamples::RunTest(const FString& Parameters)
 	{
-		const FString Folder = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/CameraRig");
+		const FString Folder = UE::DreamSkill::Tests::ExampleRoot() / TEXT("CameraRig");
 		FCompiledSet Set;
 		TArray<FIssue> Issues;
 		UDreamSkillSet* Asset = nullptr;

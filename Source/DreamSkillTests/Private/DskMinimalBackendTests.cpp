@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillMinimalBackend.h"
+#include "DskTestExamples.h"
 #include "DreamSkillComponent.h"
 #include "DreamSkillLeases.h"
 #include "DreamSkillRoles.h"
@@ -102,7 +103,7 @@ namespace UE::DreamSkill::Tests::Minimal
 		{
 			Compiler::FCompiledSet Compiled;
 			TArray<Compiler::FIssue> Issues;
-			const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Minimal/Minimal.dsks");
+			const FString Path = UE::DreamSkill::Tests::ExampleRoot() / TEXT("Minimal/Minimal.dsks");
 			if (!Compiler::CompileSet(Path, Compiled, Issues) ||
 				!Compiler::PublishSet(Compiled, TEXT("/Game/DreamSkillMinimalTest"), false, Set, Issues))
 			{

@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillCompiler.h"
+#include "DskTestExamples.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 
@@ -14,7 +15,7 @@ namespace UE::DreamSkill::Tests::Compatibility
 	{
 		auto Verify = [&](const TCHAR* Name, int32 Actions, int32 Clips, int32 Routes, int32 Stages)
 		{
-			const FString Path = FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples") / Name / (FString(Name) + TEXT(".dsks"));
+			const FString Path = UE::DreamSkill::Tests::ExampleRoot() / Name / (FString(Name) + TEXT(".dsks"));
 			Compiler::FCompiledSet Data;
 			TArray<Compiler::FIssue> Issues;
 			if (!Compiler::CompileSet(Path, Data, Issues))

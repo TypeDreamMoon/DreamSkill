@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillCompiler.h"
+#include "DskTestExamples.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "DskPublish.h"
@@ -15,7 +16,7 @@ namespace UE::DreamSkill::Tests::PairCompiler
 
 	static FString Examples()
 	{
-		return FPaths::ProjectPluginsDir() / TEXT("DreamSkill/Examples/Paired");
+		return UE::DreamSkill::Tests::ExampleRoot() / TEXT("Paired");
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPairedExamples, "DreamSkill.Compiler.Paired.Examples",
