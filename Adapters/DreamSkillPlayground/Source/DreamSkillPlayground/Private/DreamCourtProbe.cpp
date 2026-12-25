@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCourt.h"
+#include "CourtGPUProbe.h"
 #include "DreamCourtAnim.h"
 #include "DreamSkillComponent.h"
 #include "DreamSkillPresentationComponent.h"
@@ -28,6 +29,7 @@ void ADreamCourtMode::Screenshot(const FString& Label)
 void ADreamCourtMode::Probe(float Seconds)
 {
 #if !UE_BUILD_SHIPPING
+	if ((Frame == 1 || GPUProbe) && !FCourtGPUProbe::Tick(*this, Hero->Show->SpaceStatus(PC))) { return; }
 	BeatTime+=Seconds;
 	auto Next = [this]() { BeatTime=0; ++Beat; };
 	auto At = [this](float T) { return BeatTime >= T; };
@@ -42,6 +44,7 @@ void ADreamCourtMode::Probe(float Seconds)
 	{
 		UE_LOG(LogTemp,Error,TEXT("DSKCOURT FAIL %s step=%d actor=%s local=%.0f enemy=%s hp=%.1f dist=%.1f"),
 			Message, Beat,*Hero->Move.ToString(),Hero->Local,*Boss->Move.ToString(),Boss->State.Health,Hero->GetDistanceTo(Boss));
+		FCourtGPUProbe::Finish(*this, Message);
 		bProbe=false;
 		FPlatformMisc::RequestExitWithStatus(false,42);
 	};
@@ -246,6 +249,7 @@ void ADreamCourtMode::Probe(float Seconds)
 	case 29:
 		if (At(.26f))
 		{
+			if (!FCourtGPUProbe::Finish(*this)) { return; }
 			UE_LOG(LogTemp,Display,TEXT("DSKCOURT PASS cooked=%d frames=%d contacts=%d executions=%d nova=%d prismFrames=%d"),
 				int32(FPlatformProperties::RequiresCookedData()),Frame,Events.FindRef("Hit"),Events.FindRef("ExecutionHit"),Events.FindRef("NovaHit"),Events.FindRef("Prism"));
 			bProbe=false;

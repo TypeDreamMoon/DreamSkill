@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCourt.h"
+#include "CourtGPUProbe.h"
 #include "DreamSkillComponent.h"
 #include "DreamSkillPresentationComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -16,12 +17,14 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 	{
 		UE_LOG(LogTemp,Error,TEXT("DSKCOURT FAIL cinematic %s beat=%d actor=%s time=%.1f enemyHp=%.1f"),
 			Why,Beat,*Hero->Move.ToString(),Hero->Local,Boss->State.Health);
+		FCourtGPUProbe::Finish(*this, Why);
 		bProbe=false;
 		FPlatformMisc::RequestExitWithStatus(false,43);
 	};
 	const bool Lance = Hero->bLance;
 	const FString Prefix = Lance ? TEXT("Sol") : TEXT("Lyra");
 	const auto Space = Hero->Show->SpaceStatus(PC);
+	if (!FCourtGPUProbe::Tick(*this, Space)) { return; }
 	const auto Restored = [&]()
 	{
 		return !Hero->Show->IsViewing(PC) && !PC->IsMoveInputIgnored() && !PC->IsLookInputIgnored() &&
@@ -39,7 +42,11 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 	if (BeatTime>6) { Fail(TEXT("timeout")); return; }
 	if (Hero->Move=="Ultimate" && Beat<8)
 	{
-		if (Space.bFallback || Hero->bSkip) { Fail(TEXT("unplanned fallback")); return; }
+		if (Hero->bSkip || (Space.bFallback && (!GPUProbe || !GPUProbe->ExpectedFallback(Space))))
+		{
+			Fail(TEXT("unplanned fallback"));
+			return;
+		}
 		Shot(290,TEXT("Draw"));
 		Shot(766,TEXT("Rise"));
 		Shot(1080,TEXT("Eclipse"));
@@ -102,7 +109,9 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 			const int32 Count = Lance?2:1;
 			UE_LOG(LogTemp,Display,TEXT("DSKCOURT return=%s shows=%d hides=%d matched=%d cm=%.3f bones=%.3f grip=%.3f bytes=%lld"),
 				*Prefix,Space.Shows,Space.Hides,int32(Space.bMatched),Space.ReturnErrorCm,Space.BoneErrorCm,Space.WeaponErrorCm,Space.Bytes);
-			if (!Restored() || Space.Shows!=1 || Space.Hides!=1 || !Space.bMatched ||
+			const bool bExpected = GPUProbe ? GPUProbe->VerifyReturn(Lance, Space)
+				: (Space.Shows == 1 && Space.Hides == 1 && Space.bMatched);
+			if (!Restored() || !bExpected ||
 				Events.FindRef("NovaHit")!=Count || Hero->Energy!=0 || Boss->State.Health!=(Lance?157.f:495.f))
 			{ Fail(TEXT("return")); return; }
 			Next();
@@ -168,6 +177,7 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 	case 16:
 		if (BeatTime>.13f)
 		{
+			if (!FCourtGPUProbe::Finish(*this)) { return; }
 			UE_LOG(LogTemp,Display,TEXT("DSKCOURT PASS cinema cooked=%d frames=%d nova=%d executions=%d"),
 				int32(FPlatformProperties::RequiresCookedData()),Frame,Events.FindRef("NovaHit"),Events.FindRef("ExecutionHit"));
 			bProbe=false;
