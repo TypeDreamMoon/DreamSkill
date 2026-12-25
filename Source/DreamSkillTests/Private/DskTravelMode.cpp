@@ -139,10 +139,10 @@ bool ADskTravelMode::EquipProbe()
 	auto& Action = Skill->Definition.Actions.AddDefaulted_GetRef();
 	Action.Id = Skill->Definition.Entry;
 	Action.DurationMs = 120000;
-	auto& Role = Set->RoleDeclarations.Add(TEXT("Partner"));
-	Role.Name = Role.Source = TEXT("Partner");
-	Role.Access = EDreamSkillRoleAccess::Write;
-	Role.bExplicit = true;
+	auto& Binding = Set->RoleDeclarations.Add(TEXT("Partner"));
+	Binding.Name = Binding.Source = TEXT("Partner");
+	Binding.Access = EDreamSkillRoleAccess::Write;
+	Binding.bExplicit = true;
 	auto* Partner = Game->SpawnActor<AActor>();
 	if (!Partner) { return false; }
 	Table = MakeShared<FDreamSkillLeaseTable>();
