@@ -145,7 +145,8 @@ namespace UE::DreamSkill::Tests::Scale
 		}
 
 		TArray<FRun> Runs;
-		bool bSchedulerFirst = true;
+		// Paired processes can invert every population's order to expose warmup bias.
+		bool bSchedulerFirst = !FParse::Param(FCommandLine::Get(), TEXT("DreamSkillScaleReverse"));
 		for (const int32 Units : {1, 10, 50, 100, 200, 500})
 		{
 			for (int32 Active : {Units, Units == 500 ? 50 : 0})
