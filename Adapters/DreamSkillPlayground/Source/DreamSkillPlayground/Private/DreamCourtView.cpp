@@ -16,8 +16,30 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
+void ADreamCourtFighter::DropPrismPlan()
+{
+	if (!PlannedPrismAnchor.IsSet()) { return; }
+	PlannedPrismAnchor.Reset();
+	if (Show && Court && Court->PC) { Show->CancelPrewarm(Court->PC); }
+}
+
+void ADreamCourtFighter::PlanPrism()
+{
+	// Only a scheduled presentation has advance notice. Free play keeps immediate input.
+	if (bEnemy || !Partner || !Show || !Court || !Court->PC || !Move.IsNone() ||
+		State.Health <= 0.f || State.Stun > 0.f || State.Broken > 0.f || bCaught) { return; }
+	if (Court->bLock) { Face(Partner); }
+	BindPrism();
+	// Remember a declined request as well. The same action consumes its fallback
+	// instead of silently retrying and granting the renderer a fresh deadline.
+	PlannedPrismAnchor.Emplace(GetActorTransform());
+	PrismPlanExpiry = Clock + .75;
+	Show->PrewarmSpace(Court->PC, TEXT("Ultimate"), TEXT("Cast"));
+}
+
 void ADreamCourtFighter::BindPrism()
 {
+	DropPrismPlan();
 	auto* PC = Court->PC.Get();
 	if (!PC || !PC->IsLocalController()) { return; }
 	Show->SetViewer(PC, EDreamSkillViewPolicy::Full);

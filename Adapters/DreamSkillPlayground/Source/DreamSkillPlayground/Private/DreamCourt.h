@@ -39,6 +39,10 @@ public:
 	bool ReadyToFinish() const;
 	void Face(AActor* Other);
 	void BindPrism();
+	void PlanPrism();
+	void DropPrismPlan();
+	TOptional<FTransform> PlannedPrismAnchor;
+	double PrismPlanExpiry = 0.;
 	void UpdateWeapon();
 	void StartExecution();
 	void ReleaseExecution();

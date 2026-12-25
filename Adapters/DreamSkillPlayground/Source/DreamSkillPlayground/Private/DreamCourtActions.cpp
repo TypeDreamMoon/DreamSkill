@@ -49,6 +49,7 @@ void ADreamCourtFighter::SkipPerformance()
 
 void ADreamCourtFighter::CancelMove()
 {
+	DropPrismPlan();
 	EndScore();
 	if (Move == TEXT("Execute")) { ReleaseExecution(); }
 	if (Skills->IsActiveSkill()) { Skills->Stop(Skills->Current(),true); }
@@ -102,9 +103,24 @@ bool ADreamCourtFighter::StartMove(FName Intent)
 	}
 	if (Intent == TEXT("Ultimate"))
 	{
-		BindPrism();
-		Show->PrewarmSpace(Court->PC, Intent, TEXT("Cast"));
+		const bool bReuse = PlannedPrismAnchor.IsSet() && Clock <= PrismPlanExpiry &&
+			GetActorTransform().Equals(PlannedPrismAnchor.GetValue(), .01);
+#if !UE_BUILD_SHIPPING
+		if (PlannedPrismAnchor.IsSet())
+		{
+			const auto Space = Show->SpaceStatus(Court->PC);
+			UE_LOG(LogTemp, Display, TEXT("DSKCOURT planned reuse=%d ready=%d captures=%d rejected=%d fallback=%d"),
+				int32(bReuse), int32(Space.bReady), Space.Captures, Space.Rejected, int32(Space.bFallback));
+		}
+#endif
+		if (bReuse) { PlannedPrismAnchor.Reset(); }
+		else
+		{
+			BindPrism();
+			Show->PrewarmSpace(Court->PC, Intent, TEXT("Cast"));
+		}
 	}
+	else { DropPrismPlan(); }
 	const auto Reply = Skills->Request(Intent);
 	if (!Reply.Committed())
 	{
@@ -203,6 +219,7 @@ void ADreamCourtFighter::Step(float Seconds)
 	CustomTimeDilation = Dt>0 ? 1.f : .001f;
 	GetMesh()->bPauseAnims = Dt<=0;
 	Clock += Dt;
+	if (PlannedPrismAnchor.IsSet() && Clock > PrismPlanExpiry) { DropPrismPlan(); }
 	HitFlash = FMath::Max(0.f, HitFlash-Seconds);
 	UpdateWeapon();
 	if (State.Health<=0)
