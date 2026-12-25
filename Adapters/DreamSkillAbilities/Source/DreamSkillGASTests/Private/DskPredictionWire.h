@@ -30,8 +30,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDreamSkillRouter> Router;
 	UPROPERTY(Transient) TObjectPtr<UDreamSkillNetComponent> Link;
 	UFUNCTION(Server, Reliable) void ServerRefill();
-	UFUNCTION(Client, Reliable) void ClientRetry();
-	UFUNCTION(Server, Reliable) void ServerReconciled();
+	UFUNCTION(Client, Reliable) void ClientRetry(FGuid Retired);
+	UFUNCTION(Server, Reliable) void ServerReconciled(FGuid Rejected);
 	UFUNCTION(Client, Reliable) void ClientFinish();
 
 	bool bEnabled = false, bRefilled = false, bReported = false;

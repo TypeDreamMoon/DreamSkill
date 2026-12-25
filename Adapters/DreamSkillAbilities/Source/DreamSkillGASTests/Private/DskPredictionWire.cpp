@@ -17,6 +17,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "StateTree.h"
+#include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::DreamSkill::Tests::Prediction
 {
@@ -149,7 +151,7 @@ void ADskPredictionPeer::BeginPlay()
 			&& Predicted.State == State.State && !Predicted.Prediction.IsValid() && Predicted.Unresolved == 0)
 		{
 			++Replies;
-			ServerReconciled();
+			ServerReconciled(PriorSession);
 			return;
 		}
 		UE::DreamSkill::Tests::Prediction::Fail(TEXT("unexpected resolution: ") + Reason.ToString());
@@ -185,14 +187,37 @@ void ADskPredictionPeer::ServerRefill_Implementation()
 	}
 	bRefilled = true;
 	Attributes->SetMana(100.f);
-	ClientRetry();
+	ClientRetry(PriorSession);
 }
 
-void ADskPredictionPeer::ClientRetry_Implementation()
+void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired)
 {
 	if (!bEnabled || HasAuthority() || Replies != 1) { return; }
 	Press = Link->PredictInput(TEXT("IA_Light"));
 	Release = Link->PredictInput(TEXT("IA_Light"), true);
+	if (Retired.IsValid())
+	{
+		// A real previous connection supplied this ID. Inject its stale receipt locally
+		// before any new server round can resolve the same sequence on this client.
+		const auto Before = Link->Snapshot();
+		auto Old = Before;
+		Old.Session = Retired;
+		auto* Function = Link->FindFunctionChecked(TEXT("ClientResult"));
+		FStructOnScope Params(Function);
+		auto* Memory = Params.GetStructMemory();
+		FindFProperty<FUInt32Property>(Function, TEXT("Sequence"))->SetPropertyValue_InContainer(Memory, 2);
+		*FindFProperty<FStructProperty>(Function, TEXT("Result"))->ContainerPtrToValuePtr<FDreamSkillNetState>(Memory) = Old;
+		Link->ProcessEvent(Function, Memory);
+		if (Replies != 1 || Before.Session == Retired || Before.Session != Link->Snapshot().Session ||
+			Link->PresentationCursor().Unresolved != 2)
+		{
+			UE::DreamSkill::Tests::Prediction::Fail(TEXT("receipt from prior connection crossed sessions"));
+			return;
+		}
+		PriorSession = Retired;
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED STALE PASS previous=%s active=%s unresolved=2"),
+			*Retired.ToString(), *Before.Session.ToString());
+	}
 	const auto Cursor = Link->PresentationCursor();
 	if (!Press.IsValid() || !Release.IsValid() || Cursor.Replayed != 2 || Cursor.Prediction != Release ||
 		Cursor.State != TEXT("Sword.A2") || Host->IsActiveSkill())
@@ -201,11 +226,11 @@ void ADskPredictionPeer::ClientRetry_Implementation()
 	}
 }
 
-void ADskPredictionPeer::ServerReconciled_Implementation()
+void ADskPredictionPeer::ServerReconciled_Implementation(FGuid Rejected)
 {
 	using namespace UE::DreamSkill::Tests::Prediction;
 	if (!bEnabled || !HasAuthority() || !Local(GetNetConnection())) { return; }
-	if (!bRefilled || bReported || Started != 1 || Entered != 2 || Attributes->GetMana() != 95.f || Router->ConsumedInputs() != 2)
+	if (Rejected != PriorSession || !bRefilled || bReported || Started != 1 || Entered != 2 || Attributes->GetMana() != 95.f || Router->ConsumedInputs() != 2)
 	{
 		Fail(FString::Printf(TEXT("unexpected accounting starts=%d entered=%d mana=%.1f consumed=%d"),
 			Started, Entered, Attributes->GetMana(), Router->ConsumedInputs()));
