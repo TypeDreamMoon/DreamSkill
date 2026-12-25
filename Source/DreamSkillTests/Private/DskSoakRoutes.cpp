@@ -163,9 +163,11 @@ namespace UE::DreamSkill::Tests::Soak
 		case 1:
 		{
 			Backend.bPending = true;
-			if (!At(90, TEXT("Edge.First"), TEXT("IA_Attack")) || !Host.HasPending()) { return false; }
+			if (!At(90, TEXT("Edge.First"), TEXT("IA_Attack"))) { return false; }
+			if (!Host.HasPending()) { Error = TEXT("Expected the backend to reserve a branch before death."); return false; }
 			const auto Ticket = Backend.Last;
-			if (!Router.Push(TEXT("Combat.Stagger"), 100) || !At(100, TEXT("Dead"), TEXT("Combat.Death"))) { return false; }
+			if (!Router.Push(TEXT("Combat.Stagger"), 100)) { Error = TEXT("Stagger was not queued."); return false; }
+			if (!At(100, TEXT("Dead"), TEXT("Combat.Death"))) { return false; }
 			Backend.Resolve(Ticket, EDreamSkillResult::CommittedRunning);
 			if (!At(110, TEXT("Dead"))) { return false; }
 			if (!Backend.Aborts.Contains(Ticket.RequestId) || Host.IsActiveSkill() || Host.HasPending() ||

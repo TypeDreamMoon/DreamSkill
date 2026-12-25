@@ -12,6 +12,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/WorldSettings.h"
 #include "Tests/AutomationCommon.h"
 #include "UObject/GarbageCollection.h"
 
@@ -32,6 +34,8 @@ namespace UE::DreamSkill::Tests::Soak
 		};
 		if (!World.CreateTestWorld(EWorldType::Game)) { return Fail(TEXT("create")); }
 		auto* Game = World.GetTestWorld();
+		// Never boot the project's playable map or its default game mode in the probe.
+		Game->GetWorldSettings()->DefaultGameMode = AGameModeBase::StaticClass();
 		auto* Pawn = Game->SpawnActor<AActor>();
 		auto* Partner = Game->SpawnActor<AActor>();
 		auto* Clock = Game->GetSubsystem<UDreamSkillScheduler>();
@@ -91,6 +95,10 @@ namespace UE::DreamSkill::Tests::Soak
 			return true;
 		};
 
+		if (!Tick(.016f) || Clock->NumScheduled() || Clock->NumVisits() || Clock->IsDispatchEnabled())
+		{
+			return Fail(TEXT("idle warmup scheduled unexpected work"));
+		}
 		// Use a real streamable path, but never block a world on completion.
 		// Both ready and in-flight entries must relinquish their leases on teardown.
 		const FSoftObjectPath Asset(TEXT("/Engine/BasicShapes/Cube.Cube"));
