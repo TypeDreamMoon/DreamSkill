@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillSpacePlayer.h"
+#include "DreamSkillProfiler.h"
 #include "DreamSkillEffectPlayer.h"
 #include "DreamSkillCameraSampler.h"
 #include "DreamSkillRealm.h"
@@ -43,7 +44,8 @@ struct FDreamSkillSpaceRun
 	TWeakObjectPtr<APlayerController> Viewer;
 	TWeakPtr<FDreamSkillViewer> Host;
 	FDreamSkillSpaceStatus Info;
-	double Started = 0.;
+	double Started = 0., MaxReadyMs = 0.;
+	uint64 BudgetTicket = 0;
 	uint64 LastTicket = 0;
 	int32 At = 0, Presented = INDEX_NONE, BlendMs = 0;
 	bool bBuilt = false, bBusy = false, bClosing = false;
@@ -72,6 +74,12 @@ struct FDreamSkillSpaceRun
 		Realm.Hide();
 		Shot.Stop();
 		Realm.Release();
+		if (Binding.Budget && BudgetTicket)
+		{
+			Binding.Budget->Release(BudgetTicket);
+			BudgetTicket = 0;
+			Info.ReservedBytes = 0;
+		}
 		Stats();
 		Info.bShown = Info.bReady = false;
 	}
@@ -189,10 +197,30 @@ struct FDreamSkillSpaceRun
 		return !bClosing;
 	}
 
+	void Miss(const TCHAR* Reason)
+	{
+		if (bClosing || Info.bTimedOut) { return; }
+		Info.bTimedOut = true;
+		Info.BudgetReason = TEXT("FirstFrameDeadline");
+		if (Binding.Budget) { Binding.Budget->RecordReady(BudgetTicket, true); }
+		Fallback(Reason);
+	}
+
+	bool Expired()
+	{
+		if (!Info.bReady && MaxReadyMs > 0. && (FPlatformTime::Seconds() - Started) * 1000. >= MaxReadyMs)
+		{
+			Miss(TEXT("Presentation exceeded its wall-clock warmup budget"));
+			return true;
+		}
+		return false;
+	}
+
 	void Warm()
 	{
 		if (Info.bReady || !Realm.WorldReady()) { return; }
 		if (!bBuilt && !Build()) { Fallback(TEXT("Scene, visual proxy or director failed")); return; }
+		if (bClosing || Expired()) { return; }
 		uint64 Ticket = 0;
 		if (auto* Image = Realm.Candidate(Ticket); Image && Ticket && Ticket != LastTicket)
 		{
@@ -200,9 +228,11 @@ struct FDreamSkillSpaceRun
 			auto* Proxy = Realm.Proxy();
 			if (!Proxy) { Fallback(TEXT("Lost proxy")); return; }
 			const bool bAccepted = Binding.AcceptFrame && Binding.AcceptFrame(*Image, *Proxy);
-			if (bClosing) { return; }
+			if (bClosing || Expired()) { return; }
 			if (bAccepted && Realm.Confirm(Ticket))
 			{
+				if (bClosing || Expired()) { return; }
+				if (Binding.Budget) { Binding.Budget->RecordReady(BudgetTicket, false); }
 				Info.bReady = true;
 				Info.Serial = Ticket;
 				Info.ReadyMs = (FPlatformTime::Seconds() - Started) * 1000.;
@@ -259,6 +289,7 @@ struct FDreamSkillSpaceRun
 	void Tick()
 	{
 		if (bClosing || bBusy) { return; }
+		DSK_PROFILE_NAMED(Realm, Info.Scene);
 		bBusy = true;
 		ON_SCOPE_EXIT
 		{
@@ -280,15 +311,16 @@ struct FDreamSkillSpaceRun
 		}
 		if (!Info.bTaken)
 		{
+			if (Expired()) { return; }
 			if (bPlaying && At > Spec.EnterMs && !Info.bReady)
 			{
 				// A candidate first observed after a dropped frame cannot prove readiness at the cut.
-				Fallback(TEXT("No confirmed frame before the entry deadline"));
+				Miss(TEXT("No confirmed frame before the entry deadline"));
 				return;
 			}
 			Warm();
 			if (!bPlaying || At < Spec.EnterMs || bClosing) { return; }
-			if (!Info.bReady || !Realm.Ready()) { Fallback(TEXT("First frame missed the entry deadline")); return; }
+			if (!Info.bReady || !Realm.Ready()) { Miss(TEXT("First frame missed the entry deadline")); return; }
 			if (!Realm.TakeOver()) { Fallback(TEXT("Proxy could not be taken over")); return; }
 			Info.bTaken = true;
 		}
@@ -309,7 +341,11 @@ struct FDreamSkillSpaceRun
 		if (bClosing || !Realm.Proxy()) { return; }
 		Realm.Advance(At);
 		if (Realm.Capture(POV)) { Presented = At; }
-		if (!Info.bShown && !Realm.Show()) { Fallback(TEXT("Confirmed view could not be shown")); }
+		if (!Info.bShown)
+		{
+			if (!Realm.Show()) { Fallback(TEXT("Confirmed view could not be shown")); }
+			else { Info.ShowAtMs = At; }
+		}
 	}
 };
 
@@ -330,6 +366,7 @@ bool FDreamSkillSpacePlayer::Prepare(UObject* Owner, APlayerController* PC, cons
 	S->Info.Scene = S->Spec.Scene;
 	S->Info.Size = Request.Size;
 	S->Info.bRequested = Request.bRequested;
+	S->Info.bLowBudget = Policy == EDreamSkillViewPolicy::LowBudget;
 	S->Started = FPlatformTime::Seconds();
 	if (!Request.bRequested || !Binding || !Binding->Mesh.IsValid() || !Binding->AcceptFrame ||
 		!IsValid(Owner) || !IsValid(PC) || !FDreamSkillRealm::Available())
@@ -338,9 +375,30 @@ bool FDreamSkillSpacePlayer::Prepare(UObject* Owner, APlayerController* PC, cons
 		return false;
 	}
 	S->Binding = *Binding;
+	if (S->Binding.Budget)
+	{
+		const auto Grant = S->Binding.Budget->Reserve(PC->GetLocalPlayer(), S->Spec.Scene, S->Spec.Size,
+			S->Spec.BudgetSize, S->Info.bLowBudget, S->Binding.SceneLimitBytes);
+		S->BudgetTicket = Grant.Ticket;
+		S->MaxReadyMs = Grant.MaxReadyMs;
+		auto& Info = S->Info;
+		Info.Size = Grant.Size;
+		Info.ReservedBytes = Grant.Bytes;
+		Info.BudgetLimitBytes = Grant.LimitBytes;
+		Info.BudgetMs = Grant.FrameMs;
+		Info.BudgetReason = Grant.Reason;
+		Info.bLowBudget = Grant.bLow;
+		Info.bUnderPressure = Grant.bPressure;
+		Info.bBudgetDenied = Grant.Ticket == 0;
+		if (!Grant.Ticket)
+		{
+			S->Fallback(TEXT("No space budget: ") + Grant.Reason.ToString());
+			return false;
+		}
+	}
 	FString Error;
 	if (!S->Realm.Prepare(Owner, PC->GetLocalPlayer(), Binding->Mesh.Get(), Binding->Weapon.Get(), Binding->Map,
-		Binding->SourceToRealm, Request.Size, Error))
+		Binding->SourceToRealm, S->Info.Size, Error))
 	{
 		S->Fallback(Error);
 		return false;
