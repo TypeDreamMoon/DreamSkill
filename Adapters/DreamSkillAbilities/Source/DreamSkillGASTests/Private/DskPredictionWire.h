@@ -23,6 +23,10 @@ public:
 	void Finish();
 	bool Cleanup();
 	FGuid Session() const;
+	void ArmDisconnect() { bInterrupt = true; }
+	bool Interrupt();
+	bool Released() const;
+	void FinishInterrupted();
 	void SetPreviousSession(FGuid Previous) { PriorSession = Previous; }
 
 private:
@@ -30,7 +34,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDreamSkillRouter> Router;
 	UPROPERTY(Transient) TObjectPtr<UDreamSkillNetComponent> Link;
 	UFUNCTION(Server, Reliable) void ServerRefill();
-	UFUNCTION(Client, Reliable) void ClientRetry(FGuid Retired);
+	UFUNCTION(Client, Reliable) void ClientRetry(FGuid Retired, bool bLeaveDuringCast);
+	UFUNCTION(Client, Reliable) void ClientDisconnectNow();
+	bool ActiveGAS() const;
 	UFUNCTION(Server, Reliable) void ServerReconciled(FGuid Rejected);
 	UFUNCTION(Client, Reliable) void ClientFinish();
 
@@ -38,7 +44,8 @@ private:
 	double ReadyAt = 0.;
 	FGuid Denied, Press, Release, PriorSession;
 	TWeakObjectPtr<AActor> ContactTarget;
-	int32 Replies = 0, Started = 0, Entered = 0, Impacts = 0;
+	int32 Replies = 0, Started = 0, Entered = 0, Impacts = 0, Ended = 0;
+	bool bInterrupt = false, bArmed = false;
 };
 
 UCLASS(Transient, NotBlueprintable)
@@ -58,4 +65,8 @@ private:
 	TArray<FGuid> Sessions;
 	int32 Expected = 2, Closed = 0, Wave = 1, Waves = 1;
 	bool bSettled = false;
+	bool bDisconnect = false;
+	double ReleasedAt = 0.;
+	uint32 QuietTicks = 0;
+	void CheckInterruptedPair();
 };

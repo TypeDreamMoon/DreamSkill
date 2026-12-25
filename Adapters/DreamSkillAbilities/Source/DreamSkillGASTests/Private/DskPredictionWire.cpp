@@ -7,6 +7,7 @@
 #include "DreamSkillGASBackend.h"
 #include "DreamSkillNetComponent.h"
 #include "DreamSkillRouter.h"
+#include "DreamSkillScheduler.h"
 #include "DskNetFixture.h"
 #include "DskTreeCompiler.h"
 #include "Engine/NetConnection.h"
@@ -123,7 +124,14 @@ void ADskPredictionPeer::BeginPlay()
 			return;
 		}
 		Host->OnStarted.AddWeakLambda(this, [this](FDreamSkillActionHandle) { ++Started; });
-		Host->OnActionEntered.AddWeakLambda(this, [this](FDreamSkillActionHandle) { ++Entered; });
+		Host->OnActionEntered.AddWeakLambda(this, [this](FDreamSkillActionHandle)
+		{
+			++Entered;
+			// Freeze only this test actor on A1. Its real release RPC will be queued
+			// but deliberately left unresolved until the transport disconnects.
+			if (bInterrupt && Entered == 1) { Link->bAutoStep = false; }
+		});
+		Host->OnFinished.AddWeakLambda(this, [this](FDreamSkillActionHandle) { ++Ended; });
 		UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER READY session=%s"), *Link->Snapshot().Session.ToString());
 		return;
 	}
@@ -145,6 +153,21 @@ void ADskPredictionPeer::BeginPlay()
 		if (Replies == 1 && Id == Press && (Reason.IsNone() || Reason == TEXT("Superseded")))
 		{
 			++Replies;
+			if (bInterrupt)
+			{
+				if (!Reason.IsNone() || State.State != TEXT("Sword.A1"))
+				{
+					UE::DreamSkill::Tests::Prediction::Fail(TEXT("disconnect missing A1 confirmation"));
+					return;
+				}
+				Release = Link->PredictInput(TEXT("IA_Light"), true);
+				if (!Release.IsValid()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("disconnect release")); }
+			}
+			return;
+		}
+		if (bInterrupt && Replies == 2 && Id == Release && Reason == TEXT("Disconnected") && !State.Session.IsValid())
+		{
+			++Replies;
 			return;
 		}
 		if (Replies == 2 && Id == Release && Reason.IsNone() && State.State == TEXT("Sword.A2")
@@ -164,6 +187,19 @@ void ADskPredictionPeer::BeginPlay()
 void ADskPredictionPeer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bEnabled && bInterrupt && HasAuthority() && !bArmed && !Link->bAutoStep && Link->NumAuthorityInputs() != 0)
+	{
+		if (Link->NumAuthorityInputs() != 1 || !Host->IsActiveSkill() || Host->Current().ActionId != TEXT("A1")
+			|| !ActiveGAS() || Host->IsWorldScheduled() || Router->ConsumedInputs() != 1 || Started != 1 ||
+			Entered != 1 || Ended != 0 || Impacts != 0 || Attributes->GetMana() != 95.f)
+		{
+			UE::DreamSkill::Tests::Prediction::Fail(TEXT("disconnect precondition"));
+			return;
+		}
+		bArmed = true;
+		UE_LOG(LogTemp, Display, TEXT("DSKPRED DISCONNECT ARMED session=%s pending=1 action=A1 gas=1 mana=95"), *Session().ToString());
+		ClientDisconnectNow();
+	}
 	if (bEnabled && !HasAuthority() && Host->IsActiveSkill()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("client gameplay")); return; }
 	if (!bEnabled || HasAuthority() || Denied.IsValid() || !Link->Snapshot().Session.IsValid() ||
 		!HasLocalNetOwner() || FPlatformTime::Seconds() < ReadyAt) { return; }
@@ -187,13 +223,19 @@ void ADskPredictionPeer::ServerRefill_Implementation()
 	}
 	bRefilled = true;
 	Attributes->SetMana(100.f);
-	ClientRetry(PriorSession);
+	ClientRetry(PriorSession, bInterrupt);
 }
 
-void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired)
+void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired, bool bLeaveDuringCast)
 {
 	if (!bEnabled || HasAuthority() || Replies != 1) { return; }
+	bInterrupt = bLeaveDuringCast;
 	Press = Link->PredictInput(TEXT("IA_Light"));
+	if (bInterrupt)
+	{
+		if (!Press.IsValid()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("invalid interrupted press")); }
+		return;
+	}
 	Release = Link->PredictInput(TEXT("IA_Light"), true);
 	if (Retired.IsValid())
 	{
@@ -224,6 +266,60 @@ void ADskPredictionPeer::ClientRetry_Implementation(FGuid Retired)
 	{
 		UE::DreamSkill::Tests::Prediction::Fail(TEXT("rapid tap did not preview both edges"));
 	}
+}
+
+void ADskPredictionPeer::ClientDisconnectNow_Implementation()
+{
+	using namespace UE::DreamSkill::Tests::Prediction;
+	if (!bEnabled || HasAuthority() || !bInterrupt) { return; }
+	const auto Speculative = Link->PresentationCursor();
+	if (Replies != 2 || Speculative.Unresolved != 1 || Speculative.Prediction != Release ||
+		Speculative.State != TEXT("Sword.A2") || Link->Snapshot().State != TEXT("Sword.A1"))
+	{
+		Fail(TEXT("not holding exactly one unacknowledged release"));
+		return;
+	}
+	Link->Shutdown();
+	if (Replies != 3 || Link->Snapshot().Session.IsValid() || Link->PresentationCursor().Prediction.IsValid())
+	{
+		Fail(TEXT("unresolved release survived disconnect"));
+		return;
+	}
+	bEnabled = false;
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED DISCONNECT CLIENT PASS pending=1 retired=1 active=1"));
+	FPlatformMisc::RequestExitWithStatus(false, 0);
+}
+
+bool ADskPredictionPeer::ActiveGAS() const
+{
+	return ASC->GetActivatableAbilities().ContainsByPredicate([](const FGameplayAbilitySpec& Spec) { return Spec.IsActive(); });
+}
+
+bool ADskPredictionPeer::Released() const
+{
+	return bInterrupt && bArmed && !bEnabled && !ActiveGAS() && !Host->IsActiveSkill() && Host->IsRecovering()
+		&& !Host->HasPending() && !Host->IsRouted() && !Host->IsWorldScheduled() && !Host->IsComponentTickEnabled()
+		&& !Link->IsComponentTickEnabled() && !Link->Snapshot().Session.IsValid() && !Link->NumAuthorityInputs()
+		&& Router->State().IsNone() && Started == 1 && Entered == 1 && Ended == 1 && Impacts == 0
+		&& Attributes->GetMana() == 95.f;
+}
+
+bool ADskPredictionPeer::Interrupt()
+{
+	if (!bEnabled || !HasAuthority() || !bArmed) { return false; }
+	bEnabled = false;
+	Link->Shutdown();
+	// Keep the equipped body and target alive through the quiet interval. This catches
+	// a delayed callback or scheduler visit that destroying the fixture would hide.
+	SetOwner(nullptr);
+	return Released();
+}
+
+void ADskPredictionPeer::FinishInterrupted()
+{
+	Host->Unequip();
+	if (ContactTarget.IsValid()) { ContactTarget->Destroy(); }
+	Destroy();
 }
 
 void ADskPredictionPeer::ServerReconciled_Implementation(FGuid Rejected)
@@ -288,6 +384,12 @@ void ADskPredictionMode::BeginPlay()
 	Expected = FMath::Clamp(Expected, 1, 8);
 	FParse::Value(FCommandLine::Get(), TEXT("DskPredictionWaves="), Waves);
 	Waves = FMath::Clamp(Waves, 1, 8);
+	bDisconnect = FParse::Param(FCommandLine::Get(), TEXT("DskPredictionDisconnect"));
+	if (bDisconnect && (Expected != 2 || Waves != 1))
+	{
+		UE::DreamSkill::Tests::Prediction::Fail(TEXT("disconnect mode requires one wave of two peers"));
+		return;
+	}
 	Deadline = FPlatformTime::Seconds() + 120.;
 	SetActorTickEnabled(true);
 	UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER LISTEN expected=%d"), Expected);
@@ -303,6 +405,7 @@ void ADskPredictionMode::PostLogin(APlayerController* NewPlayer)
 	Params.Owner = NewPlayer;
 	auto* Peer = GetWorld()->SpawnActor<ADskPredictionPeer>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 	if (!Peer) { Fail(TEXT("cannot spawn peer")); return; }
+	if (bDisconnect && Peers.IsEmpty()) { Peer->ArmDisconnect(); }
 	if (Waves > 1)
 	{
 		const FGuid Session = Peer->Session();
@@ -319,6 +422,7 @@ void ADskPredictionMode::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!Deadline) { return; }
 	if (FPlatformTime::Seconds() > Deadline) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("server timeout")); return; }
+	if (bDisconnect) { CheckInterruptedPair(); return; }
 	if (Waves > 1 && bSettled && Closed == Expected)
 	{
 		// Logout fires while the old connection is still attached to the driver. Wait
@@ -357,6 +461,30 @@ void ADskPredictionMode::Tick(float DeltaSeconds)
 	}
 }
 
+void ADskPredictionMode::CheckInterruptedPair()
+{
+	using namespace UE::DreamSkill::Tests::Prediction;
+	if (!Closed) { return; }
+	if (!Peers[0].IsValid() || !Peers[0]->Released()) { Fail(TEXT("interrupted actor changed after logout")); return; }
+	++QuietTicks;
+	if (QuietTicks < 4 || FPlatformTime::Seconds() - ReleasedAt < .5 || Peers.Num() != 2) { return; }
+	if (!bSettled)
+	{
+		if (!Peers[1].IsValid() || !Peers[1]->Complete()) { return; }
+		bSettled = true;
+		Peers[1]->Finish();
+		return;
+	}
+	const auto* Driver = GetWorld()->GetNetDriver();
+	if (Closed != 2 || !Driver || !Driver->ClientConnections.IsEmpty()) { return; }
+	const auto* Dispatch = GetWorld()->GetSubsystem<UDreamSkillScheduler>();
+	if ((Dispatch && Dispatch->NumScheduled()) || Peers[1].IsValid()) { Fail(TEXT("scheduler or completed actor survived")); return; }
+	Deadline = 0.;
+	Peers[0]->FinishInterrupted();
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED DISCONNECT SERVER PASS players=2 interrupted=1 completed=1 accounts=2 cleaned=2 contacts=1 pending=0 gas=0 scheduled=0 quietTicks=%u"), QuietTicks);
+	FPlatformMisc::RequestExitWithStatus(false, 0);
+}
+
 void ADskPredictionMode::Logout(AController* Exiting)
 {
 	if (Deadline)
@@ -364,8 +492,19 @@ void ADskPredictionMode::Logout(AController* Exiting)
 		for (const auto& Peer : Peers)
 		{
 			if (!Peer.IsValid() || Peer->GetOwner() != Exiting) { continue; }
+			if (bDisconnect && Peers[0] == Peer)
+			{
+				if (Closed || !Peer->Interrupt()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("unsettled authority on disconnect")); }
+				else
+				{
+					Closed = 1;
+					ReleasedAt = FPlatformTime::Seconds();
+					UE_LOG(LogTemp, Display, TEXT("DSKPRED DISCONNECT CLEAN active=0 pending=0 gas=0 mana=95 scheduled=0"));
+				}
+				break;
+			}
 			if (!bSettled || !Peer->Cleanup()) { UE::DreamSkill::Tests::Prediction::Fail(TEXT("unclean disconnect")); break; }
-			if (++Closed == Expected && Waves == 1)
+			if (++Closed == Expected && Waves == 1 && !bDisconnect)
 			{
 				UE_LOG(LogTemp, Display, TEXT("DSKPRED SERVER PASS players=%d accounts=%d cleaned=%d contacts=%d"), Expected, Expected, Closed, Closed);
 				FPlatformMisc::RequestExitWithStatus(false, 0);
