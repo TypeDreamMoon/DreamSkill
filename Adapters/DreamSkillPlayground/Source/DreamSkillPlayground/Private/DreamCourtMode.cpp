@@ -5,6 +5,7 @@
 #include "DreamSkillDefinition.h"
 #include "CourtAfterlight.h"
 #include "DreamSkillPresentationComponent.h"
+#include "DynamicRHI.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputCoreTypes.h"
@@ -224,6 +225,18 @@ void ADreamCourtMode::Tick(float Delta)
 	Super::Tick(Delta);
 	if (!bReady || !IsValid(Hero) || !IsValid(Boss)) { return; }
 	++Frame;
+	if (bAdaptiveStage && StageBudget)
+	{
+		// Delta may be fixed, paused or dilated. Observe elapsed host time and the latest
+		// available full-frame GPU time, never attributing the entire frame to the realm.
+		const double Now = FPlatformTime::Seconds();
+		if (BudgetLastFrame > 0.)
+		{
+			const double GPU = GDynamicRHI ? FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()) : 0.;
+			StageBudget->Observe(GFrameCounter, (Now - BudgetLastFrame) * 1000., GPU);
+		}
+		BudgetLastFrame = Now;
+	}
 	Shake = FMath::Max(0.f, Shake-Delta*4.8f);
 	CaptionTime = FMath::Max(0.f,CaptionTime-Delta);
 	Chain = FMath::Max(0.f,Chain-Delta);

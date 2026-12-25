@@ -13,6 +13,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 void ADreamCourtFighter::BindPrism()
 {
@@ -20,7 +22,26 @@ void ADreamCourtFighter::BindPrism()
 	if (!PC || !PC->IsLocalController()) { return; }
 	Show->SetViewer(PC, EDreamSkillViewPolicy::Full);
 	Show->Actors.Add(TEXT("Hero"), this);
+	if (!Court->StageBudget)
+	{
+		FDreamSkillSpaceLimits Limits;
+#if !UE_BUILD_SHIPPING
+		FString Tier;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("DreamSkillGPUTier="), Tier))
+		{
+			Tier = (Court->bProbe || FParse::Param(FCommandLine::Get(), TEXT("DreamSkillRealmPIE"))) ?
+				TEXT("Full") : TEXT("Auto");
+		}
+		Court->bAdaptiveStage = Tier == TEXT("Auto");
+		if (Tier == TEXT("Full")) { Limits.TotalBytes = 1600 * 900 * 4; }
+		if (Tier == TEXT("Low")) { Limits.TotalBytes = 800 * 450 * 4; }
+		if (Tier == TEXT("Field")) { Limits.TotalBytes = 0; }
+		if (Tier == TEXT("Late")) { Limits.MaxReadyMs = .01; }
+#endif
+		Court->StageBudget = MakeShared<FDreamSkillSpaceBudget>(Limits);
+	}
 	FDreamSkillSpaceBinding Binding;
+	Binding.Budget = Court->StageBudget;
 	Binding.Mesh = GetMesh();
 	Binding.Weapon = Weapon;
 	// Mesh origin is at the feet. Preserve capsule half-height above the stage floor.

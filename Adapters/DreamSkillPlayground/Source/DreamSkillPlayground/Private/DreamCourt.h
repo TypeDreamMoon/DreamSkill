@@ -136,6 +136,8 @@ public:
 	FString Caption;
 	bool bProbe = false, bCinema = false;
 	TSharedPtr<class FDreamSkillSpaceBudget> StageBudget;
+	double BudgetLastFrame = 0.;
+	bool bAdaptiveStage = true;
 #if !UE_BUILD_SHIPPING
 	TSharedPtr<class FCourtGPUProbe> GPUProbe;
 #endif
