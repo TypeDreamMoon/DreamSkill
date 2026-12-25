@@ -9,7 +9,7 @@ public class DreamSkillPlayground : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "InputCore" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillCore", "DreamSkillRuntime", "DreamSkillCombat",
-			"DreamSkillAnimation", "DreamAnim", "MotionWarping", "DreamSkillPresentation", "ProceduralMeshComponent", "AudioExtensions" });
+			"DreamSkillAnimation", "DreamAnim", "MotionWarping", "DreamSkillPresentation", "ProceduralMeshComponent", "AudioExtensions", "RHI", "RenderCore", "Json" });
 		if (Target.Type == TargetType.Editor)
 		{
 			PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillEditor", "DreamSkillRealm", "UnrealEd",

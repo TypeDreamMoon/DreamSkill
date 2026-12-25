@@ -8,7 +8,7 @@ public class DreamSkillTests : ModuleRules
 	public DreamSkillTests(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PrivateDependencyModuleNames.Add("DreamSkillSandbox");
+		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillSandbox", "Json" });
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DreamSkillCore", "DreamSkillLang", "DreamSkillCompiler", "GameplayTags", "AssetRegistry", "DreamSkillRuntime", "StateTreeModule" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillAnimation", "DreamSkillCombat", "NetCore", "PhysicsCore", "MotionWarping" });
 		PrivateDependencyModuleNames.AddRange(new[] { "DreamSkillPresentation", "Niagara", "AudioExtensions" });
