@@ -12,6 +12,7 @@
 struct FDreamSkillSession;
 class UStateTree;
 class UDreamSkillTreeBridge;
+class UDreamSkillScheduler;
 class UDreamSkillCombatDriver;
 struct FDreamSkillPreparedCombat;
 class UDreamSkillAnimationDriver;
@@ -86,6 +87,13 @@ public:
 	int32 TimeoutMs = 1000;
 	/** Turn off when driving the clock manually. AdvanceTo samples only, Tick completes at duration. */
 	bool bAutoAdvance = true;
+	/** Use this setter when changing clock policy during a cast, so a sleeping host can wake. */
+	void SetAutoAdvance(bool bEnabled);
+	/** Idle-only opt out for projects requiring custom tick dependencies or tick order. */
+	bool UseWorldScheduler(bool bEnabled);
+	bool IsWorldScheduled() const { return SchedulerIndex != INDEX_NONE; }
+	virtual void SetComponentTickEnabled(bool bEnabled) override;
+	virtual bool IsComponentTickEnabled() const override;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FLifecycle, FDreamSkillActionHandle);
 	FLifecycle OnStarted, OnActionEntered, OnFinished, OnElapsed;
@@ -110,11 +118,20 @@ public:
 	TFunction<bool(const FDreamSkillRequest&, const TArray<FString>&)> Execute;
 
 protected:
+	virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 private:
+	friend class UDreamSkillScheduler;
+	TWeakObjectPtr<UDreamSkillScheduler> Scheduler;
+	int32 SchedulerIndex = INDEX_NONE;
+	bool bUseWorldScheduler = true;
+	bool bWantsTick = false;
+	bool CanSchedule() const;
+	void RefreshScheduling();
+	void TickSkill(float DeltaTime, UDreamSkillScheduler* Counters);
 	friend struct FDreamSkillBackendRegistry;
 	friend class FDreamSkillTrackRun;
 	TSharedPtr<class FDreamSkillTrackRun> TrackRun;

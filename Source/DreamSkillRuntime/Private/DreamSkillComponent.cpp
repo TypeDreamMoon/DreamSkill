@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamSkillComponent.h"
+#include "DreamSkillScheduler.h"
 #include "DreamSkillTrackRun.h"
 #include "DreamSkillSessionPrivate.h"
 #include "DreamSkillAnimationDriver.h"
@@ -35,7 +36,7 @@ UDreamSkillComponent::FScope::~FScope()
 	if (Host.bResetRequested) { Host.ResetHost(); }
 	Host.bBusy = false;
 	if (!Host.ClockOwner.IsValid() && Host.HasQueuedRevision()) { Host.TryInstallRevision(); }
-	Host.SetComponentTickEnabled(!Host.ClockOwner.IsValid() && (Host.HasPending() || Host.IsActiveSkill()));
+	Host.RefreshScheduling();
 }
 
 bool UDreamSkillComponent::Equip(UDreamSkillSet* Set, UDreamSkillBackend* Adapter, FString& Error)
@@ -264,6 +265,8 @@ bool UDreamSkillComponent::AdvanceTo(const FDreamSkillActionHandle& Expected, in
 
 void UDreamSkillComponent::BeginMarkers(const FDreamSkillAction& Action)
 {
+	// Replacing a different host from a callback cannot donate this tick to the new cast.
+	if (auto* WorldClock = Scheduler.Get(); WorldClock && WorldClock->bDispatching) { WorldClock->Sleep(*this); }
 	Markers.Reset(Action.Markers.Num());
 	NextMarker = 0;
 	for (const auto& Marker : Action.Markers)
@@ -347,17 +350,31 @@ bool UDreamSkillComponent::AdvanceClock(const FDreamSkillActionHandle& Expected,
 void UDreamSkillComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
+	if (!IsWorldScheduled()) { TickSkill(DeltaTime, nullptr); }
+}
+
+void UDreamSkillComponent::TickSkill(float DeltaTime, UDreamSkillScheduler* Counters)
+{
 	if (bBusy || ClockOwner.IsValid() || !FMath::IsFinite(DeltaTime) || DeltaTime <= 0) { return; }
 	const double Time = FMath::Min(double(MAX_int32), FractionMs + double(DeltaTime) * 1000.0);
 	const int32 DeltaMs = int32(Time);
 	FractionMs = Time - DeltaMs;
 	const auto Handle = Current();
 	AdvancePending(DeltaMs);
-	if (!bAutoAdvance || !Active || !Active->IsCurrent(Handle)) { return; }
+	if (!bAutoAdvance || !Active || !Active->IsCurrent(Handle)) { RefreshScheduling(); return; }
 	const int32 Duration = Active->GetDefinition()->FindAction(Handle.ActionId)->DurationMs;
 	const int32 Now = Active->GetLocalTimeMs();
 	const int32 Next = Now + FMath::Min(DeltaMs, Duration - Now);
-	AdvanceTo(Handle, Next);
+	if (Next > Now || bPlayingAnimation)
+	{
+		if (Counters)
+		{
+			++Counters->Samples;
+			if (bPlayingAnimation || TrackRun || Session || CombatDriver || Presentation ||
+				(Markers.IsValidIndex(NextMarker) && Markers[NextMarker].Value <= Next)) { ++Counters->DriverSamples; }
+		}
+		AdvanceTo(Handle, Next);
+	}
 	if (Active && Active->IsCurrent(Handle) && Active->GetLocalTimeMs() == Duration)
 	{
 		// The routing layer may synchronously take ownership here. Never stop a newer generation.
