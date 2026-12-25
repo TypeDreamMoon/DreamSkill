@@ -39,7 +39,7 @@ namespace UE::DreamSkill::Tests::Gas
 	void FDskGasHostTests::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 	{
 		for (const TCHAR* Case : { TEXT("Takeover"), TEXT("Exclusive"), TEXT("CommitRace"), TEXT("ExternalCancel"),
-			TEXT("Registration"), TEXT("StopAndUnequip"), TEXT("Instant"), TEXT("TagRace"), TEXT("Elapsed") })
+			TEXT("Registration"), TEXT("GrantOwnership"), TEXT("StopAndUnequip"), TEXT("Instant"), TEXT("TagRace"), TEXT("Elapsed") })
 		{
 			Names.Add(Case);
 			Commands.Add(Case);
@@ -100,6 +100,25 @@ namespace UE::DreamSkill::Tests::Gas
 		const auto PulseSpec = Backend->FindSpec(TEXT("Pulse"));
 		if (!TestTrue(TEXT("Equip grants independent GAS specs"), SwordSpec.IsValid() && FrostSpec.IsValid()
 			&& PulseSpec.IsValid() && SwordSpec != FrostSpec)) { return false; }
+
+		if (Case == TEXT("GrantOwnership"))
+		{
+			auto* Spec = ASC.FindAbilitySpecFromHandle(SwordSpec);
+			auto* Instance = Spec ? Cast<UDreamSkillGameplayAbility>(Spec->GetPrimaryInstance()) : nullptr;
+			if (!TestTrue(TEXT("Standalone keeps the previous grant source"),
+				Instance && Instance->GetDreamSkillBackend() == Backend && Spec->SourceObject.Get() == Backend)) { return false; }
+			Spec->SourceObject = Fixture.Fighter;
+			TestTrue(TEXT("Foreign spec source invalidates the grant"), !Instance->GetDreamSkillBackend() &&
+				!Host->Request(TEXT("Sword")).Committed() && Resources.GetMana() == 100.f);
+			Spec->SourceObject = Backend;
+			TestTrue(TEXT("Restored source recovers this grant"), Instance->GetDreamSkillBackend() == Backend &&
+				Host->Request(TEXT("Sword")).Committed() && Resources.GetMana() == 95.f);
+			TStrongObjectPtr<UDreamSkillGameplayAbility> Kept(Instance);
+			Host->Unequip();
+			TestNull(TEXT("Retained instance cannot resolve a retired grant"), Kept->GetDreamSkillBackend());
+			TestNull(TEXT("Old spec is gone"), ASC.FindAbilitySpecFromHandle(SwordSpec));
+			return !HasAnyErrors();
+		}
 
 		int32 Commits = 0;
 		int32 SwordEnds = 0;

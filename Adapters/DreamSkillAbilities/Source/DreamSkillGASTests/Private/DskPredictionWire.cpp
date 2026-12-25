@@ -164,6 +164,13 @@ void ADskPredictionPeer::BeginPlay()
 			Fail(TEXT("wire setup: ") + (Issues.Num() ? Issues[0].Diagnostic.Message : Why));
 			return;
 		}
+		const auto* Spec = ASC->FindAbilitySpecFromHandle(Backend->FindSpec(TEXT("Sword")));
+		const auto* Instance = Spec ? Cast<UDreamSkillGameplayAbility>(Spec->GetPrimaryInstance()) : nullptr;
+		if (!Instance || !Spec->SourceObject.IsExplicitlyNull() || Instance->GetDreamSkillBackend() != Backend)
+		{
+			Fail(TEXT("server ability grant must be local to its authority instance"));
+			return;
+		}
 		Host->OnStarted.AddWeakLambda(this, [this](FDreamSkillActionHandle) { ++Started; });
 		Host->OnActionEntered.AddWeakLambda(this, [this](FDreamSkillActionHandle)
 		{
@@ -253,6 +260,14 @@ void ADskPredictionPeer::Tick(float DeltaSeconds)
 		SubmitTap(PriorSession);
 		return;
 	}
+	const auto* Copy = ASC->FindAbilitySpecFromClass(UDreamSkillGameplayAbility::StaticClass());
+	const auto* Instance = Copy ? Cast<UDreamSkillGameplayAbility>(Copy->GetPrimaryInstance()) : nullptr;
+	if (!Copy || !Copy->Handle.IsValid() || !Copy->SourceObject.IsExplicitlyNull() || (Instance && Instance->GetDreamSkillBackend()))
+	{
+		UE::DreamSkill::Tests::Prediction::Fail(TEXT("client expected a replicated spec without the authority backend"));
+		return;
+	}
+	UE_LOG(LogTemp, Display, TEXT("DSKPRED CLIENT GRANT spec=1 backend=0"));
 	Denied = Link->PredictInput(TEXT("IA_Light"));
 	const auto Cursor = Link->PresentationCursor();
 	if (!Denied.IsValid() || Cursor.Prediction != Denied || Cursor.State != TEXT("Sword.A1") ||
