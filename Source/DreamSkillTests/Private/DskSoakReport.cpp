@@ -43,8 +43,8 @@ namespace UE::DreamSkill::Tests::Soak
 	class FSoakCommand final : public IAutomationLatentCommand
 	{
 	public:
-		FSoakCommand(FAutomationTestBase* InTest, int32 InRounds, FString Path)
-			: Test(InTest), Requested(InRounds), Report(MoveTemp(Path))
+		FSoakCommand(FAutomationTestBase* InTest, int32 InRounds, FString Path, int32 InWorldSize)
+			: Test(InTest), Requested(InRounds), Report(MoveTemp(Path)), WorldSize(InWorldSize)
 		{
 		}
 
@@ -86,8 +86,11 @@ namespace UE::DreamSkill::Tests::Soak
 			}
 
 			const double Start = FPlatformTime::Seconds();
-			const int32 Limit = Run.Worlds == 0 ? FMath::Min(Requested / 2, 64) : Requested;
-			if (!Run.Batch(Limit, 0.010, Error)) { return Finish(Error); }
+			// Default runs bound each update by time. A fixed cohort keeps teardown
+			// frequency independent of machine speed and concurrent work.
+			const int32 StopAt = Run.Worlds == 0 ? Requested / 2 : Requested;
+			const int32 Limit = FMath::Min(StopAt, Run.Counts.Rounds + (WorldSize ? WorldSize : 64));
+			if (!Run.Batch(Limit, WorldSize ? MAX_dbl : 0.010, Error)) { return Finish(Error); }
 			MaxWorldMs = FMath::Max(MaxWorldMs, 1000. * (FPlatformTime::Seconds() - Start));
 			bCollect = Run.Worlds % 4 == 0 || Run.Counts.Rounds == Requested;
 			return false;
@@ -125,6 +128,7 @@ namespace UE::DreamSkill::Tests::Soak
 			Writer->WriteValue(TEXT("error"), Error);
 			Writer->WriteValue(TEXT("scope"), TEXT("Local Game worlds, native StateTree, controllable asynchronous test backend. No map travel or network."));
 			Writer->WriteValue(TEXT("requestedRounds"), Requested);
+			Writer->WriteValue(TEXT("roundsPerWorld"), WorldSize);
 			Writer->WriteValue(TEXT("rounds"), Run.Counts.Rounds);
 			Writer->WriteValue(TEXT("editorUpdates"), Updates);
 			Writer->WriteValue(TEXT("worlds"), Run.Worlds);
@@ -199,6 +203,7 @@ namespace UE::DreamSkill::Tests::Soak
 		FAutomationTestBase* Test;
 		int32 Requested;
 		FString Report;
+		int32 WorldSize;
 		FWorldRun Run;
 		TArray<FCheckpoint> History;
 		int32 Updates = 0;
@@ -235,7 +240,15 @@ namespace UE::DreamSkill::Tests::Soak
 				return false;
 			}
 		}
-		ADD_LATENT_AUTOMATION_COMMAND(FSoakCommand(this, Rounds, File));
+		int32 WorldSize = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("DreamSkillSoakWorldSize="), Count) &&
+			(Count.Len() > 3 || !Count.IsNumeric() || Count.Contains(TEXT(".")) || !LexTryParseString(WorldSize, *Count)
+				|| WorldSize < 1 || WorldSize > 512))
+		{
+			AddError(TEXT("DreamSkillSoakWorldSize expects an integer between 1 and 512."));
+			return false;
+		}
+		ADD_LATENT_AUTOMATION_COMMAND(FSoakCommand(this, Rounds, File, WorldSize));
 		return true;
 	}
 }

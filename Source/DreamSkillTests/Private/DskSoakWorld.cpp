@@ -132,9 +132,8 @@ namespace UE::DreamSkill::Tests::Soak
 		const FGuid Keep = Cache->Acquire(Asset, EDreamSkillLoadTier::Background, 1024);
 		if (!Keep.IsValid()) { return Fail(TEXT("preload")); }
 		++ResourceAcquires;
-		const int32 Base = Counts.Rounds;
 		const double Start = FPlatformTime::Seconds();
-		while (Counts.Rounds < Limit && Counts.Rounds - Base < 64)
+		while (Counts.Rounds < Limit)
 		{
 			if (!Routes.Play(*Host, *Router, *Backend, Counts, Error)) { return Fail(TEXT("native route")); }
 			if (Host->IsRouted() || Host->IsActiveSkill() || Host->HasPending() || Host->HasQueuedRevision() ||
