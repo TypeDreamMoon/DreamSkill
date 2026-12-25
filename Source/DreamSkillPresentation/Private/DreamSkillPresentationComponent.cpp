@@ -227,7 +227,7 @@ void UDreamSkillPresentationComponent::BeginViews(const FDreamSkillRequest& Requ
 			continue;
 		}
 		if (bSuppressed || Current != Request.Handle) { Playback->Stop(Request.Handle); break; }
-		const bool bLow = Entry.Value == EDreamSkillViewPolicy::LowBudget;
+		const bool bLow = Entry.Value == EDreamSkillViewPolicy::LowBudget || (Space && Space->Status().bLowBudget);
 		TSharedPtr<FDreamSkillEffectPlayer> Effects;
 		if (Tracks) { Effects = MakeShared<FDreamSkillEffectPlayer>(this, Entry.Key.Get(), Tracks.ToSharedRef(), bLow); }
 		LocalViews.Add(FLocalPlayerView{Entry.Key, Playback, Space, Effects, bLow});
