@@ -24,3 +24,24 @@ UnrealEditor.exe "<project>.uproject" /Engine/Maps/Entry -unattended -nosplash -
 ~~~
 
 The opt-in test rejects a second queued launch, checks the transient set and the independent director, reads the PIE window, verifies one show, one hide, a matched return, released output bytes and one hit, then closes only its own session. Check the test result, `DSKPREVIEW` log lines and the uniquely named `Saved/DreamSkill-Prism-*.png` for framing and visual quality.
+
+### Verify the budget gate with an existing Niagara system
+
+Run the command above in a dedicated rendering editor. Append the following switches and replace the placeholder with an existing Niagara system object path from the local project. Run once with Full, then again with Low.
+
+~~~text
+-DreamSkillBudgetEffects -DreamSkillBudgetNiagara="/Game/<folder>/<asset>.<asset>" -DreamSkillGPUTier=Full
+~~~
+
+Use a solo-compatible, non-empty system that can advance on the independent scene's manual clock. The test loads this one object, waits for compilation and binds it on the transient hero before the cast. Only the in-memory Zenith draft gains a 760–1960 ms Realm track on hand_r. That track and the two lights are marked optional for reduced quality. The project skills, Niagara assets and generated packages remain untouched.
+
+| Tier | Expected DSKSPACE and DSKSPACEFX behavior |
+|---|---|
+| Full | One 1600 × 900 output, two lights, one registered Niagara component. The isolated world must support simulation, the solo instance must advance past age zero and the component must retire before the return cut. |
+| Low | One 800 × 450 output. Both lights and the optional particle clip are filtered out. |
+| Field | No target fits, so the battlefield stays visible. |
+| Late | The warmup budget expires. No late frame may replace the battlefield. |
+
+Every tier requires one authoritative hit, restored controls, zero remaining reservations and no surviving probe components. DSKSPACEFX logs asset readiness, the peak component count, availability of a live world, observed simulation progress and the peak particle count reported by the emitters. A zero worldReady on a filtered request means no simulation was started. GPU-only particle counts may be unavailable to the CPU. These counters cannot measure visual quality or GPU duration.
+
+Omitting DreamSkillBudgetNiagara preserves the standard test. DreamSkillBudgetEffects alone verifies light filtering. An explicit Niagara request fails if the other opt-in flags are missing, the package is unavailable, the object is the wrong class, or the system fails the runtime readiness, warmup or tick limits. No substitute system is loaded.
