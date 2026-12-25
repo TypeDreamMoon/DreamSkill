@@ -9,6 +9,28 @@
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 
+namespace UE::DreamSkill::CuePool
+{
+	// A timeline can interrupt a cue after the emitter has completed. Use ManualRelease
+	// so a stale Held entry cannot stop somebody else's recycled component.
+	static UNiagaraComponent* Spawn(const UObject* WorldContext, UNiagaraSystem* System, USceneComponent* Anchor,
+		FName Socket, const FVector& Point)
+	{
+		return Anchor
+			? UNiagaraFunctionLibrary::SpawnSystemAttached(System, Anchor, Socket, FVector::ZeroVector, FRotator::ZeroRotator,
+				EAttachLocation::KeepRelativeOffset, false, true, ENCPoolMethod::ManualRelease)
+			: UNiagaraFunctionLibrary::SpawnSystemAtLocation(WorldContext, System, Point, FRotator::ZeroRotator,
+				FVector::OneVector, false, true, ENCPoolMethod::ManualRelease);
+	}
+
+	static void Return(UNiagaraComponent* FX)
+	{
+		if (FX->PoolingMethod != ENCPoolMethod::ManualRelease) { return; }
+		FX->DeactivateImmediate();
+		if (IsValid(FX) && FX->GetWorld() && FX->PoolingMethod == ENCPoolMethod::ManualRelease) { FX->ReleaseToPool(); }
+	}
+}
+
 void UDreamSkillPresentationComponent::Emit(const FDreamSkillFeedback& Cue, USceneComponent* Anchor,
 	bool bPersistent, int32 UntilMs)
 {
@@ -25,10 +47,7 @@ void UDreamSkillPresentationComponent::Emit(const FDreamSkillFeedback& Cue, USce
 			{
 				if (auto* System = Cast<UNiagaraSystem>(Asset))
 				{
-					Component = Anchor
-						? UNiagaraFunctionLibrary::SpawnSystemAttached(System, Anchor, Cue.Socket,
-							FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true)
-						: UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System, Cue.Point);
+					Component = UE::DreamSkill::CuePool::Spawn(this, System, Anchor, Cue.Socket, Cue.Point);
 				}
 			}
 			else if (Cue.Kind == EDreamSkillCue::Sound && UntilMs != INDEX_NONE)
@@ -61,6 +80,6 @@ void UDreamSkillPresentationComponent::Release(int32 LocalMs, bool bStopFX)
 	for (const auto& Entry : Due)
 	{
 		if (auto* Audio = Cast<UAudioComponent>(Entry.Component.Get())) { Audio->Stop(); }
-		else if (auto* Fx = Cast<UNiagaraComponent>(Entry.Component.Get())) { Fx->DestroyComponent(); }
+		else if (auto* Fx = Cast<UNiagaraComponent>(Entry.Component.Get())) { UE::DreamSkill::CuePool::Return(Fx); }
 	}
 }

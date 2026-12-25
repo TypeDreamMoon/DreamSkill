@@ -120,7 +120,8 @@ bool FDreamSkillFeedbackSink::Play(AActor* Owner, const FDreamSkillFeedback& Cue
 	case EDreamSkillCue::SpawnFX:
 		if (auto* System = Cast<UNiagaraSystem>(Asset))
 		{
-			return UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Cue.Point) != nullptr;
+			return UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Cue.Point, FRotator::ZeroRotator,
+				FVector::OneVector, true, true, ENCPoolMethod::AutoRelease) != nullptr;
 		}
 		return false;
 	case EDreamSkillCue::Sound:
