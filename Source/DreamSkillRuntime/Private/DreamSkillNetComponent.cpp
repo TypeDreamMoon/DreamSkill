@@ -163,6 +163,15 @@ void UDreamSkillNetComponent::Shutdown()
 		GetOwner()->ForceNetUpdate();
 		Accept(ReplicatedState);
 	}
+	if (Visible.Session.IsValid() && GetOwner() && !GetOwner()->HasAuthority())
+	{
+		// Local teardown must not leave a visible pose behind while a new contract binds.
+		const uint64 PreviousEpoch = Visible.Epoch;
+		Visible = {};
+		Visible.Epoch = PreviousEpoch;
+		const auto Empty = Visible;
+		OnSnapshot.Broadcast(Empty);
+	}
 	Retire(TEXT("Disconnected"));
 }
 
@@ -300,7 +309,22 @@ FGuid UDreamSkillNetComponent::PredictInput(FName Input, bool bReleased)
 
 void UDreamSkillNetComponent::ClientResult_Implementation(uint32 Sequence, FName Reason, FDreamSkillNetState Result)
 {
-	if (Result.Session != Visible.Session || Result.Contract != LocalContract || !Pending.Contains(Sequence)) { return; }
+	if (Result.Session != Visible.Session || Result.Epoch != Visible.Epoch || Result.Contract != LocalContract || !Pending.Contains(Sequence)) { return; }
+	const auto Press = Pending.FindRef(Sequence);
+	if (Reason.IsNone() && !Press.ReleaseOf && Result.Execution.IsValid() && Result.Revision == Press.Revision + 1 &&
+		Result.Revision >= Visible.Revision && Result.Epoch == Visible.Epoch)
+	{
+		// A release may be awaiting the very next routing round when its press is
+		// acknowledged. Keep the reversible pose until that release gets its own reply.
+		for (auto& Pair : Pending)
+		{
+			auto& Local = Pair.Value;
+			if (Local.ReleaseOf == Sequence && Local.Binding == Press.Binding && Local.Revision == Press.Revision)
+			{
+				Local.Revision = Result.Revision;
+			}
+		}
+	}
 	Accept(Result);
 	// Replication may already show a later action or death. Never adopt that pose as
 	// confirmation of the old preview, even if the old command did commit on the server.

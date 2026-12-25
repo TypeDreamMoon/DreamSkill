@@ -109,9 +109,9 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 	const int32 Grace = Queue.IsEmpty() ? 0 : ServerBudgetMs();
 	for (int32 I = 0; I < Queue.Num();)
 	{
-		FQueued& Entry = Queue[I];
-		if (Entry.CommandId) { ++I; continue; }
-		const auto& Packet = Entry.Input;
+		if (Queue[I].CommandId) { ++I; continue; }
+		// Router callbacks may enqueue another packet and grow Queue during Push.
+		const auto Packet = Queue[I].Input;
 		FName Reason = ValidateInput(Packet);
 		if (Reason.IsNone())
 		{
@@ -124,8 +124,13 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 			{
 				Reason = TEXT("Blocked");
 			}
-			else { Entry.CommandId = Routes->Push(Edge, NowMs); }
-			if (Entry.CommandId)
+			else
+			{
+				const uint64 Id = Routes->Push(Edge, NowMs);
+				if (bClosing || !IsValid(Routes) || !IsValid(Routes->Skills)) { bClosing = true; return false; }
+				Queue[I].CommandId = Id;
+			}
+			if (Queue[I].CommandId)
 			{
 				if (At >= 0)
 				{
@@ -140,7 +145,7 @@ bool UDreamSkillNetComponent::StepAuthority(int64 NowMs, const FDreamSkillContex
 						return Window && Window->Contains(At);
 					}))
 					{
-						Routes->Input.SetAuthoritySample(Entry.CommandId, At);
+						Routes->Input.SetAuthoritySample(Queue[I].CommandId, At);
 						++RecoveredSamples;
 					}
 				}
