@@ -23,7 +23,13 @@ A late receipt retires its own prediction only. A pending release may follow its
 
 ## Input grace
 
-InputGraceMs defaults to zero. Enable on authority only. For a remote owner with a measured ping, the allowed age is the minimum of the configured value, 150 ms, and half the server's measured round-trip time rounded up plus 16 ms. The normal packet freshness, ownership, contract, version, press and source-generation checks still apply. History stores up to 64 recent server-owned action samples. It interpolates only within the same action generation and rejects extrapolation and gaps over 80 ms. Unavailable history falls back to the ordinary receiving-time decision.
+InputGraceMs defaults to zero. Enable on authority only. The server records the RPC arrival time and the player's measured latency budget before queueing. Only commands from the same action execution, generation and revision on both sides of the queue can use history.
+
+- Transit time runs from the input stamp to RPC arrival. It must be positive and at most half the measured round-trip time rounded up plus 16 ms, also capped by the configured limit and 150 ms.
+- Queue time runs from RPC arrival to the first authority dispatch. Up to 80 ms of scheduling delay is allowed within the total age limit.
+- Total age runs from input stamp through dispatch. It must not exceed 150 ms or the lower of the configured limits at arrival and dispatch.
+
+Packet freshness still applies at both arrival and dispatch. The ownership, contract, version, press and source-generation checks also remain in force. History stores up to 64 recent server-owned action samples. It interpolates only within the same action generation and rejects extrapolation and gaps over 80 ms. Unavailable history falls back to the ordinary receiving-time decision.
 
 The server uses the player controller attached to the pinned open network connection. The controller must still belong to this world and point back to that same owning player and connection. A split-screen child must match its own controller, never the parent or a sibling. A missing or unmeasured player state gives no grace. Looking up a local player controller by world does not resolve a remote player on a dedicated server.
 
@@ -58,7 +64,7 @@ Both players use identical release windows, a real StateTree, a private target a
 | Compensated sample count | recovered=1 | recovered=0 |
 | Confirmed branch | Early | Late |
 
-Use `-LogCmds="LogTemp Verbose"` on the server to compare the original packet stamp against the authoritative clock in `DreamSkill release ingress` and `DreamSkill release dispatch`. The latter reports the measured budget, actual packet age, interpolated action time and whether a matching input window was attached. For the enabled player expect an age greater than zero and no greater than the budget, `historicalLocal` inside the early interval and `window=1`. The control must report `budget=0 historicalLocal=-1 window=0`. Client release logs include the latest replicated cursor independently of the outgoing sample.
+Use `-LogCmds="LogTemp Verbose"` on the server to compare the original packet stamp against the authoritative clock in `DreamSkill release ingress` and `DreamSkill release dispatch`. For the enabled player check `0 < transit <= budget`, `0 <= queued <= 80`, `age = transit + queued <= totalLimit`, `historicalLocal` inside the early interval and `window=1`. A 35 ms transit plus 16 ms queue can recover a window with a 47 ms network budget and a 120 ms total limit. The IngressBudget automation case covers this split and each boundary. The control must report `budget=0 historicalLocal=-1 window=0`. Client release logs include the latest replicated cursor independently of the outgoing sample.
 
 Require positive measured ping on both accounts, both `DSKPRED GRACE CLIENT PASS` records, and `DSKPRED GRACE SERVER PASS players=2 accounts=2 cleaned=2 contacts=2 recovered=1 controls=1`. Match login order using session IDs. The clients can finish in either order. This is a timing experiment. A missed interval, early arrival, insufficient history or insufficient measured budget fails the trial. Keep that log and use a fresh run to repeat. The fixture never retries or backdates a release.
 
