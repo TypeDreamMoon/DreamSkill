@@ -85,7 +85,7 @@ void ADreamSkillProjectileActor::AdvanceFlight(double DeltaSeconds)
 void ADreamSkillProjectileActor::Fly(double DeltaSeconds)
 {
 	if (bFinished || bAdvancing || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0) { return; }
-	DSK_PROFILE_SCOPE(Projectile);
+	DSK_PROFILE_NAMED(Projectile, Shot.Definition.Id);
 	TGuardValue<bool> Guard(bAdvancing, true);
 	if (!Shot.Target.IsExplicitlyNull() && !Shot.Target.IsValid())
 	{
