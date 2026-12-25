@@ -244,7 +244,9 @@ void ADreamCourtMode::Tick(float Delta)
 #if WITH_EDITOR
 	if (PreviewSet && PreviewDelay >= 0)
 	{
+		const float PreviousDelay = PreviewDelay;
 		PreviewDelay -= Delta;
+		if (PreviousDelay > .25f && PreviewDelay <= .25f && PreviewDelay > 0) { Hero->PlanPrism(); }
 		if (PreviewDelay <= 0)
 		{
 			PreviewDelay = -1.f;

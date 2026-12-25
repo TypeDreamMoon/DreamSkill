@@ -26,7 +26,7 @@ void ADreamCourtFighter::DropPrismPlan()
 void ADreamCourtFighter::PlanPrism()
 {
 	// Only a scheduled presentation has advance notice. Free play keeps immediate input.
-	if (bEnemy || !Partner || !Show || !Court || !Court->PC || !Move.IsNone() ||
+	if (PlannedPrismAnchor.IsSet() || bEnemy || !Partner || !Show || !Court || !Court->PC || !Move.IsNone() ||
 		State.Health <= 0.f || State.Stun > 0.f || State.Broken > 0.f || bCaught) { return; }
 	if (Court->bLock) { Face(Partner); }
 	BindPrism();

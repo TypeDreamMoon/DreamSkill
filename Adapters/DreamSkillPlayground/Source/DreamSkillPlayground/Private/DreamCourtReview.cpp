@@ -44,6 +44,8 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 	{
 		if (Hero->bSkip || (Space.bFallback && (!GPUProbe || !GPUProbe->ExpectedFallback(Space))))
 		{
+			UE_LOG(LogTemp, Error, TEXT("DSKCOURT missed captures=%d rejected=%d ready=%d timeout=%d reserved=%lld"),
+				Space.Captures, Space.Rejected, int32(Space.bReady), int32(Space.bTimedOut), Space.ReservedBytes);
 			Fail(TEXT("unplanned fallback"));
 			return;
 		}
@@ -100,6 +102,9 @@ void ADreamCourtMode::ReviewCinema(float Seconds)
 			if (Beat==4) { Key(EKeys::Tab,true); Boss->State.Health=302; }
 			Boss->State.Poise=45;
 		}
+		// Leave the input and authored cut unchanged. Start preparing during the
+		// scripted lead-in rather than submitting the first view on the cast frame.
+		if (BeatTime >= .25f && BeatTime - Seconds < .25f && BeatTime <= .58f) { Hero->PlanPrism(); }
 		if (BeatTime>.58f) { Key(EKeys::R,true); Next(); }
 		break;
 	case 1:
